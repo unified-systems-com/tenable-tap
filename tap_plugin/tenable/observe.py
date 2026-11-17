@@ -38,6 +38,7 @@ from typing import Any, TextIO, cast
 from requests.adapters import BaseAdapter
 
 from tap_plugin.tenable import analysis, compat
+from tap_plugin.tenable import scope as scope_module
 from tap_plugin.tenable import probe as probe_module
 from tap_plugin.tenable.credential import Credential, discover
 from tap_plugin.tenable.identity import HOST_UNIQUENESS_COLUMNS
@@ -80,6 +81,7 @@ class Context:
     redactions: int = 0
     counter: int = 0
     probe: probe_module.Probe | None = None
+    scope: scope_module.Scope = field(default_factory=lambda: scope_module.build({}))
 
 
 #: The run's key redaction, applied by ``safe`` before it truncates, so a key cut at the limit
@@ -256,13 +258,13 @@ def scoped_repository_ids(ctx: Context) -> list[str] | None:
 def query(ctx: Context, step: str, body: dict[str, Any]) -> tuple[Reply | None, ReadFailed | None]:
     """One analysis query; returns the reply or the failure, and records either.
 
-    Every query here is narrowed to the envelope's ``repository_ids`` when it names any: a query
-    that does not already filter on a repository gets the scope's, so no step reads past it.
+    Every query here carries the envelope's scope filters, the same ones the collector sends
+    (req-tenable-scope; ruled 2026-11-13, Q56b). A filter the step already sets for itself (one
+    repository, a probe of the lastSeen form) is left as the step wrote it.
     """
-    ids = scoped_repository_ids(ctx)
     filters = body["query"]["filters"]
-    if ids is not None and not any(f.get("filterName") == "repositoryIDs" for f in filters):
-        filters.insert(0, repo_filter(",".join(ids)))
+    present = {f.get("filterName") for f in filters}
+    filters[0:0] = [f for f in ctx.scope.filters if f["filterName"] not in present]
     try:
         reply = ctx.client.analysis(body)
     except ReadFailed as exc:
@@ -531,11 +533,13 @@ def render(ctx: Context, ledger: list[dict[str, str]], stdout: TextIO) -> None:
         w(f"  WARNING {warning}\n")
     if ctx.probe is not None:
         w(f"  version {version_text(ctx.probe.version)} verdict {ctx.probe.verdict}; warnings: {', '.join(ctx.probe.warnings) or 'none'}\n")
-    scoped = scoped_repository_ids(ctx)
-    w(f"  scope: {'repository_ids ' + ', '.join(safe(i, 12) for i in scoped) if scoped else 'every repository the credential sees'}\n")
-    others = sorted(k for k in ctx.credential.scope if k != "repository_ids")
-    if others:
-        w(f"  WARNING scope options not applied by this command: {', '.join(others)}\n")
+    applied = sorted(name for name in ctx.scope.options if scope_module.BY_NAME[name].filter_name)
+    w(f"  scope: {', '.join(applied) if applied else 'none: every repository the credential sees'}\n")
+    client_side = sorted(name for name in ctx.scope.options if not scope_module.BY_NAME[name].filter_name)
+    if client_side:
+        w(f"  WARNING scope options applied by the collector, not by this command: {', '.join(client_side)}\n")
+    if ctx.scope.assumed:
+        w(f"  NOTE filter formats not yet observed (see each step's status): {', '.join(ctx.scope.assumed)}\n")
     w("\nSteps\n")
     for line in ctx.lines:
         extra = f" records={line.records}" if line.records is not None else ""
@@ -583,13 +587,18 @@ def run(
     stdout: TextIO | None = None,
 ) -> Context:
     stdout = stdout or sys.stdout
+    try:
+        applied_scope = scope_module.build(credential.scope)
+    except scope_module.ScopeError as exc:
+        # Before any client exists: a scope that cannot be applied never widens to everything.
+        raise SystemExit(f"refusing to observe {safe(credential.qualified)}: {safe(exc)}") from None
     kwargs: dict[str, Any] = {"transport": transport}
     if sleep is not None:
         kwargs["sleep"] = sleep
     client = SecurityCenterClient(credential, **kwargs)
     admin = SecurityCenterClient(credential, role=ADMIN, **kwargs) if credential.admin is not None else None
     out_dir = _out_dir(credential, out_root) if save else None
-    ctx = Context(credential, client, admin, out_dir, record_bodies)
+    ctx = Context(credential, client, admin, out_dir, record_bodies, scope=applied_scope)
     token = _redact.set(credential.redact)
     try:
         _observe(ctx)

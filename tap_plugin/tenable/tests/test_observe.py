@@ -324,10 +324,10 @@ def test_a_symlink_cannot_lead_recordings_into_a_repository(secrets, tmp_path):
 
 
 @pytest.mark.spec("req-tenable-observe-1")
-def test_every_query_stays_inside_the_envelopes_repository_scope(tmp_path, home):
+def test_every_query_carries_the_envelopes_scope_filters(tmp_path, home):
     root = tmp_path / "scoped"
     root.mkdir()
-    write_envelope(root, envelope_payload("sc-one", scope={"repository_ids": ["1"], "min_severity": 2}))
+    write_envelope(root, envelope_payload("sc-one", scope={"repository_ids": ["1"], "min_severity": 2, "exclude_plugin_ids": ["10"]}))
     two = ok([{"id": "1", "name": "a", "dataFormat": "IPv4"}, {"id": "2", "name": "b", "dataFormat": "IPv4"}])
     adapter = instance({("GET", "/rest/repository"): [two]})
     report, _ = observe_run(root, home, adapter)
@@ -336,8 +336,18 @@ def test_every_query_stays_inside_the_envelopes_repository_scope(tmp_path, home)
     for filters in queries:
         repos = [f["value"] for f in filters if f["filterName"] == "repositoryIDs"]
         assert repos == ["1"], filters
+        assert {"filterName": "severity", "operator": "=", "value": "2,3,4"} in filters, filters
     assert re.search(r"findings repo 2\s+analysis\s+not read", report)
-    assert "scope options not applied by this command: min_severity" in report
+    assert "applied by the collector, not by this command: exclude_plugin_ids" in report
+
+
+@pytest.mark.spec("req-tenable-scope-5")
+def test_a_scope_that_cannot_be_applied_sends_nothing(tmp_path, home):
+    root = tmp_path / "bad"
+    root.mkdir()
+    write_envelope(root, envelope_payload("sc-one", scope={"protocols": ["sctp"]}))
+    with pytest.raises(SystemExit, match="protocols"):
+        observe.main(["--key", "sc-one"], stdout=io.StringIO(), out_root=home, secrets=root, transport=Refuses(), sleep=no_sleep())
 
 
 @pytest.mark.spec("req-tenable-observe-3")
