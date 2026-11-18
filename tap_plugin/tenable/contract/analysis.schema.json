@@ -1,0 +1,360 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Security Center analysis response (vulndetails)",
+  "description": "PROVENANCE: written by hand from Tenable's documented examples and pyTenable's source; not observed (req-tenable-response-contract-5). Replaced by recordings once the observation command has run against an instance. The response member of POST /rest/analysis for the vulndetails tool. Most scalars are JSON strings, ports and epoch times included. A field not named here is tolerated and not stored; a missing key field makes the entry unkeyable, not the page invalid (req-tenable-findings-3).",
+  "type": "object",
+  "required": [
+    "results"
+  ],
+  "additionalProperties": true,
+  "properties": {
+    "totalRecords": {
+      "type": [
+        "string",
+        "integer",
+        "null"
+      ],
+      "description": "Not always returned (pyTenable notes this); never trusted to end a walk."
+    },
+    "returnedRecords": {
+      "type": [
+        "string",
+        "integer",
+        "null"
+      ],
+      "description": "How many records this page returned."
+    },
+    "startOffset": {
+      "type": [
+        "string",
+        "integer",
+        "null"
+      ],
+      "description": "The page's first offset."
+    },
+    "endOffset": {
+      "type": [
+        "string",
+        "integer",
+        "null"
+      ],
+      "description": "The page's end offset."
+    },
+    "results": {
+      "type": "array",
+      "description": "One object per result.",
+      "items": {
+        "type": "object",
+        "description": "One plugin result on one host.",
+        "properties": {
+          "pluginID": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The plugin's id."
+          },
+          "port": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The port, a string; \"0\" when the result names none."
+          },
+          "protocol": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The protocol as Tenable names it (TCP, UDP, ICMP)."
+          },
+          "ip": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The host's IP address."
+          },
+          "dnsName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The host's DNS name."
+          },
+          "netbiosName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The host's NetBIOS name."
+          },
+          "macAddress": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The host's MAC address."
+          },
+          "hostUUID": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The host's Tenable UUID (universal repositories)."
+          },
+          "uuid": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The agent UUID (agent repositories)."
+          },
+          "hostUniqueness": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The fields that tell a host apart in this repository, comma-separated (5.14 and later)."
+          },
+          "uniqueness": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The same list under its 5.13 name; hostUniqueness wins when both are returned."
+          },
+          "vulnUUID": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Tenable's id for the vulnerability instance (guaranteed from 6.7)."
+          },
+          "vulnUniqueness": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The fields that tell a vulnerability instance apart."
+          },
+          "repository": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "A nested reference Security Center returns as an object; its id (and from 5.21 uuid and type) as returned.",
+            "properties": {
+              "id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "uuid": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "type": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "additionalProperties": true
+          },
+          "severity": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "A nested reference Security Center returns as an object; its id (and from 5.21 uuid and type) as returned.",
+            "properties": {
+              "id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "uuid": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "type": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "additionalProperties": true
+          },
+          "family": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "A nested reference Security Center returns as an object; its id (and from 5.21 uuid and type) as returned.",
+            "properties": {
+              "id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "uuid": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "type": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "additionalProperties": true
+          },
+          "pluginText": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The plugin's output for this host, often wrapped in <plugin_output>."
+          },
+          "pluginName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The plugin's name."
+          },
+          "firstSeen": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Epoch seconds, as a string."
+          },
+          "lastSeen": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Epoch seconds, as a string."
+          },
+          "lastMitigated": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Epoch seconds, as a string; documented only as a filter name."
+          },
+          "hasBeenMitigated": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "\"1\" when Tenable has mitigated this result before."
+          },
+          "acceptRisk": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "\"1\" when an accept-risk rule applies."
+          },
+          "recastRisk": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "\"1\" when a recast-risk rule applies."
+          },
+          "acceptRiskRuleComment": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The accept-risk rule's comment."
+          },
+          "recastRiskRuleComment": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The recast-risk rule's comment."
+          },
+          "operatingSystem": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The host's operating system as Tenable reports it."
+          },
+          "acrScore": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The asset criticality rating."
+          },
+          "assetExposureScore": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The asset exposure score."
+          },
+          "vprScore": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The vulnerability priority rating."
+          },
+          "vpr2Score": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The 6.8 rating."
+          },
+          "cve": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The plugin's CVE string, when the record carries it."
+          }
+        },
+        "additionalProperties": true
+      }
+    }
+  }
+}

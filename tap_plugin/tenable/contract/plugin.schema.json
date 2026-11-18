@@ -1,0 +1,319 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Security Center plugin response (GET /rest/plugin/{id})",
+  "description": "PROVENANCE: written by hand from Tenable's documented examples; not observed (req-tenable-response-contract-5). The response member for one plugin under the pinned fields. Values are strings as returned; xrefs and vprContext are strings Security Center encodes itself.",
+  "type": "object",
+  "required": [
+    "id"
+  ],
+  "additionalProperties": true,
+  "properties": {
+    "id": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The plugin's id."
+    },
+    "name": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Its name."
+    },
+    "description": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Its description."
+    },
+    "type": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "active, passive, lce, compliance and others, as returned."
+    },
+    "cpe": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The plugin's CPE string."
+    },
+    "xrefs": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Cross-references as Tenable encodes them."
+    },
+    "dependencies": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Plugin dependencies."
+    },
+    "requiredPorts": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Ports the plugin needs."
+    },
+    "requiredUDPPorts": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "UDP ports the plugin needs."
+    },
+    "riskFactor": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Tenable's risk factor."
+    },
+    "solution": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The solution text."
+    },
+    "seeAlso": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "References."
+    },
+    "synopsis": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The synopsis."
+    },
+    "checkType": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "remote, local or combined."
+    },
+    "exploitAvailable": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "\"true\" or \"false\"."
+    },
+    "exploitEase": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Tenable's exploit ease."
+    },
+    "exploitFrameworks": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Exploit frameworks."
+    },
+    "baseScore": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "CVSS v2 base score."
+    },
+    "temporalScore": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "CVSS v2 temporal score."
+    },
+    "cvssVector": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "CVSS v2 vector."
+    },
+    "cvssV3BaseScore": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "CVSS v3 base score."
+    },
+    "cvssV3TemporalScore": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "CVSS v3 temporal score."
+    },
+    "cvssV3Vector": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "CVSS v3 vector."
+    },
+    "cvssV4BaseScore": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "CVSS v4 base score."
+    },
+    "cvssV4Vector": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "CVSS v4 vector."
+    },
+    "vprScore": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Vulnerability priority rating."
+    },
+    "vprContext": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Its context, encoded."
+    },
+    "epssScore": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "EPSS score."
+    },
+    "pluginPubDate": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Epoch seconds."
+    },
+    "pluginModDate": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Epoch seconds."
+    },
+    "patchPubDate": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Epoch seconds."
+    },
+    "patchModDate": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Epoch seconds."
+    },
+    "vulnPubDate": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Epoch seconds."
+    },
+    "modifiedTime": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Epoch seconds."
+    },
+    "agent": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Whether agents run it."
+    },
+    "seolDate": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "End of life date."
+    },
+    "stigSeverity": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "STIG severity."
+    },
+    "version": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The plugin's version."
+    },
+    "cve": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The CVE string, comma-separated."
+    },
+    "family": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "A nested reference Security Center returns as an object; its id (and from 5.21 uuid and type) as returned.",
+      "properties": {
+        "id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "uuid": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "type": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": true
+    }
+  }
+}
