@@ -1,0 +1,224 @@
+"""Inventory reads as data, and the nodes and edges each record becomes (req-tenable-repository, -scanners-zones,
+-plugin-family, -scan-result, -risk-rules, -asset-lists).
+
+The manifest (``inventory.json``) names each read; this module turns a read's records into GRIFT node
+and edge envelopes. Values are stored as Security Center returned them (req-tenable-response-contract-2):
+a scalar as its string, a nested object or list as its JSON text, and a field the record did not carry
+as ``None``, never ``""`` (req-tenable-states-2).
+
+Every edge is built from this console's nodes only: its target is addressed by a natural key that
+carries this run's ``instance_key``, so no edge can join two consoles (req-tenable-scanner-run-6).
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass, field
+from functools import lru_cache
+from pathlib import Path
+from typing import Any
+
+import jsonschema
+
+HERE = Path(__file__).resolve().parent
+MANIFEST_PATH = HERE / "inventory.json"
+SCHEMA_PATH = HERE / "inventory.schema.json"
+
+CURRENT, WITHDRAWN = "current", "withdrawn"
+
+#: Where each edge kind points, as (entity type, the key field holding the target's id).
+TARGETS = {
+    "security_center": ("tenable__tenable_security_center", None),
+    "repository": ("tenable__tenable_repository", "repository_id"),
+    "plugin": ("tenable__tenable_plugin", "plugin_id"),
+    "asset_list": ("tenable__tenable_asset_list", "asset_id"),
+    "zones": ("tenable__tenable_scan_zone", "zone_id"),
+}
+
+
+class ManifestError(Exception):
+    """The inventory manifest is not valid."""
+
+
+@dataclass(frozen=True)
+class Entry:
+    id: str
+    operation: str
+    entity_type: str
+    read_by: str
+    required: bool
+    fields: dict[str, str]
+    withdrawable: bool
+    edges: list[dict[str, Any]]
+    constants: dict[str, str] = field(default_factory=dict)
+    window: bool = False
+
+    @property
+    def key_field(self) -> str:
+        """The model field holding the record's own id (the first field the manifest maps)."""
+        return next(iter(self.fields))
+
+
+@lru_cache(maxsize=1)
+def entries() -> tuple[Entry, ...]:
+    """The manifest, validated."""
+    data = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
+    try:
+        jsonschema.validate(data, json.loads(SCHEMA_PATH.read_text(encoding="utf-8")))
+    except jsonschema.ValidationError as exc:
+        raise ManifestError(f"{MANIFEST_PATH.name}: {exc.message}") from None
+    return tuple(
+        Entry(
+            id=e["id"],
+            operation=e["operation"],
+            entity_type=e["entity_type"],
+            read_by=e["read_by"],
+            required=e["required"],
+            fields=e["fields"],
+            withdrawable=e["withdrawable"],
+            edges=e["edges"],
+            constants=e.get("constants", {}),
+            window=e.get("window", False),
+        )
+        for e in data["entries"]
+    )
+
+
+def by_id() -> dict[str, Entry]:
+    return {entry.id: entry for entry in entries()}
+
+
+def lookup(record: dict[str, Any], path: str) -> Any:
+    """A record's value at ``path`` (``a`` or ``a.b``), or None when any step is absent."""
+    value: Any = record
+    for part in path.split("."):
+        if not isinstance(value, dict) or part not in value:
+            return None
+        value = value[part]
+    return value
+
+
+def as_returned(value: Any) -> str | None:
+    """A value as Security Center returned it: strings unchanged, other scalars as text, objects as JSON."""
+    if value is None:
+        return None
+    if isinstance(value, str):
+        return value
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, (int, float)):
+        return str(value)
+    return json.dumps(value, sort_keys=True, ensure_ascii=False)
+
+
+def records_of(response: Any) -> list[dict[str, Any]] | None:
+    """The records of a list read: a list, or Security Center's ``{"usable": [...], "manageable": [...]}`` form.
+
+    The two halves of that form overlap, so each id is kept once. None when the response has neither shape.
+    """
+    if isinstance(response, list):
+        items = response
+    elif isinstance(response, dict) and any(k in response for k in ("usable", "manageable")):
+        items = [*(response.get("usable") or []), *(response.get("manageable") or [])]
+    else:
+        return None
+    seen: set[str] = set()
+    out = []
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        ident = as_returned(item.get("id"))
+        if ident is None or ident in seen:
+            continue
+        seen.add(ident)
+        out.append(item)
+    return out
+
+
+def node_key(entry: Entry, instance_key: str, ident: str) -> dict[str, str]:
+    """The natural key of one record's node."""
+    return {"instance_key": instance_key, **entry.constants, entry.key_field: ident}
+
+
+def fields_of(entry: Entry, record: dict[str, Any], instance_key: str) -> dict[str, Any]:
+    out: dict[str, Any] = {"instance_key": instance_key, **entry.constants}
+    for ours, theirs in entry.fields.items():
+        out[ours] = as_returned(lookup(record, theirs))
+    return out
+
+
+def _display(entry: Entry, fields: dict[str, Any]) -> str:
+    return (fields.get("name") or f"{entry.entity_type.split('__')[-1]} {fields[entry.key_field]}")[:255]
+
+
+def envelope(ref: str, entity_type: str, name: str, fields: dict[str, Any], dimensions: dict[str, str]) -> dict[str, Any]:
+    return {"entity": {"ref": ref, "entity_type": entity_type, "name": name[:255], "dimensions": dict(dimensions)}, "node": fields}
+
+
+def edge_to_key(ref: str, edge_type: str, from_ref: str, entity_type: str, key: dict[str, str]) -> dict[str, Any]:
+    return {
+        "entity": {"ref": ref, "entity_type": "edge", "name": edge_type, "dimensions": {}},
+        "edge": {"from_ref": from_ref, "to_key": {"entity_type": entity_type, "key": key}, "edge_type": edge_type, "properties": {}},
+    }
+
+
+def edge_between(ref: str, edge_type: str, from_ref: str, to_ref: str) -> dict[str, Any]:
+    return {"entity": {"ref": ref, "entity_type": "edge", "name": edge_type, "dimensions": {}}, "edge": {"from_ref": from_ref, "to_ref": to_ref, "edge_type": edge_type, "properties": {}}}
+
+
+@dataclass
+class Staged:
+    """What one inventory read contributes to the batch."""
+
+    nodes: list[dict[str, Any]] = field(default_factory=list)
+    edges: list[dict[str, Any]] = field(default_factory=list)
+    #: (entity type, key, ref) of every node this read observed, for its last-seen edge.
+    observed: list[tuple[str, dict[str, str], str]] = field(default_factory=list)
+    ids: set[str] = field(default_factory=set)
+    withdrawn: int = 0
+    unkeyed: int = 0
+
+
+def stage(entry: Entry, records: list[dict[str, Any]], *, instance_key: str, center_ref: str, dimensions: dict[str, str], tag: str) -> Staged:
+    """The nodes and edges one complete-or-partial read's records become. Withdrawal is decided by the caller."""
+    out = Staged()
+    for index, record in enumerate(records):
+        fields = fields_of(entry, record, instance_key)
+        ident = fields[entry.key_field]
+        if not ident or not str(ident).isdigit():
+            out.unkeyed += 1
+            continue
+        if entry.withdrawable:
+            fields["state"] = CURRENT
+        ref = f"{tag}:{entry.id}:{index}"
+        out.nodes.append(envelope(ref, entry.entity_type, _display(entry, fields), fields, dimensions))
+        out.observed.append((entry.entity_type, node_key(entry, instance_key, ident), ref))
+        out.ids.add(ident)
+        for number, spec in enumerate(entry.edges):
+            out.edges.extend(_edges(spec, record, ref=f"{ref}:e{number}", from_ref=ref, instance_key=instance_key, center_ref=center_ref))
+    return out
+
+
+def _edges(spec: dict[str, Any], record: dict[str, Any], *, ref: str, from_ref: str, instance_key: str, center_ref: str) -> list[dict[str, Any]]:
+    for name, wanted in spec.get("when", {}).items():
+        if as_returned(lookup(record, name)) != wanted:
+            return []
+    if spec["to"] == "security_center":
+        return [edge_between(ref, spec["edge_type"], from_ref, center_ref)]
+    entity_type, key_field = TARGETS[spec["to"]]
+    if spec["to"] == "zones":
+        zones = record.get("zones")
+        targets = [as_returned(z.get("id")) for z in zones if isinstance(z, dict)] if isinstance(zones, list) else []
+    else:
+        targets = [as_returned(lookup(record, spec["from_field"]))]
+    out = []
+    for number, target in enumerate(t for t in targets if t and t.isdigit()):
+        assert key_field is not None
+        out.append(edge_to_key(f"{ref}:{number}", spec["edge_type"], from_ref, entity_type, {"instance_key": instance_key, key_field: target}))
+    return out
+
+
+def withdrawn_node(entry: Entry, row_fields: dict[str, Any], ref: str, dimensions: dict[str, str]) -> dict[str, Any]:
+    """A node a complete read no longer returned, rewritten with its stored fields and ``state: withdrawn``."""
+    fields = {**row_fields, "state": WITHDRAWN}
+    return envelope(ref, entry.entity_type, _display(entry, fields), fields, dimensions)

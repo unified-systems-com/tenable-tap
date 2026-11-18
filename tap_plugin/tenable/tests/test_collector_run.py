@@ -1,0 +1,258 @@
+"""The collector end to end against a canned Security Center: scope, probe, inventory, one GRIFT batch (slice 2a).
+
+No socket is opened. The instance is a route table served through the guarded client's transport, the
+import is the real GRIFT importer, and nodes are read back through the models. Payloads are derived from
+Tenable's documented examples, not recorded from an instance.
+"""
+
+import functools
+import socket
+import types
+import uuid
+
+import pytest
+import tap_plugin.tenable.models  # noqa: F401 — trigger model registration
+
+from tap_cares.collectors import CollectorConfig
+from tap_grid.models import Edge
+from tap_plugin.tenable.collectors.tenable_collector import collector as collector_module
+from tap_plugin.tenable.collectors.tenable_collector.collector import COUNTERS, WARNINGS, TenableCollector, TenableCollectorError
+from tap_plugin.tenable.models import (
+    TenableAcceptRiskRule,
+    TenableAssetList,
+    TenableRepository,
+    TenableScanner,
+    TenableScanResult,
+    TenableScanRun,
+    TenableScanZone,
+    TenableSecurityCenter,
+)
+from tap_plugin.tenable.tests.fakes import BASE, FakeAdapter, admin_payload, envelope_payload, no_sleep, ok, raw, write_envelope
+from tap_plugin.tenable.transport import SecurityCenterClient
+
+OTHER = "https://sc-two.example:443"
+
+
+class Instance:
+    """A canned console whose lists a test can change between runs."""
+
+    def __init__(self):
+        self.repositories = [{"id": "1", "name": "IPv4 main", "dataFormat": "IPv4", "activeVulnsLifetime": "365"}, {"id": "2", "name": "Agents", "dataFormat": "agent"}]
+        self.scanners = [{"id": "1", "name": "nessus-a", "zones": [{"id": "4"}]}, {"id": "2", "name": "nessus-b", "zones": []}, {"id": "3", "name": "nessus-c", "zones": [{"id": "4"}, {"id": "5"}]}]
+        self.passive = [{"id": "1", "name": "nnm-a", "zones": []}]
+        self.zones = [{"id": "4", "name": "DMZ", "ipList": "10.0.0.0/24"}, {"id": "5", "name": "LAN"}]
+        self.accept = [{"id": "9", "repository": {"id": "1"}, "plugin": {"id": "19506"}, "user": {"id": "7", "username": "jane"}, "hostType": "asset", "hostValue": "12", "expires": "-1"}]
+        self.recast = []
+        self.assets = {"usable": [{"id": "12", "name": "Crown jewels", "type": "static", "definedIPs": "10.0.0.5"}], "manageable": [{"id": "12", "name": "Crown jewels"}]}
+        self.families = [{"id": "11", "name": "General", "type": "active", "count": "42"}]
+        self.scan_results = {"usable": [{"id": "55", "name": "weekly", "status": "Completed", "initiator": {"id": "7", "username": "jane"}, "owner": {"id": "7"}, "repository": {"id": "1"}, "scan": {"id": "3", "name": "weekly"}, "finishTime": "1800000000"}]}
+        self.refuse_admin_lists = False
+
+    def adapter(self):
+        def listing(name):
+            def answer(sent):
+                if self.refuse_admin_lists and name in ("scanners", "passive", "zones") and "X-APIKey" in sent.headers and "admin" in sent.headers["X-APIKey"].lower():
+                    return raw(403, '{"error_code": 403, "error_msg": "forbidden"}')
+                return ok(getattr(self, name))
+
+            return answer
+
+        return FakeAdapter(
+            routes={
+                ("GET", "/rest/status"): [ok({})],
+                ("GET", "/rest/currentUser"): [ok({"id": "7", "role": {"id": "3"}, "group": {"id": "2"}, "organization": {"id": "1"}})],
+                ("GET", "/rest/currentOrganization"): [ok({"id": "1", "zones": []})],
+                ("GET", "/rest/feed"): [ok({"active": {"updateTime": "1800000000"}, "passive": {"updateTime": "1800000000"}})],
+                ("GET", "/rest/repository"): lambda sent: ok(self.repositories),
+                ("GET", "/rest/pluginFamily"): listing("families"),
+                ("GET", "/rest/scanner"): listing("scanners"),
+                ("GET", "/rest/passivescanner"): listing("passive"),
+                ("GET", "/rest/zone"): listing("zones"),
+                ("GET", "/rest/scanResult"): listing("scan_results"),
+                ("GET", "/rest/acceptRiskRule"): listing("accept"),
+                ("GET", "/rest/recastRiskRule"): listing("recast"),
+                ("GET", "/rest/asset"): listing("assets"),
+            }
+        )
+
+
+@pytest.fixture(autouse=True)
+def no_sockets(monkeypatch):
+    def refuse(*a, **k):
+        raise AssertionError("these tests must not open a socket")
+
+    monkeypatch.setattr(socket.socket, "connect", refuse)
+    monkeypatch.setattr(socket, "create_connection", refuse)
+
+
+@pytest.fixture
+def secrets(tmp_path, monkeypatch):
+    write_envelope(tmp_path, envelope_payload("sc-one"))
+    write_envelope(tmp_path, admin_payload())
+    monkeypatch.setattr(collector_module, "secrets_root", types.SimpleNamespace(resolve=lambda: tmp_path))
+    return tmp_path
+
+
+def run_against(monkeypatch, adapter, armed=False):
+    monkeypatch.setattr(collector_module, "SecurityCenterClient", functools.partial(SecurityCenterClient, sleep=no_sleep()))
+    monkeypatch.setattr(TenableCollector, "TRANSPORT", adapter)
+    monkeypatch.setattr(TenableCollector, "_armed", lambda self: armed)
+    collector = TenableCollector(CollectorConfig(collector_entity_id=uuid.uuid4(), collection_job_entity_id=uuid.uuid4()))
+    collector.run()
+    return collector
+
+
+def _typed(entity):
+    from tap_grid.registry import get_model_class
+
+    return get_model_class(entity.entity_type).objects.get(entity=entity)
+
+
+def edges(edge_type):
+    return list(Edge.objects.filter(edge_type=edge_type, entity__deleted_at__isnull=True))
+
+
+def codes(collector, level="warn"):
+    return {e["message_code"] for e in collector.results[level]}
+
+
+@pytest.mark.django_db
+class TestFirstRun:
+    @pytest.mark.spec("req-tenable-scanner-run-1")
+    def test_the_run_names_what_it_read(self, secrets, monkeypatch):
+        run_against(monkeypatch, Instance().adapter())
+        center = TenableSecurityCenter.objects.get()
+        assert (center.instance_key, center.platform, center.reported_version, center.network_name) == (BASE, "security_center", "6.4.0", "corp")
+        run = TenableScanRun.objects.get()
+        assert run.instance_key == BASE and run.reported_version == "6.4.0" and run.version_verdict == "documented_only"
+        assert run.applied_filter["incremental"] is False and run.incremental is False
+        assert "inventory:repositories" in run.scopes_read and "inventory:active_scanners" in run.scopes_read
+        assert run.credential == {"user_id": "7", "role": "3", "organization": "1", "group": "2"}
+        assert {"repository:1", "repository:2"} <= set(run.scopes_read)
+        assert {"code": "RECONCILE_NOT_ARMED"} in run.warnings
+        assert len(edges("RUN_OF_SECURITY_CENTER__tenable")) == 1
+
+
+    def test_every_node_carries_its_console_as_tenable_instance(self, secrets, monkeypatch):
+        from tap_plugin.tenable.tests.conftest import dimension_view
+
+        run_against(monkeypatch, Instance().adapter())
+        for model in (TenableSecurityCenter, TenableScanRun, TenableRepository, TenableScanner, TenableScanZone, TenableScanResult, TenableAcceptRiskRule, TenableAssetList):
+            for node in model.objects.all():
+                view = dimension_view(node.entity)
+                assert view.get("tenable.instance") == BASE and view.get("tenable.area"), (model.__name__, view)
+
+    @pytest.mark.spec("req-tenable-scanners-zones-1")
+    @pytest.mark.spec("req-tenable-scanners-zones-5")
+    def test_console_and_engines_apart_with_zone_edges(self, secrets, monkeypatch):
+        run_against(monkeypatch, Instance().adapter())
+        assert TenableSecurityCenter.objects.count() == 1
+        assert TenableScanner.objects.filter(scanner_kind="active").count() == 3
+        assert len(edges("MANAGED_BY_SECURITY_CENTER__tenable")) == 4
+        assert len(edges("IN_SCAN_ZONE__tenable")) == 3
+
+    @pytest.mark.spec("req-tenable-scanners-zones-2")
+    def test_an_active_and_a_passive_scanner_with_one_id_are_two_nodes(self, secrets, monkeypatch):
+        run_against(monkeypatch, Instance().adapter())
+        assert {(s.scanner_kind, s.scanner_id) for s in TenableScanner.objects.filter(scanner_id="1")} == {("active", "1"), ("passive", "1")}
+
+    @pytest.mark.spec("req-tenable-repository-1")
+    @pytest.mark.spec("req-tenable-repository-3")
+    def test_one_node_per_repository_with_its_lifetimes(self, secrets, monkeypatch):
+        run_against(monkeypatch, Instance().adapter())
+        repos = {r.repository_id: r for r in TenableRepository.objects.all()}
+        assert set(repos) == {"1", "2"} and repos["1"].active_vulns_lifetime == "365" and repos["2"].active_vulns_lifetime is None
+        assert len(edges("HELD_BY_SECURITY_CENTER__tenable")) == 2
+
+    @pytest.mark.spec("req-tenable-scan-result-1")
+    @pytest.mark.spec("req-tenable-scan-result-2")
+    def test_scan_results_are_read_in_the_window_with_ids_only(self, secrets, monkeypatch):
+        adapter = Instance().adapter()
+        run_against(monkeypatch, adapter)
+        (listing,) = [s for s in adapter.sent if s.path == "/rest/scanResult"]
+        assert int(listing.params["endTime"]) - int(listing.params["startTime"]) == 30 * 86400
+        result = TenableScanResult.objects.get()
+        assert (result.initiator_id, result.owner_id, result.scan_id, result.scan_name) == ("7", "7", "3", "weekly")
+        assert "jane" not in str(result.details) and len(edges("IMPORTED_INTO_REPOSITORY__tenable")) == 1
+
+    @pytest.mark.spec("req-tenable-risk-rules-1")
+    @pytest.mark.spec("req-tenable-risk-rules-4")
+    def test_rules_as_returned_with_their_asset_list_edge(self, secrets, monkeypatch):
+        run_against(monkeypatch, Instance().adapter())
+        rule = TenableAcceptRiskRule.objects.get()
+        assert (rule.user_id, rule.plugin_id, rule.host_type, rule.expires) == ("7", "19506", "asset", "-1")
+        assert TenableAssetList.objects.get().asset_id == "12"
+        assert len(edges("COVERS_ASSET_LIST__tenable")) == 1 and len(edges("COVERS_REPOSITORY__tenable")) == 1
+
+    @pytest.mark.spec("req-tenable-run-links-3")
+    def test_every_observation_has_a_run_edge_and_an_authority_claim(self, secrets, monkeypatch):
+        collector = run_against(monkeypatch, Instance().adapter())
+        run = TenableScanRun.objects.get()
+        assert all(e.to_entity_id == run.entity_id for e in edges("LAST_SEEN_IN_RUN__tenable"))
+        assert len(edges("LAST_SEEN_IN_RUN__tenable")) == 2 + 1 + 4 + 2 + 1 + 1 + 1
+        assert "RECONCILE_NOT_ARMED" in codes(collector)
+
+    def test_every_emitted_warning_and_counter_is_a_row_of_the_spec_table(self, secrets, monkeypatch):
+        run_against(monkeypatch, Instance().adapter())
+        run = TenableScanRun.objects.get()
+        assert {w["code"] for w in run.warnings} <= WARNINGS and set(run.counters) <= COUNTERS
+
+
+@pytest.mark.django_db
+class TestNarrowedAndWithdrawn:
+    @pytest.mark.spec("req-tenable-scanners-zones-4")
+    def test_a_narrowed_view_withdraws_nothing_and_says_so(self, tmp_path, monkeypatch):
+        instance = Instance()
+        write_envelope(tmp_path, envelope_payload("sc-one"))
+        monkeypatch.setattr(collector_module, "secrets_root", types.SimpleNamespace(resolve=lambda: tmp_path))
+        run_against(monkeypatch, instance.adapter())
+        instance.scanners = instance.scanners[:1]
+        run_against(monkeypatch, instance.adapter())
+        assert set(TenableScanner.objects.filter(scanner_kind="active").values_list("state", flat=True)) == {"current"}
+        assert {"code": "INVENTORY_NOT_VISIBLE"} in TenableScanRun.objects.order_by("-finished_at").first().warnings
+
+    @pytest.mark.spec("req-tenable-states-7")
+    def test_a_complete_read_withdraws_what_it_no_longer_returns_and_restores_what_returns(self, secrets, monkeypatch):
+        instance = Instance()
+        run_against(monkeypatch, instance.adapter())
+        instance.zones = instance.zones[:1]
+        run_against(monkeypatch, instance.adapter())
+        assert TenableScanZone.objects.get(zone_id="5").state == "withdrawn"
+        instance.zones = Instance().zones
+        run_against(monkeypatch, instance.adapter())
+        assert TenableScanZone.objects.get(zone_id="5").state == "current"
+
+    @pytest.mark.spec("req-tenable-states-7")
+    def test_a_failed_read_withdraws_nothing(self, secrets, monkeypatch):
+        instance = Instance()
+        run_against(monkeypatch, instance.adapter())
+        instance.refuse_admin_lists = True
+        collector = run_against(monkeypatch, instance.adapter())
+        assert set(TenableScanZone.objects.values_list("state", flat=True)) == {"current"}
+        assert "INVENTORY_NOT_READ" in codes(collector)
+
+
+@pytest.mark.django_db
+class TestConsoles:
+    @pytest.mark.spec("req-tenable-scanner-run-6")
+    def test_no_edge_joins_two_consoles(self, tmp_path, monkeypatch):
+        write_envelope(tmp_path, envelope_payload("sc-one"))
+        write_envelope(tmp_path, envelope_payload("sc-two", base_url=OTHER))
+        monkeypatch.setattr(collector_module, "secrets_root", types.SimpleNamespace(resolve=lambda: tmp_path))
+        run_against(monkeypatch, Instance().adapter())
+        assert TenableSecurityCenter.objects.count() == 2
+        crossing = []
+        for edge in Edge.objects.filter(entity__deleted_at__isnull=True, edge_type__endswith="__tenable"):
+            keys = {_typed(entity).instance_key for entity in (edge.from_entity, edge.to_entity)}
+            if len(keys) != 1:
+                crossing.append(edge.edge_type)
+        assert crossing == []
+
+    @pytest.mark.spec("req-tenable-scope-5")
+    def test_a_scope_that_cannot_be_applied_skips_the_console_before_any_read(self, tmp_path, monkeypatch):
+        write_envelope(tmp_path, envelope_payload("sc-one", scope={"protocols": ["sctp"]}))
+        monkeypatch.setattr(collector_module, "secrets_root", types.SimpleNamespace(resolve=lambda: tmp_path))
+        adapter = Instance().adapter()
+        with pytest.raises(TenableCollectorError):
+            run_against(monkeypatch, adapter)
+        assert adapter.sent == [] and TenableSecurityCenter.objects.count() == 0
