@@ -10,7 +10,7 @@ description = "Tenable Security Center's results, plugins, observed hosts and se
 # (new-plugin Step 6, Tier 1b), declared here with a note. No module imports either plugin.
 depends_on = [
   { slug = "computing_core", note = "FOUND_IN_PACKAGE__tenable targets computing_core__package; ABOUT_PORT, ABOUT_ADDRESS, OBSERVED_AT_ADDRESS, OBSERVED_ON_PORT and REPORTS_INTERFACE target its port, ip_address and network_interface; vocabulary dependency" },
-  { slug = "compliance_core", note = "ABOUT_VULNERABILITY__tenable targets compliance_core__compliance_vulnerability, written only against an existing node with the exact id; the plugin writes no compliance_core node; vocabulary dependency" },
+  { slug = "compliance_core", note = "ABOUT_VULNERABILITY__tenable targets compliance_core__compliance_vulnerability and DETAILS_COMPLIANCE_FINDING__tenable targets compliance_core__compliance_finding; the collector writes the neutral finding per observed host and CVE and creates an absent vulnerability record (req-tenable-neutral)" },
 ]
 
 # The author's DECLARED crypto posture (req-tap-plugin-manifest-v0-fips; spec-fips.md declare-vs-decide).
@@ -47,6 +47,7 @@ RUN_BY_SCANNER__tenable = "edges/RUN_BY_SCANNER__tenable.edge.json"
 ABOUT_PLUGIN__tenable = "edges/ABOUT_PLUGIN__tenable.edge.json"
 IN_PLUGIN_FAMILY__tenable = "edges/IN_PLUGIN_FAMILY__tenable.edge.json"
 ABOUT_VULNERABILITY__tenable = "edges/ABOUT_VULNERABILITY__tenable.edge.json"
+DETAILS_COMPLIANCE_FINDING__tenable = "edges/DETAILS_COMPLIANCE_FINDING__tenable.edge.json"
 FOUND_IN_PACKAGE__tenable = "edges/FOUND_IN_PACKAGE__tenable.edge.json"
 ABOUT_HOST__tenable = "edges/ABOUT_HOST__tenable.edge.json"
 ABOUT_PORT__tenable = "edges/ABOUT_PORT__tenable.edge.json"

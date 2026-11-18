@@ -9,7 +9,7 @@
 | Slug | `tenable` |
 | Display name | TAP Tenable |
 | Description | A read-only collector for Tenable Security Center that lands every plugin result, the plugins behind them, Tenable's observed hosts and services, scans, repositories, risk rules and mitigation record on the grid, linked to shared addresses, ports, DNS names and interfaces. |
-| Kind | Leaf plugin: links to `compliance_core` (the shared vulnerability, by edge, never written) and writes or links `computing_core` facts (IP address, port, DNS name, network interface) and the package (by edge, only when a parser's result is unambiguous); read by VDR plugins through the grid, with no import. |
+| Kind | Leaf plugin: writes `compliance_core`'s neutral finding, one per observed host and CVE, and creates the shared vulnerability record when the grid holds none (`req-tenable-neutral`) and writes or links `computing_core` facts (IP address, port, DNS name, network interface) and the package (by edge, only when a parser's result is unambiguous); read by VDR plugins through the grid, with no import. |
 
 **Default dimensions.**
 
@@ -28,7 +28,7 @@ Tenable already does the hard part: it scans, matches plugins and scores what it
 Nine consequences shape v0:
 
 1. **Never mutates Tenable.** Security Center's only read path for findings is `POST /analysis`, so "GET only" cannot be the rule. The rule is that the transport permits an enumerated list of method-and-path pairs (the analysis query and plain GET reads) and refuses everything else, so the credential can be a read-only role and a bug here cannot change Tenable.
-2. **Tenable's data in Tenable's shape; link, never merge.** The Security Center, its scanners and zones, scan run, finding and plugin are Tenable-owned nodes. The shared vulnerability and the package are other plugins' nodes, reached by edge. Nothing Tenable says is written into a record another producer shares.
+2. **Tenable's data in Tenable's shape; link, never merge.** The Security Center, its scanners and zones, scan run, finding and plugin are Tenable-owned nodes. The shared vulnerability and the package are other plugins' nodes, reached by edge. Nothing Tenable says is written into a record another producer shares. One exception, ruled by the maintainer on 2026-11-17: beside its own results Tenable also writes `compliance_core`'s neutral finding, one per observed host and CVE, creates the shared vulnerability record a CVE names when the grid holds none, and gives a record with no CVSS score the one Tenable's plugin carries (`req-tenable-neutral`). It changes nothing else on a record another producer shares.
 3. **Three states, never two.** A scope that could not be read, a scope the instance does not offer, a plugin with no parser, and a parser that failed are each recorded as such and never as clean or as "no package". A fact nothing observed is `null`. A run resolves only what that run read.
 4. **A filter changes what "read" means.** Every run records the exact filter it applied. A finding resolves only when a read that included it in scope no longer reports it; a window filter (a recency window) excludes findings that are still open, so a run using one never resolves anything.
 5. **The package is a per-plugin fact.** Security Center gives a CPE that belongs to the plugin and free-text plugin output that belongs to the finding; the installed package, version and path live only in that text, in a shape that differs by plugin. So extraction is one parser per plugin, as an explicit, countable, testable list, and a plugin without one is recorded as having none, never as having no package.
@@ -84,6 +84,7 @@ Nine consequences shape v0:
 | req-tenable-asset-lists | [Asset Lists](#asset-lists) | In Development | A node per asset list with its definition as returned; membership is backlog |
 | req-tenable-shared-facts | [Shared Facts](#shared-facts) | Proposed | Addresses, ports, DNS names and interfaces written to or linked in `computing_core`, from any result that reports them |
 | req-tenable-run-links | [Last Seen In Run](#last-seen-in-run) | In Development | One edge per observation to the run that last read it, moved each run |
+| req-tenable-neutral | [The Neutral Finding](#the-neutral-finding) | Proposed | `compliance_core`'s neutral finding per observed host and CVE, carried by the package or the observed host, concerning the shared vulnerability record, which is created when absent and given Tenable's CVSS where it has none |
 | req-tenable-vulnerability-link | [Shared Vulnerability Link](#shared-vulnerability-link) | Proposed | One edge per CVE from the plugin, never from the finding, only to an existing `compliance_core` vulnerability with that exact id |
 | req-tenable-parsers | [Per-Plugin Package Parsers](#per-plugin-package-parsers) | Proposed | One parser module per plugin, a registry, four parse states, a fixture and a test each |
 | req-tenable-package-link | [Package Link](#package-link) | Proposed | An edge to a `computing_core` package only when a parser's result is unambiguous |
@@ -476,7 +477,7 @@ RID: `req-tenable-findings`
 
 Status: `Proposed`
 
-How Security Center's plugin results, other than configuration audit checks (`req-tenable-compliance-results`), become Tenable-owned nodes, each holding what Tenable returned in the form it returned it: vulnerability results and informational results alike. This plugin writes no `compliance_core` node.
+How Security Center's plugin results, other than configuration audit checks (`req-tenable-compliance-results`), become Tenable-owned nodes, each holding what Tenable returned in the form it returned it: vulnerability results and informational results alike. Beside them the collector writes `compliance_core`'s neutral finding, one per observed host and CVE (`req-tenable-neutral`).
 
 #### Implementation
 
@@ -508,20 +509,58 @@ RID: `req-tenable-vulnerability-link`
 
 Status: `Proposed`
 
-A plugin names CVEs; the grid has a shared vulnerability node. This plugin links to it and never writes it. The link is from the plugin, not the finding: one plugin is reported once per affected host, so a finding-level edge per CVE would multiply by the size of the fleet (Cartography's Tenable module moved its CVE edges from findings to plugins after a plugin naming hundreds of CVEs did exactly that).
+A plugin names CVEs; the grid has a shared vulnerability node. This plugin links to it, and since the maintainer's ruling of 2026-11-17 creates it when the grid holds none (`req-tenable-neutral`). The link is from the plugin, not the finding: one plugin is reported once per affected host, so a finding-level edge per CVE would multiply by the size of the fleet (Cartography's Tenable module moved its CVE edges from findings to plugins after a plugin naming hundreds of CVEs did exactly that).
 
 #### Implementation
 
-`ABOUT_VULNERABILITY__tenable`: plugin to `compliance_core__compliance_vulnerability`, one per CVE in the plugin's `cve` string (comma-separated, split exactly on the delimiter, no other normalisation), written only when a vulnerability with exactly that `vuln_id` already exists, compared exactly and case-sensitively. None is created or changed, and no alias is resolved. A plugin with no CVE has no vulnerability edge and is stored all the same, and so are its findings. A finding reaches its vulnerabilities by traversal through `ABOUT_PLUGIN__tenable`; no edge to a vulnerability is ever written from a finding. `compliance_core` is a vocabulary dependency in `depends_on`, with a note.
+`ABOUT_VULNERABILITY__tenable`: plugin to `compliance_core__compliance_vulnerability`, one per CVE in the plugin's `cve` string (comma-separated, split exactly on the delimiter, no other normalisation), to the record with exactly that `vuln_id`, compared exactly and case-sensitively, which `req-tenable-neutral` creates when the grid holds none; nothing else on a record it finds is changed, and no alias is resolved. A plugin with no CVE has no vulnerability edge and is stored all the same, and so are its findings. A finding reaches its vulnerabilities by traversal through `ABOUT_PLUGIN__tenable`; no edge to a vulnerability is ever written from a finding. `compliance_core` is a vocabulary dependency in `depends_on`, with a note.
 
 #### Acceptance Criteria
 
 | ACID | Title | Status | Description | Notes |
 | --- | --- | --- | --- | --- |
-| req-tenable-vulnerability-link-1 | Linked, Never Written | Proposed | The edge is written only against an existing exact-id vulnerability; the plugin never creates or patches `compliance_core` nodes. | |
-| req-tenable-vulnerability-link-2 | One Edge Per CVE | Proposed | A plugin with three CVEs and three matching nodes has three edges; an unmatched CVE has none and is still on the plugin's raw `cve`. | |
+| req-tenable-vulnerability-link-1 | Linked By Exact Id | Proposed | The edge joins the plugin to the record with exactly the CVE's id, created when absent (`req-tenable-neutral-4`); a found record is changed only by the CVSS fill of `req-tenable-neutral-5`. | Until 2026-11-17 the plugin never created the record. |
+| req-tenable-vulnerability-link-2 | One Edge Per CVE | Proposed | A plugin with three CVEs has three edges; a CVE id over the record's 128 characters gets no record and no edge and is still on the plugin's raw `cve`. | |
 | req-tenable-vulnerability-link-3 | No Interpretation | Proposed | No alias, case fold or format change is applied to a CVE id. | |
 | req-tenable-vulnerability-link-4 | Not From The Finding | Proposed | No edge to a vulnerability starts at a finding, and the number of vulnerability edges a run writes depends on the number of distinct plugins, not the number of findings. | A test with one plugin and many hosts counts the edges. |
+
+### The Neutral Finding
+----
+RID: `req-tenable-neutral`
+
+Status: `Proposed`
+
+A page that shows vulnerabilities from every scanner cannot read each scanner's own types. The shared vulnerability page reads `compliance_core`'s: a component carries a `compliance_finding`, the finding concerns a `compliance_vulnerability`, and that record's CVSS score, exploited-list flag and publication date drive its charts. Tenable's own finding type is invisible to it. The maintainer ruled on 2026-11-17 that a scanner writes the neutral finding beside its own, may create the shared vulnerability record when it is absent, and uses its own CVSS score where available (relayed by the anchore session; `req-anchore-neutral` is the same rule for Anchore). Tenable's scale changes one thing: a rollup plugin can name hundreds of CVEs on every host, so the unit is the host and the CVE, not the Tenable result (ruled 2026-11-17, Q60a).
+
+Tenable's own finding stays the record of what Tenable said. The neutral finding is the exposure in the shape every scanner shares: this host has this CVE, according to Tenable.
+
+#### Implementation
+
+**One neutral finding per observed host and CVE.** For each CVE named by the plugin of a current Tenable finding on an observed host, one `compliance_core__compliance_finding`, keyed `(source, source_key)`: the source is `tenable`, and the source key is the SHA-256 digest of the console's `instance_key`, the observed host's `host_key` and the CVE id, a digest because the neutral key column holds 512 characters and `compliance_core` treats it as opaque. Two plugins naming one CVE on one host make one neutral finding, so the page counts the CVE once. Its status is `open` while any current Tenable finding on that host names the CVE, and `resolved` once none does in a run that read the host's repository completely; a repository not read, or read partly, changes no status (`req-tenable-states`). Its name says the CVE and the host, its summary the highest severity Tenable gave among the results naming it, and `first_detected_at` the earliest `firstSeen` among them.
+
+**Edges.**
+
+- `DETAILS_COMPLIANCE_FINDING__tenable` from each current Tenable finding whose plugin names the CVE to the neutral finding: many Tenable results can detail one neutral finding.
+- `CARRIES_COMPLIANCE_FINDING__compliance_core` to the neutral finding from the component that carries it: the `computing_core` package when a parser resolved one for a finding naming the CVE (`req-tenable-package-link`), otherwise the observed host (ruled 2026-11-17, Q60b; the same rule as Anchore's). That edge declares no identity in `compliance_core`, so it is sent only from a carrier that does not already carry the finding (`WORKAROUND(unified-systems-com/compliance-core-tap#91)`).
+- `CONCERNS_COMPLIANCE_VULNERABILITY__compliance_core` from the neutral finding to the vulnerability record. Tenable reports no fixed version, so the edge carries neither `fixed_versions` nor `fix_state` (absent means not observed, as that edge defines it).
+
+The neutral finding carries `compliance_core`'s dimensions and no `tenable.*` dimension.
+
+**The vulnerability record.** For each CVE id a plugin names, the record is created when the grid holds none, with the id and nothing invented. Where the plugin carries a CVSS base score, it is written when the record is created and onto a held record with no score: the version 3 base score before the version 2 one, recorded as NVD's score as returned by Tenable. A record that already has a score is not touched, and nothing else on a found record ever changes; a fill sends the id, the score and the record's own dimensions as the grid holds them (`WORKAROUND(unified-systems-com/tap#1172)`). A CVE id over the record's 128 characters gets no record.
+
+**Not written yet.** `compliance_core`'s scanner and scan-run types and their edges to a finding; provenance is reachable through `DETAILS_COMPLIANCE_FINDING__tenable` to Tenable's own finding, its run and its console.
+
+#### Acceptance Criteria
+
+| ACID | Title | Status | Description | Notes |
+| --- | --- | --- | --- | --- |
+| req-tenable-neutral-1 | One Per Host And CVE | Proposed | Two plugins naming one CVE on one host yield one neutral finding with source `tenable`, joined by two `DETAILS_COMPLIANCE_FINDING__tenable` edges; a second run writes no second finding or edge. | Ruled 2026-11-17 (Q60a). |
+| req-tenable-neutral-2 | Status Follows Tenable's Results | Proposed | The neutral finding is `open` while any current Tenable finding on the host names the CVE and `resolved` once none does in a complete read of the host's repository; an unread or partly read repository changes nothing. | `req-tenable-states`. |
+| req-tenable-neutral-3 | Carried By The Package Or The Host | Proposed | The carrier is the package a parser resolved for a finding naming the CVE, else the observed host; a carrier that already carries the finding gets no second edge. | Ruled 2026-11-17 (Q60b). compliance-core-tap#91. |
+| req-tenable-neutral-4 | An Absent Record Is Created | Proposed | A vulnerability record the grid does not hold is created with the CVE's exact id; an id over 128 characters gets none. | |
+| req-tenable-neutral-5 | Tenable's Score Fills, Never Replaces | Proposed | The plugin's CVSS v3 base score, else its v2, is written to a record it creates and to a held record with no score, leaving its other fields as they were; a scored record is not written. | |
+| req-tenable-neutral-6 | No Tenable Dimension | Proposed | The neutral finding carries no `tenable.*` dimension. | |
+| req-tenable-neutral-7 | Scanner And Run In The Neutral Shape | Backlog | Tenable's console and runs are also written as `compliance_core`'s scanner and scan-run types. | Not read by the shared page today. |
 
 ### Per-Plugin Package Parsers
 ----
@@ -907,7 +946,8 @@ Design-time. Superseded by the manifest when the owning requirement is `Implemen
 | `IN_PLUGIN_FAMILY__tenable` | plugin → plugin family | none | A plugin's family. |
 | `COVERS_ASSET_LIST__tenable` | accept-risk rule, recast-risk rule → asset list | none | A rule scoped to an asset list. |
 | `ABOUT_PLUGIN__tenable` | finding, compliance result → plugin | none | The plugin behind a finding, and the finding's route to its CVEs. A plugin reaches its Security Center through its key, so no plugin-to-console edge in v0. |
-| `ABOUT_VULNERABILITY__tenable` | plugin → `compliance_core__compliance_vulnerability` | none | From the plugin, not the finding, so edges scale with plugins and not hosts. Written only against an existing node; vocabulary dependency. |
+| `ABOUT_VULNERABILITY__tenable` | plugin → `compliance_core__compliance_vulnerability` | none | From the plugin, not the finding, so edges scale with plugins and not hosts. The record is created when absent (`req-tenable-neutral`); vocabulary dependency. |
+| `DETAILS_COMPLIANCE_FINDING__tenable` | finding → `compliance_core__compliance_finding` | none | Each Tenable finding whose plugin names a CVE, to the one neutral finding for that host and CVE (`req-tenable-neutral`). |
 | `FOUND_IN_PACKAGE__tenable` | finding → `computing_core__package` | none | Written only when a parser's result is unambiguous; vocabulary dependency. |
 | `ABOUT_HOST__tenable` | finding, compliance result → observed host | none | The host a result concerns. |
 | `ABOUT_PORT__tenable` | finding → `computing_core__port` | none | When the result names a port other than `"0"`. |

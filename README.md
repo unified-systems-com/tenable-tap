@@ -19,6 +19,9 @@ before a recorded response replaces its assumptions.
   observed hosts and programs, accept-risk and recast-risk rules, and asset lists. Linked to
   `compliance_core`'s vulnerability and `computing_core`'s package, address, port and interface only where
   the link is exact.
+- `compliance_core`'s neutral finding, one per observed host and CVE, beside Tenable's own results, so the
+  shared vulnerability page sees Tenable's exposure; the shared vulnerability record is created when absent
+  and given Tenable's CVSS score where it has none (`req-tenable-neutral`).
 - A read-only collector for Security Center's REST API, using pyTenable behind a guarded transport that
   permits an enumerated list of operations, pins the fields of every read, and never mutates Tenable
   (`req-tenable-transport`). It is meant to run with reconcile authority armed (`req-tenable-run-links`).
@@ -30,8 +33,8 @@ before a recorded response replaces its assumptions.
 ## What lives elsewhere
 
 - Mapping Tenable status onto VDR factors: the VDR plugins.
-- Reading Tenable beside other scanners (severity scales, house mappings): a later layer. This plugin writes
-  nothing to `compliance_core`.
+- Reading Tenable beside other scanners (severity scales, house mappings): a later layer. In `compliance_core`
+  this plugin writes only the neutral finding and the absent vulnerability record (`req-tenable-neutral`).
 - Joining Tenable's observed hosts to other sources' hosts: the reconciler (Backlog).
 - Asset-list membership, Tenable's console-wide host store, per-scan `.nessus` enrichment and the Tenable VM
   (cloud) transport: Backlog requirements in the spec.

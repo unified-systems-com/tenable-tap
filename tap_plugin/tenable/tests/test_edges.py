@@ -44,6 +44,7 @@ INTERNAL = {
 #: Edges into another plugin's vocabulary: slug -> (sources, the one target).
 EXTERNAL = {
     "ABOUT_VULNERABILITY__tenable": (["tenable__tenable_plugin"], "compliance_core__compliance_vulnerability"),
+    "DETAILS_COMPLIANCE_FINDING__tenable": (["tenable__tenable_finding"], "compliance_core__compliance_finding"),
     "FOUND_IN_PACKAGE__tenable": (["tenable__tenable_finding"], "computing_core__package"),
     "ABOUT_PORT__tenable": (["tenable__tenable_finding"], "computing_core__port"),
     "ABOUT_ADDRESS__tenable": (["tenable__tenable_finding"], "computing_core__ip_address"),
