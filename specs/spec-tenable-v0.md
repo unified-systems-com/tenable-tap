@@ -68,22 +68,22 @@ Nine consequences shape v0:
 | req-tenable-upstream-versions | [Supported Upstream Versions](#supported-upstream-versions) | In Development | A committed file of supported ranges with an evidence level each; the probe's verdict is warn, or error below a hard floor |
 | req-tenable-response-contract | [Response Contract](#response-contract) | Proposed | Hand-written schemas from documented examples, validated before any node is written |
 | req-tenable-states | [Three States And Resolution](#three-states-and-resolution) | Proposed | Not read is never clean; null is unobserved; a run resolves only what it read; aged-out, view changes and identity changes never look like fixes; statements are withdrawn |
-| req-tenable-scope | [Scope Filters](#scope-filters) | Proposed | Server-side filters in the envelope; scope filters versus window filters; the filter recorded on the run |
-| req-tenable-scanner-run | [Security Center And Scan Run](#security-center-and-scan-run) | Proposed | The console and each collection, with the probe, filter, TLS, credential identity, counters and warnings |
-| req-tenable-scanners-zones | [Scanners And Scan Zones](#scanners-and-scan-zones) | Proposed | The scan engines a console manages and their zones, read as optional inventory, with an optional admin envelope |
+| req-tenable-scope | [Scope Filters](#scope-filters) | In Development | Server-side filters in the envelope; scope filters versus window filters; the filter recorded on the run |
+| req-tenable-scanner-run | [Security Center And Scan Run](#security-center-and-scan-run) | In Development | The console and each collection, with the probe, filter, TLS, credential identity, counters and warnings |
+| req-tenable-scanners-zones | [Scanners And Scan Zones](#scanners-and-scan-zones) | In Development | The scan engines a console manages and their zones, read as optional inventory, with an optional admin envelope |
 | req-tenable-plugin | [Plugin Metadata](#plugin-metadata) | Proposed | A Tenable-owned node per plugin from `GET /plugin/{id}` |
-| req-tenable-plugin-family | [Plugin Families](#plugin-families) | Proposed | A node per plugin family, linked from its plugins |
+| req-tenable-plugin-family | [Plugin Families](#plugin-families) | In Development | A node per plugin family, linked from its plugins |
 | req-tenable-findings | [Findings](#findings) | Proposed | A node per non-audit plugin result, keyed by what it asserts, with Tenable's fields and full plugin output as returned |
 | req-tenable-compliance-results | [Compliance Results](#compliance-results) | Proposed | A node per configuration audit check result, with the `cm:` elements parsed out of the plugin output beside the raw text |
 | req-tenable-mitigation | [Tenable's Mitigation Record](#tenables-mitigation-record) | Proposed | The patched view read every run; Tenable's mitigation is the primary resolved signal, not-reported-in-a-clean-read the fallback |
-| req-tenable-repository | [Repositories](#repositories) | Proposed | A node per repository, carrying the data format that marks agent data |
-| req-tenable-scan-result | [Scan Results](#scan-results) | Proposed | A node per scan Tenable ran, from the scan-result list |
+| req-tenable-repository | [Repositories](#repositories) | In Development | A node per repository, carrying the data format that marks agent data |
+| req-tenable-scan-result | [Scan Results](#scan-results) | In Development | A node per scan Tenable ran, from the scan-result list |
 | req-tenable-observed-host | [Observed Hosts](#observed-hosts) | Proposed | A node per host as Tenable tracks it, keyed by the record's own host-uniqueness fields, with Tenable's per-host scan facts |
 | req-tenable-observed-program | [Observed Programs](#observed-programs) | Proposed | A node per service Tenable detected on a host's port, from a service-detection parser |
-| req-tenable-risk-rules | [Risk Rules](#risk-rules) | Proposed | A node per accept-risk and recast-risk rule, linked to the plugin and repository it covers |
-| req-tenable-asset-lists | [Asset Lists](#asset-lists) | Proposed | A node per asset list with its definition as returned; membership is backlog |
+| req-tenable-risk-rules | [Risk Rules](#risk-rules) | In Development | A node per accept-risk and recast-risk rule, linked to the plugin and repository it covers |
+| req-tenable-asset-lists | [Asset Lists](#asset-lists) | In Development | A node per asset list with its definition as returned; membership is backlog |
 | req-tenable-shared-facts | [Shared Facts](#shared-facts) | Proposed | Addresses, ports, DNS names and interfaces written to or linked in `computing_core`, from any result that reports them |
-| req-tenable-run-links | [Last Seen In Run](#last-seen-in-run) | Proposed | One edge per observation to the run that last read it, moved each run |
+| req-tenable-run-links | [Last Seen In Run](#last-seen-in-run) | In Development | One edge per observation to the run that last read it, moved each run |
 | req-tenable-vulnerability-link | [Shared Vulnerability Link](#shared-vulnerability-link) | Proposed | One edge per CVE from the plugin, never from the finding, only to an existing `compliance_core` vulnerability with that exact id |
 | req-tenable-parsers | [Per-Plugin Package Parsers](#per-plugin-package-parsers) | Proposed | One parser module per plugin, a registry, four parse states, a fixture and a test each |
 | req-tenable-package-link | [Package Link](#package-link) | Proposed | An edge to a `computing_core` package only when a parser's result is unambiguous |
@@ -315,7 +315,7 @@ Non-result records carry `state` too. Accept-risk and recast-risk rules, reposit
 ----
 RID: `req-tenable-scope`
 
-Status: `Proposed`
+Status: `In Development`
 
 Down-selecting what a run gathers. A filter changes what "read" means, so it can never turn "filtered out" into "fixed": every run records the exact filter it applied, and the options are divided into scope filters, which resolution can reason about, and window filters, which it cannot.
 
@@ -346,19 +346,19 @@ The mapping lives in `tap_plugin/tenable/scope.py` as a table: each option's fil
 
 | ACID | Title | Status | Description | Notes |
 | --- | --- | --- | --- | --- |
-| req-tenable-scope-1 | Filter In The Envelope | Proposed | The filter is read only from the operator-owned envelope and never from a node. | |
-| req-tenable-scope-2 | Filter Recorded On The Run | Proposed | The scan run records the canonical filter exactly as applied and whether the run was incremental. | |
-| req-tenable-scope-3 | Window And Non-Resolving Never Infer | Proposed | A run using `last_seen_within`, `asset_ids`, `min_severity`, `exploit_available`, `has_cve`, `recast_risk_status` or `plugin_families` resolves no result by absence (`not_reported`), and is recorded as incremental with the filter responsible; Tenable's own mitigation statements still apply (`req-tenable-mitigation-5`). | A filter of unknown kind is non-resolving. |
-| req-tenable-scope-4 | Scope Resolves Only In Scope | Proposed | With scope filters alone, a finding resolves only if its stored key components satisfy every filter; a filter over a mutable attribute or an unstored fact cannot be a scope filter. | A finding outside the filter keeps what it had. |
-| req-tenable-scope-5 | Invalid Filter Refuses | Proposed | An unknown option, a bad value or a rejected filter ends the run before any read; it never falls back to an unfiltered read. | |
-| req-tenable-scope-6 | Ceiling Is A Recorded Stop | Proposed | Reaching `max_records` records the repository as possibly truncated and resolves nothing in it. | Ties to `req-tenable-states-4`. |
-| req-tenable-scope-7 | No Saved Queries | Proposed | A `query_id` option is refused as unsupported. | The scope would be invisible. |
+| req-tenable-scope-1 | Filter In The Envelope | In Development | The filter is read only from the operator-owned envelope and never from a node. | |
+| req-tenable-scope-2 | Filter Recorded On The Run | In Development | The scan run records the canonical filter exactly as applied and whether the run was incremental. | |
+| req-tenable-scope-3 | Window And Non-Resolving Never Infer | In Development | A run using `last_seen_within`, `asset_ids`, `min_severity`, `exploit_available`, `has_cve`, `recast_risk_status` or `plugin_families` resolves no result by absence (`not_reported`), and is recorded as incremental with the filter responsible; Tenable's own mitigation statements still apply (`req-tenable-mitigation-5`). | A filter of unknown kind is non-resolving. |
+| req-tenable-scope-4 | Scope Resolves Only In Scope | In Development | With scope filters alone, a finding resolves only if its stored key components satisfy every filter; a filter over a mutable attribute or an unstored fact cannot be a scope filter. | A finding outside the filter keeps what it had. |
+| req-tenable-scope-5 | Invalid Filter Refuses | In Development | An unknown option, a bad value or a rejected filter ends the run before any read; it never falls back to an unfiltered read. | |
+| req-tenable-scope-6 | Ceiling Is A Recorded Stop | In Development | Reaching `max_records` records the repository as possibly truncated and resolves nothing in it. | Ties to `req-tenable-states-4`. |
+| req-tenable-scope-7 | No Saved Queries | In Development | A `query_id` option is refused as unsupported. | The scope would be invisible. |
 
 ### Security Center And Scan Run
 ----
 RID: `req-tenable-scanner-run`
 
-Status: `Proposed`
+Status: `In Development`
 
 The record of which instance was read and what each collection did.
 
@@ -393,18 +393,18 @@ The record of which instance was read and what each collection did.
 
 | ACID | Title | Status | Description | Notes |
 | --- | --- | --- | --- | --- |
-| req-tenable-scanner-run-1 | Run Names What It Read | Proposed | The scan run carries the instance host, reported version, repositories, filter, verdict and warnings. | |
-| req-tenable-scanner-run-2 | Distinct Roots Are Distinct Scanners | Proposed | The same host on a different port or path root yields a different instance key; a test asserts it and asserts the key carries no credential. | |
+| req-tenable-scanner-run-1 | Run Names What It Read | In Development | The scan run carries the instance host, reported version, repositories, filter, verdict and warnings. | |
+| req-tenable-scanner-run-2 | Distinct Roots Are Distinct Scanners | In Development | The same host on a different port or path root yields a different instance key; a test asserts it and asserts the key carries no credential. | |
 | req-tenable-scanner-run-3 | Counts By Parse State | Proposed | The scan run records how many findings were parsed, had no parser, failed to parse or were not applicable. | The visible measure of parser coverage. |
-| req-tenable-scanner-run-4 | One Table Of Counters | Proposed | Every counter and warning the collector emits is in the table above, and a test fails when the code emits one not listed or the table lists one never emitted. | Anchore's run accounting. |
+| req-tenable-scanner-run-4 | One Table Of Counters | In Development | Every counter and warning the collector emits is in the table above, and a test fails when the code emits one not listed or the table lists one never emitted. | Anchore's run accounting. |
 | req-tenable-scanner-run-5 | Duplicates Counted | Proposed | Two results in one read with one `assertion_key` store one finding and count one duplicate. | |
-| req-tenable-scanner-run-6 | No Edge Joins Two Consoles | Proposed | Every edge between two Tenable nodes joins nodes with the same `instance_key`; the collector builds each run's edges from one console's nodes only and refuses any other, and a test writes two consoles and asserts no edge crosses them. | The grid constrains edge endpoint types, not values; this plugin is the only writer of its edges, so the collector is where the rule is enforced; the owner ruled 2026-11-12 (Q54a) to keep it there until the grid can declare it. WORKAROUND(unified-systems-com/tap#1187): a grid-level same-scope edge declaration would replace it. |
+| req-tenable-scanner-run-6 | No Edge Joins Two Consoles | In Development | Every edge between two Tenable nodes joins nodes with the same `instance_key`; the collector builds each run's edges from one console's nodes only and refuses any other, and a test writes two consoles and asserts no edge crosses them. | The grid constrains edge endpoint types, not values; this plugin is the only writer of its edges, so the collector is where the rule is enforced; the owner ruled 2026-11-12 (Q54a) to keep it there until the grid can declare it. WORKAROUND(unified-systems-com/tap#1187): a grid-level same-scope edge declaration would replace it. |
 
 ### Scanners And Scan Zones
 ----
 RID: `req-tenable-scanners-zones`
 
-Status: `Proposed`
+Status: `In Development`
 
 The scan engines a Security Center manages, and the zones that group them. One console commonly drives several Nessus scanners, Nessus Managers and passive scanners, so the console and its engines are separate nodes. Ruled 2026-11-12 (Q48).
 
@@ -420,11 +420,11 @@ These reads are optional probe data. Documented: an organisation user's `GET /re
 
 | ACID | Title | Status | Description | Notes |
 | --- | --- | --- | --- | --- |
-| req-tenable-scanners-zones-1 | Console And Engines Apart | Proposed | One console with three scanners yields one `tenable_security_center` and three `tenable_scanner` nodes, each with a `MANAGED_BY_SECURITY_CENTER__tenable` edge. | |
-| req-tenable-scanners-zones-2 | Kind In The Key | Proposed | An active and a passive scanner with the same id are two nodes. | The two lists number ids separately (documented). |
-| req-tenable-scanners-zones-3 | No Secret Fields | Proposed | No scanner or zone node has a field for a username, password, certificate or API key, and the pinned `fields` names none. | `req-tenable-transport-8`. |
-| req-tenable-scanners-zones-4 | Not Visible Is Not None | Proposed | A refused or narrowed inventory read records `INVENTORY_NOT_VISIBLE` and withdraws no scanner or zone; a test runs the organisation-user shape and asserts nothing withdrawn. | Ruled 2026-11-12 (Q51b). |
-| req-tenable-scanners-zones-5 | Zone Membership As Edges | Proposed | A scanner's zones are `IN_SCAN_ZONE__tenable` edges, not a stored list alone. | |
+| req-tenable-scanners-zones-1 | Console And Engines Apart | In Development | One console with three scanners yields one `tenable_security_center` and three `tenable_scanner` nodes, each with a `MANAGED_BY_SECURITY_CENTER__tenable` edge. | |
+| req-tenable-scanners-zones-2 | Kind In The Key | In Development | An active and a passive scanner with the same id are two nodes. | The two lists number ids separately (documented). |
+| req-tenable-scanners-zones-3 | No Secret Fields | In Development | No scanner or zone node has a field for a username, password, certificate or API key, and the pinned `fields` names none. | `req-tenable-transport-8`. |
+| req-tenable-scanners-zones-4 | Not Visible Is Not None | In Development | A refused or narrowed inventory read records `INVENTORY_NOT_VISIBLE` and withdraws no scanner or zone; a test runs the organisation-user shape and asserts nothing withdrawn. | Ruled 2026-11-12 (Q51b). |
+| req-tenable-scanners-zones-5 | Zone Membership As Edges | In Development | A scanner's zones are `IN_SCAN_ZONE__tenable` edges, not a stored list alone. | |
 
 ### Plugin Metadata
 ----
@@ -455,7 +455,7 @@ What Tenable says about the plugin that produced a finding, held once and linked
 ----
 RID: `req-tenable-plugin-family`
 
-Status: `Proposed`
+Status: `In Development`
 
 Tenable groups plugins into families, and risk rules, scan policies and filters name families. Many plugins share one family, so it is its own node.
 
@@ -622,7 +622,7 @@ Every run reads, for each repository it reads, the patched view (`sourceType: pa
 ----
 RID: `req-tenable-repository`
 
-Status: `Proposed`
+Status: `In Development`
 
 A repository is the unit Security Center stores results in, the unit this plugin reads and resolves by, and the place the data format that tells agent data apart is declared.
 
@@ -634,15 +634,15 @@ A repository is the unit Security Center stores results in, the unit this plugin
 
 | ACID | Title | Status | Description | Notes |
 | --- | --- | --- | --- | --- |
-| req-tenable-repository-1 | One Node Per Repository | Proposed | Each repository the credential can see is one node per scanner, rewritten when its fields change. | |
+| req-tenable-repository-1 | One Node Per Repository | In Development | Each repository the credential can see is one node per scanner, rewritten when its fields change. | |
 | req-tenable-repository-2 | Format Drives Path | Proposed | A result's `observation_path` is `passive` when its plugin's type is `passive`, `on_board` when its repository is `agent` format, and `network` otherwise; a test covers all three. | Passive scanners observe traffic, not hosts they probe. |
-| req-tenable-repository-3 | Lifetimes Kept | Proposed | The repository stores its four data lifetimes as returned, `null` when absent, and `aged_out` reads them. | Ruled 2026-11-12 (Q49b). |
+| req-tenable-repository-3 | Lifetimes Kept | In Development | The repository stores its four data lifetimes as returned, `null` when absent, and `aged_out` reads them. | Ruled 2026-11-12 (Q49b). |
 
 ### Scan Results
 ----
 RID: `req-tenable-scan-result`
 
-Status: `Proposed`
+Status: `In Development`
 
 The scans Tenable ran: which, when, under what policy, and how much of the target they covered. This is a record Tenable keeps, not a scan definition, which stays out of scope.
 
@@ -654,11 +654,11 @@ The scans Tenable ran: which, when, under what policy, and how much of the targe
 
 | ACID | Title | Status | Description | Notes |
 | --- | --- | --- | --- | --- |
-| req-tenable-scan-result-1 | Within The Window | Proposed | Only scan results inside the window are read, and the window is recorded on the run. | |
-| req-tenable-scan-result-2 | No Personal Data | Proposed | Initiator and owner are stored as ids only. | |
+| req-tenable-scan-result-1 | Within The Window | In Development | Only scan results inside the window are read, and the window is recorded on the run. | |
+| req-tenable-scan-result-2 | No Personal Data | In Development | Initiator and owner are stored as ids only. | |
 | req-tenable-scan-result-3 | Status As Returned | Proposed | `status` and `importStatus` are stored as returned, with no enum. | The values are undocumented. |
-| req-tenable-scan-result-4 | Scanners Named By The Detail | Proposed | A scan result links to each scanner its detail record names, and a scanner not yet known is written from the fields the detail carries; a detail read refused leaves no edge and is counted. | Documented. |
-| req-tenable-scan-result-5 | Last Scan As A Dimension | Proposed | Findings, compliance results, observed hosts and observed programs carry `tenable.scan_result`, the newest scan result in the window whose `individual` view returned them; a test reads two scans in order and expects the later one; a failed `individual` read changes no stamp and resolves nothing; no edge from a result to a scan result is written. | Ruled 2026-11-12 (Q53c): a dimension, to avoid a super-node. |
+| req-tenable-scan-result-4 | Scanners Named By The Detail | In Development | A scan result links to each scanner its detail record names, and a scanner not yet known is written from the fields the detail carries; a detail read refused leaves no edge and is counted. | Documented. |
+| req-tenable-scan-result-5 | Last Scan As A Dimension | In Development | Findings, compliance results, observed hosts and observed programs carry `tenable.scan_result`, the newest scan result in the window whose `individual` view returned them; a test reads two scans in order and expects the later one; a failed `individual` read changes no stamp and resolves nothing; no edge from a result to a scan result is written. | Ruled 2026-11-12 (Q53c): a dimension, to avoid a super-node. |
 
 ### Observed Hosts
 ----
@@ -705,7 +705,7 @@ What Tenable thinks is listening on a host's port. A network scan infers the ser
 ----
 RID: `req-tenable-risk-rules`
 
-Status: `Proposed`
+Status: `In Development`
 
 An operator's statement in Tenable that a result is accepted, or should be read at another severity. These are Tenable's deviation record, the counterpart of Anchore's VEX annotations, and a finding only carries a flag that one applied.
 
@@ -717,16 +717,16 @@ An operator's statement in Tenable that a result is accepted, or should be read 
 
 | ACID | Title | Status | Description | Notes |
 | --- | --- | --- | --- | --- |
-| req-tenable-risk-rules-1 | Rules As Returned | Proposed | Rule fields are stored as returned, with the user as an id only. | |
+| req-tenable-risk-rules-1 | Rules As Returned | In Development | Rule fields are stored as returned, with the user as an id only. | |
 | req-tenable-risk-rules-2 | No Finding Fan-Out | Proposed | No edge runs from a rule to a finding. | |
 | req-tenable-risk-rules-3 | Never Applied By This Plugin | Proposed | No rule changes a finding's state or severity here. | Tenable already applied it. |
-| req-tenable-risk-rules-4 | Asset Scope Is An Edge | Proposed | A rule whose `hostType` is `asset` links to that asset list; a rule naming an asset list not read records the edge as unwritten and counts it. | Ruled 2026-11-12 (Q53a). |
+| req-tenable-risk-rules-4 | Asset Scope Is An Edge | In Development | A rule whose `hostType` is `asset` links to that asset list; a rule naming an asset list not read records the edge as unwritten and counts it. | Ruled 2026-11-12 (Q53a). |
 
 ### Asset Lists
 ----
 RID: `req-tenable-asset-lists`
 
-Status: `Proposed`
+Status: `In Development`
 
 Security Center's named host groups. Risk rules, scans and groups refer to them, so a rule scoped to an asset list needs a node to point at. Ruled 2026-11-12 (Q53a): definitions now, membership later.
 
@@ -777,7 +777,7 @@ The values sent are converted as `req-tenable-response-contract` states (integer
 ----
 RID: `req-tenable-run-links`
 
-Status: `Proposed`
+Status: `In Development`
 
 Which collector run last read each observation, kept as one edge per observation rather than one per run.
 
@@ -789,9 +789,9 @@ Which collector run last read each observation, kept as one edge per observation
 
 | ACID | Title | Status | Description | Notes |
 | --- | --- | --- | --- | --- |
-| req-tenable-run-links-1 | One Live Edge | Proposed | After any armed run, each observation it read has exactly one live `LAST_SEEN_IN_RUN__tenable` edge, to that run. | Unarmed runs: `-3`. |
+| req-tenable-run-links-1 | One Live Edge | In Development | After any armed run, each observation it read has exactly one live `LAST_SEEN_IN_RUN__tenable` edge, to that run. | Unarmed runs: `-3`. |
 | req-tenable-run-links-2 | Unread Keeps Its Edge | Proposed | An observation in a repository not read keeps its edge to the last run that read it. | |
-| req-tenable-run-links-3 | Unarmed Runs Say So | Proposed | A run without reconcile authority records `RECONCILE_NOT_ARMED`; a two-run test shows the old edge retired after an armed run and kept, beside the new one, after an unarmed one. | `req-grid-reconcile-edge-authority-9`: a claim is not a licence. |
+| req-tenable-run-links-3 | Unarmed Runs Say So | In Development | A run without reconcile authority records `RECONCILE_NOT_ARMED`; a two-run test shows the old edge retired after an armed run and kept, beside the new one, after an unarmed one. | `req-grid-reconcile-edge-authority-9`: a claim is not a licence. |
 
 ### The Observation Command
 ----

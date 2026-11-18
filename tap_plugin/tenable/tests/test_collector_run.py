@@ -72,6 +72,7 @@ class Instance:
                 ("GET", "/rest/acceptRiskRule"): listing("accept"),
                 ("GET", "/rest/recastRiskRule"): listing("recast"),
                 ("GET", "/rest/asset"): listing("assets"),
+                ("GET", "/rest/scanResult/55"): lambda sent: ok({"id": "55", "progress": {"scanners": [{"id": "1", "name": "nessus-a"}, {"id": "8", "name": "nessus-new"}]}}),
             }
         )
 
@@ -147,8 +148,9 @@ class TestFirstRun:
     def test_console_and_engines_apart_with_zone_edges(self, secrets, monkeypatch):
         run_against(monkeypatch, Instance().adapter())
         assert TenableSecurityCenter.objects.count() == 1
-        assert TenableScanner.objects.filter(scanner_kind="active").count() == 3
-        assert len(edges("MANAGED_BY_SECURITY_CENTER__tenable")) == 4
+        # Three from the scanner list; a fourth (id 8) comes from a scan result's detail record.
+        assert TenableScanner.objects.filter(scanner_kind="active").exclude(scanner_id="8").count() == 3
+        assert len(edges("MANAGED_BY_SECURITY_CENTER__tenable")) == 5
         assert len(edges("IN_SCAN_ZONE__tenable")) == 3
 
     @pytest.mark.spec("req-tenable-scanners-zones-2")
@@ -175,6 +177,20 @@ class TestFirstRun:
         assert (result.initiator_id, result.owner_id, result.scan_id, result.scan_name) == ("7", "7", "3", "weekly")
         assert "jane" not in str(result.details) and len(edges("IMPORTED_INTO_REPOSITORY__tenable")) == 1
 
+    @pytest.mark.spec("req-tenable-scan-result-4")
+    def test_a_scan_result_links_to_the_scanners_its_detail_names(self, secrets, monkeypatch):
+        run_against(monkeypatch, Instance().adapter())
+        assert len(edges("RUN_BY_SCANNER__tenable")) == 2
+        assert TenableScanner.objects.get(scanner_kind="active", scanner_id="8").name == "nessus-new"
+
+    @pytest.mark.spec("req-tenable-scan-result-4")
+    def test_a_failed_detail_read_leaves_no_scanner_edge_and_is_counted(self, secrets, monkeypatch):
+        adapter = Instance().adapter()
+        adapter.routes[("GET", "/rest/scanResult/55")] = [raw(500, '{"error_code": 1, "error_msg": "x"}')]
+        run_against(monkeypatch, adapter)
+        assert edges("RUN_BY_SCANNER__tenable") == []
+        assert any(s["scope"] == "inventory:scan_results:detail" for s in TenableScanRun.objects.get().scopes_not_read)
+
     @pytest.mark.spec("req-tenable-risk-rules-1")
     @pytest.mark.spec("req-tenable-risk-rules-4")
     def test_rules_as_returned_with_their_asset_list_edge(self, secrets, monkeypatch):
@@ -189,7 +205,8 @@ class TestFirstRun:
         collector = run_against(monkeypatch, Instance().adapter())
         run = TenableScanRun.objects.get()
         assert all(e.to_entity_id == run.entity_id for e in edges("LAST_SEEN_IN_RUN__tenable"))
-        assert len(edges("LAST_SEEN_IN_RUN__tenable")) == 2 + 1 + 4 + 2 + 1 + 1 + 1
+        # 2 repositories, 1 family, 4 listed scanners, 2 zones, 1 scan result, 1 rule, 1 asset list, 1 detail scanner.
+        assert len(edges("LAST_SEEN_IN_RUN__tenable")) == 2 + 1 + 4 + 2 + 1 + 1 + 1 + 1
         assert "RECONCILE_NOT_ARMED" in codes(collector)
 
     def test_every_emitted_warning_and_counter_is_a_row_of_the_spec_table(self, secrets, monkeypatch):
@@ -256,3 +273,58 @@ class TestConsoles:
         with pytest.raises(TenableCollectorError):
             run_against(monkeypatch, adapter)
         assert adapter.sent == [] and TenableSecurityCenter.objects.count() == 0
+
+
+@pytest.fixture
+def isolate_collector_registry():
+    """The collector registry emptied for the test and restored after, as tap_cares's own tests do."""
+    from tap.pytest_harness import isolated_registry
+    from tap_cares.registry import collector_registry
+
+    from tap_cares.registry import register_collector
+
+    with isolated_registry(collector_registry):
+        register_collector(key="tenable", cls=TenableCollector, scope="tenable", name="Tenable Security Center", description="test")
+        yield
+
+
+def _run_collection(monkeypatch, adapter, *, armed):
+    """One run through tap's real collection path, so reconcile and edge authority apply as in production."""
+    from tap_cares.models import CollectionJobStatus, Collector
+    from tap_cares.registry import reconcile_collector_nodes
+    from tap_cares.services import arm_reconcile, run_collection
+
+    monkeypatch.setattr(collector_module, "SecurityCenterClient", functools.partial(SecurityCenterClient, sleep=no_sleep()))
+    monkeypatch.setattr(TenableCollector, "TRANSPORT", adapter)
+    reconcile_collector_nodes()
+    arm_reconcile("tenable:tenable", authority=armed)
+    job = run_collection(Collector.objects.get(collector_registry="tenable:tenable"))
+    job.refresh_from_db()
+    assert job.status == CollectionJobStatus.SUCCESSFUL.value, job.summary
+    return job
+
+
+def _seen_per_zone():
+    out = {}
+    for zone in TenableScanZone.objects.all():
+        out[zone.zone_id] = list(Edge.objects.filter(edge_type="LAST_SEEN_IN_RUN__tenable", from_entity=zone.entity, entity__deleted_at__isnull=True).values_list("to_entity_id", flat=True))
+    return out
+
+
+@pytest.mark.django_db(transaction=True)
+class TestRunEdgesMove:
+    @pytest.mark.spec("req-tenable-run-links-1")
+    def test_after_an_armed_run_each_observation_has_one_live_run_edge_to_that_run(self, secrets, monkeypatch, isolate_collector_registry):
+        instance = Instance()
+        _run_collection(monkeypatch, instance.adapter(), armed=True)
+        _run_collection(monkeypatch, instance.adapter(), armed=True)
+        latest = TenableScanRun.objects.order_by("-finished_at").first()
+        seen = _seen_per_zone()
+        assert seen and all(targets == [latest.entity_id] for targets in seen.values()), seen
+
+    @pytest.mark.spec("req-tenable-run-links-3")
+    def test_after_an_unarmed_run_the_old_edge_stays_beside_the_new_one(self, secrets, monkeypatch, isolate_collector_registry):
+        instance = Instance()
+        _run_collection(monkeypatch, instance.adapter(), armed=False)
+        _run_collection(monkeypatch, instance.adapter(), armed=False)
+        assert all(len(targets) == 2 for targets in _seen_per_zone().values())

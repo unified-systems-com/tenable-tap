@@ -270,9 +270,47 @@ class TenableCollector(CollectorBase):
             for number, row in enumerate(store.current_rows(entry.entity_type, instance_key, entry.constants)):
                 if str(row[entry.key_field]) not in staged.ids:
                     out.nodes.append(inventory.withdrawn_node(entry, row, f"{tag}:{entry.id}:w{number}", dims))
+        if entry.id == "scan_results":
+            self._scanners_of_results(staged, client, instance_key, center_ref, tag, out, not_read)
         for entity_type, key, ref in staged.observed:
             out.edges.append(inventory.edge_between(f"{ref}:seen", RUN_EDGE, ref, f"{tag}:run"))
             out.claims.append({"edge_type": RUN_EDGE, "anchor": {"entity_type": entity_type, "key": key}, "direction": "outbound", "read": "complete"})
+
+    def _scanners_of_results(self, staged: inventory.Staged, client: SecurityCenterClient, instance_key: str, center_ref: str, tag: str, out: _Instance, not_read: list[dict[str, str]]) -> None:
+        """Link each scan result to every scanner its detail record names (req-tenable-scan-result-4).
+
+        A scanner the inventory did not return is written from the fields the detail carries; a detail read
+        that fails leaves the result without scanner edges and is counted.
+        """
+        scanner_type = "tenable__tenable_scanner"
+        known = {n["node"]["scanner_id"] for n in out.nodes if n["entity"]["entity_type"] == scanner_type and n["node"].get("scanner_kind") == "active"}
+        failed = 0
+        for _entity_type, key, ref in list(staged.observed):
+            result_id = key["scan_result_id"]
+            try:
+                # Bound now: the ceiling may abandon this call while the loop moves on.
+                reply = _bounded(lambda rid=result_id: client.get("scan_result", path_id=rid), "scan-result-detail")
+            except (ReadFailed, CeilingExceeded):
+                failed += 1
+                continue
+            progress = reply.response.get("progress") if isinstance(reply.response, dict) else None
+            scanners = progress.get("scanners") if isinstance(progress, dict) else None
+            for number, scanner in enumerate(s for s in (scanners if isinstance(scanners, list) else []) if isinstance(s, dict)):
+                scanner_id = inventory.as_returned(scanner.get("id"))
+                if not scanner_id or not scanner_id.isdigit():
+                    continue
+                key_of = {"instance_key": instance_key, "scanner_kind": "active", "scanner_id": scanner_id}
+                if scanner_id not in known and not store.exists(scanner_type, key_of):
+                    scanner_ref = f"{ref}:scanner:{number}"
+                    fields = {**key_of, "name": inventory.as_returned(scanner.get("name")), "state": inventory.CURRENT}
+                    out.nodes.append(inventory.envelope(scanner_ref, scanner_type, fields["name"] or f"scanner {scanner_id}", fields, {**_model(scanner_type).DEFAULT_DIMENSIONS, "tenable.instance": instance_key}))
+                    out.edges.append(inventory.edge_between(f"{scanner_ref}:managed", "MANAGED_BY_SECURITY_CENTER__tenable", scanner_ref, center_ref))
+                    out.edges.append(inventory.edge_between(f"{scanner_ref}:seen", RUN_EDGE, scanner_ref, f"{tag}:run"))
+                    out.claims.append({"edge_type": RUN_EDGE, "anchor": {"entity_type": scanner_type, "key": key_of}, "direction": "outbound", "read": "complete"})
+                    known.add(scanner_id)
+                out.edges.append(inventory.edge_to_key(f"{ref}:ran:{number}", "RUN_BY_SCANNER__tenable", ref, scanner_type, key_of))
+        if failed:
+            not_read.append({"scope": "inventory:scan_results:detail", "reason": f"{failed} scan result detail read(s) failed; those results have no scanner edges"})
 
     @staticmethod
     def _window(credential: Credential) -> dict[str, str]:
