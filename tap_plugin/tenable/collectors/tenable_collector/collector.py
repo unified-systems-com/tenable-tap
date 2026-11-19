@@ -518,7 +518,9 @@ class TenableCollector(CollectorBase):
         """Parse one finding, link the packages its parser vouches for, and write the program it names.
 
         Returns the package keys this finding's FOUND_IN_PACKAGE edges reach. A package the grid does not hold
-        is created with its key fields only (ruled 2026-11-19, Q62), once per run.
+        is created with its key fields only (ruled 2026-11-19, Q62), once per run. A finding whose parser ran
+        claims its FOUND_IN_PACKAGE edges, so an armed run retires one to a version the output no longer names
+        (ruled 2026-11-19, Q63a); any other parse state claims nothing, and its last link stays.
         """
         parsed = parsers.parse(fields, plugin.cpe if plugin else None, plugin.family if plugin else None)
         fields.update(parse_state=parsed.state, parser_version=parsed.version, package_observations=parsed.stored())
@@ -535,6 +537,9 @@ class TenableCollector(CollectorBase):
                     out.nodes.append(inventory.envelope(f"{tag}:package:{len(out.packages)}", neutral.PACKAGE, key["name"], dict(key), dict(_model(neutral.PACKAGE).DEFAULT_DIMENSIONS)))
             out.edges.append(inventory.edge_to_key(f"{ref}:package:{index}", "FOUND_IN_PACKAGE__tenable", ref, neutral.PACKAGE, key))
             linked.append(key)
+        if parsed.state == "parsed":
+            anchor = {"entity_type": results.FINDING, "key": {"instance_key": instance_key, "assertion_key": fields["assertion_key"]}}
+            out.claims.append({"edge_type": "FOUND_IN_PACKAGE__tenable", "anchor": anchor, "direction": "outbound", "read": "complete"})
         if parsed.services and fields["state"] == "current":
             service = parsed.services[0]
             program_key = {"instance_key": instance_key, "host_key": fields["host_key"], "transport": fields["protocol"], "port_number": fields["port"]}

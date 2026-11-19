@@ -172,6 +172,28 @@ class TestCarrierMoves:
         assert carrier.from_entity_id == Package.objects.get().entity_id
 
 
+UPGRADED = DEB_OUTPUT.replace("1ubuntu2.16", "1ubuntu2.165").replace("1ubuntu2.17", "1ubuntu2.18")
+
+
+@pytest.mark.django_db(transaction=True)
+class TestPackageEdgeAuthority:
+    @pytest.mark.spec("req-tenable-package-link-4")
+    def test_an_upgrade_still_vulnerable_retires_the_old_version_edge(self, secrets, monkeypatch, isolate_collector_registry):
+        _run_collection(monkeypatch, package_console().adapter(), armed=True)
+        _run_collection(monkeypatch, package_console(text=UPGRADED).adapter(), armed=True)
+        (edge,) = live("FOUND_IN_PACKAGE__tenable")
+        assert edge.to_entity_id == Package.objects.get(version="1.1.1f-1ubuntu2.165").entity_id
+        assert Package.objects.count() == 2  # the old release stays: it is shared, never retired
+
+    @pytest.mark.spec("req-tenable-package-link-4")
+    def test_a_failed_parse_claims_nothing_and_the_last_link_stays(self, secrets, monkeypatch, isolate_collector_registry):
+        _run_collection(monkeypatch, package_console().adapter(), armed=True)
+        _run_collection(monkeypatch, package_console(text="<plugin_output>unrecognised</plugin_output>").adapter(), armed=True)
+        assert TenableFinding.objects.get().parse_state == "parser_failed"
+        (edge,) = live("FOUND_IN_PACKAGE__tenable")
+        assert edge.to_entity_id == Package.objects.get().entity_id
+
+
 def _neutral(cve):
     return ComplianceFinding.objects.get(source="tenable", name__startswith=f"{cve} on")
 
