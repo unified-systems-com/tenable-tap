@@ -1,0 +1,10 @@
+# fixture-evidence: documented (the output shape of Tenable's Ubuntu USN plugins, as on their plugin pages); not recorded from an instance
+<plugin_output>
+
+  - Installed package : libssl1.1_1.1.1f-1ubuntu2.16
+  - Fixed package     : libssl1.1_1.1.1f-1ubuntu2.17
+
+  - Installed package : openssl_1.1.1f-1ubuntu2.16
+  - Fixed package     : openssl_1.1.1f-1ubuntu2.17
+
+</plugin_output>

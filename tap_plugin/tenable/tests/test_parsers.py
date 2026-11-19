@@ -14,12 +14,14 @@ from tap_plugin.tenable.parsers import PackageObservation, ServiceObservation, c
 PARSERS = pathlib.Path(parsers.__file__).parent
 FIXTURES = pathlib.Path(__file__).parent / "fixtures"
 #: What a parser module may import: nothing that reaches a file, a socket or the grid.
-ALLOWED_IMPORTS = {"__future__", "re", "typing", "dataclasses", "tap_plugin.tenable.parsers"}
+ALLOWED_IMPORTS = {"__future__", "re", "typing", "dataclasses", "collections.abc", "tap_plugin.tenable.parsers", "tap_plugin.tenable.parsers._packages"}
+#: Modules in the package that are not per-format parsers: the shared cm: parser and private helpers.
+NOT_FORMAT_PARSERS = {"compliance"}
 
 
-def fixture(plugin_id):
+def fixture(name):
     """A fixture's evidence marker and its body."""
-    header, _, body = (FIXTURES / f"plugin_{plugin_id}.txt").read_text().partition("\n")
+    header, _, body = (FIXTURES / f"{name}.txt").read_text().partition("\n")
     return header, body
 
 
@@ -29,9 +31,29 @@ def finding(plugin_id, text, **over):
 
 @pytest.mark.spec("req-tenable-parsers-1")
 def test_every_module_is_registered_and_every_registration_is_a_module():
-    modules = {p.stem for p in PARSERS.glob("plugin_*.py")}
+    modules = {p.stem for p in PARSERS.glob("*.py") if not p.stem.startswith("_")} - NOT_FORMAT_PARSERS
     assert modules == set(parsers.REGISTERED)
-    assert {m.PLUGIN_ID for m in parsers.registry().values()} == {name.removeprefix("plugin_") for name in modules}
+    found = parsers.registry()
+    assert {m.__name__.rsplit(".", 1)[-1] for m in [*found.by_plugin.values(), *found.by_family.values()]} == modules
+
+
+@pytest.mark.spec("req-tenable-parsers-1")
+def test_a_plugin_id_or_family_claimed_twice_is_refused(monkeypatch):
+    monkeypatch.setattr(parsers, "REGISTERED", ("deb_packages", "deb_packages"))
+    parsers.registry.cache_clear()
+    try:
+        with pytest.raises(ValueError, match="claimed by two parsers"):
+            parsers.registry()
+    finally:
+        parsers.registry.cache_clear()
+
+
+@pytest.mark.spec("req-tenable-parsers-1")
+def test_a_plugin_id_is_matched_before_its_family():
+    found = parsers.registry()
+    assert found.find("22964", "Ubuntu Local Security Checks").__name__.endswith("service_detection")
+    assert found.find("158869", "Ubuntu Local Security Checks").__name__.endswith("deb_packages")
+    assert found.find("158869", None) is None
 
 
 @pytest.mark.spec("req-tenable-parsers-4")
@@ -42,7 +64,7 @@ def test_every_parser_is_pure_and_has_a_marked_fixture(name):
     imported = {a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
     imported |= {n.module for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)}
     assert imported <= ALLOWED_IMPORTS, imported - ALLOWED_IMPORTS
-    header, body = fixture(name.removeprefix("plugin_"))
+    header, body = fixture(name)
     assert header.startswith(("# fixture-evidence: documented", "# fixture-evidence: observed")), header
     assert body.strip()
 
@@ -50,7 +72,7 @@ def test_every_parser_is_pure_and_has_a_marked_fixture(name):
 @pytest.mark.spec("req-tenable-parsers-2")
 @pytest.mark.spec("req-tenable-parsers-3")
 def test_the_four_states():
-    _, body = fixture("22964")
+    _, body = fixture("service_detection")
     assert parsers.parse(finding("22964", body), None).state == "parsed"
     no_parser = parsers.parse(finding("99999", "anything"), None)
     assert (no_parser.state, no_parser.stored(), no_parser.version) == ("no_parser", None, None)
@@ -63,14 +85,14 @@ def test_a_parser_that_breaks_fails_the_finding_and_does_not_raise(monkeypatch):
     def broken(_finding):
         raise KeyError("boom")
 
-    module = parsers.registry()["22964"]
+    module = parsers.registry().find("22964", None)
     monkeypatch.setattr(module, "parse", broken)
     assert parsers.parse(finding("22964", "x"), None).state == "parser_failed"
 
 
 @pytest.mark.spec("req-tenable-parsers-5")
 def test_parsing_changes_no_field_it_is_given():
-    _, body = fixture("22964")
+    _, body = fixture("service_detection")
     given = finding("22964", body)
     before = dict(given)
     parsers.parse(given, "cpe:/a:apache:http_server")
@@ -80,7 +102,7 @@ def test_parsing_changes_no_field_it_is_given():
 @pytest.mark.spec("req-tenable-parsers-6")
 @pytest.mark.spec("req-tenable-observed-program-1")
 def test_service_detection_names_the_service_and_quotes_its_sentence():
-    _, body = fixture("22964")
+    _, body = fixture("service_detection")
     parsed = parsers.parse(finding("22964", body), None)
     assert parsed.services == [ServiceObservation("web server", "A web server is running on this port through TLSv1.2.")]
     assert parsed.packages == [] and parsed.stored() == []
@@ -100,6 +122,47 @@ def test_a_package_key_needs_all_three_parts_and_the_parsers_word():
     assert whole.package_key() == {"ecosystem": "deb", "name": "openssl", "version": "3.0.2-0ubuntu1.10"}
     assert PackageObservation("deb", None, "openssl", "3.0.2", None, None, "x", mapping_unambiguous=False).package_key() is None
     assert PackageObservation(None, "OpenSSL", "openssl", "3.0.2", None, None, "x", mapping_unambiguous=True).package_key() is None
+
+
+DEB = "deb_packages"
+RPM = "rpm_packages"
+
+
+def family_finding(text):
+    return finding("158869", text)
+
+
+def test_the_deb_parser_reads_each_installed_and_fixed_pair():
+    _, body = fixture(DEB)
+    parsed = parsers.parse(family_finding(body), None, "Ubuntu Local Security Checks")
+    assert [(p.ecosystem, p.name, p.version, p.fixed_version, p.mapping_unambiguous) for p in parsed.packages] == [
+        ("deb", "libssl1.1", "1.1.1f-1ubuntu2.16", "1.1.1f-1ubuntu2.17", True),
+        ("deb", "openssl", "1.1.1f-1ubuntu2.16", "1.1.1f-1ubuntu2.17", True),
+    ]
+    assert parsed.packages[1].evidence == "  - Installed package : openssl_1.1.1f-1ubuntu2.16\n  - Fixed package     : openssl_1.1.1f-1ubuntu2.17"
+    debian = "Remote package installed : openssl_1.1.1n-0+deb11u3\nShould be                : openssl_1.1.1n-0+deb11u4\n"
+    (one,) = parsers.parse(family_finding(debian), None, "Debian Local Security Checks").packages
+    assert (one.name, one.version, one.fixed_version) == ("openssl", "1.1.1n-0+deb11u3", "1.1.1n-0+deb11u4")
+
+
+def test_the_rpm_parser_splits_from_the_right_and_drops_the_architecture():
+    _, body = fixture(RPM)
+    parsed = parsers.parse(family_finding(body), None, "Red Hat Local Security Checks")
+    assert [(p.ecosystem, p.name, p.version, p.fixed_version, p.mapping_unambiguous) for p in parsed.packages] == [
+        ("rpm", "openssl", "1.0.2k-19.el7", "1.0.2k-22.el7_9", True),
+        ("rpm", "openssl-libs", "1.0.2k-19.el7", "1.0.2k-22.el7_9", True),
+    ]
+
+
+def test_an_rpm_epoch_is_kept_but_is_not_a_package_key():
+    (one,) = parsers.parse(family_finding("Remote package installed : openssl-1:1.0.2k-19.el7\n"), None, "CentOS Local Security Checks").packages
+    assert (one.version, one.mapping_unambiguous, one.package_key()) == ("1:1.0.2k-19.el7", False, None)
+
+
+@pytest.mark.spec("req-tenable-parsers-7")
+def test_output_with_no_package_line_fails_the_family_parsers():
+    assert parsers.parse(family_finding("nothing here"), None, "Ubuntu Local Security Checks").state == "parser_failed"
+    assert parsers.parse(family_finding("Remote package installed : noversion\n"), None, "Red Hat Local Security Checks").state == "parser_failed"
 
 
 def test_the_compliance_parser_is_not_a_per_plugin_parser():

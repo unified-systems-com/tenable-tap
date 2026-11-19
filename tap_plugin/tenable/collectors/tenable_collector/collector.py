@@ -77,6 +77,8 @@ class _Instance:
     nodes: list[dict[str, Any]] = field(default_factory=list)
     edges: list[dict[str, Any]] = field(default_factory=list)
     claims: list[dict[str, Any]] = field(default_factory=list)
+    #: Package keys this run links, each with whether the grid already held it.
+    packages: dict[tuple[tuple[str, str], ...], bool] = field(default_factory=dict)
     summary: str = ""
 
 
@@ -391,7 +393,8 @@ class TenableCollector(CollectorBase):
                 # The lowest plugin id with a score scores the record, so the choice does not depend on read order.
                 if scores.get(cve_id) is None:
                     scores[cve_id] = neutral.score(fields)
-            out_map[plugin_id] = results.PluginSeen(ref, fields.get("plugin_type"), ids, fields.get("cpe"))
+            family_name = inventory.as_returned(inventory.lookup(response, "family.name")) if isinstance(response, dict) else None
+            out_map[plugin_id] = results.PluginSeen(ref, fields.get("plugin_type"), ids, fields.get("cpe"), family_name)
         out.nodes.extend(neutral.vulnerability_nodes(scores, store.vulnerabilities(set(scores)), tag))
         return out_map
 
@@ -514,19 +517,24 @@ class TenableCollector(CollectorBase):
     def _parse(self, fields: dict[str, Any], plugin: results.PluginSeen | None, ref: str, hosts: dict[str, str], instance_key: str, tag: str, out: _Instance) -> list[dict[str, str]]:
         """Parse one finding, link the packages its parser vouches for, and write the program it names.
 
-        Returns the package keys this finding's FOUND_IN_PACKAGE edges reach on the grid; an edge to a
-        package the grid does not hold is left unwritten and counted, and the observation stays on the finding.
+        Returns the package keys this finding's FOUND_IN_PACKAGE edges reach. A package the grid does not hold
+        is created with its key fields only (ruled 2026-11-19, Q62), once per run.
         """
-        parsed = parsers.parse(fields, plugin.cpe if plugin else None)
+        parsed = parsers.parse(fields, plugin.cpe if plugin else None, plugin.family if plugin else None)
         fields.update(parse_state=parsed.state, parser_version=parsed.version, package_observations=parsed.stored())
         linked = []
         for index, observation in enumerate(parsed.packages or []):
             key = observation.package_key()
             if key is None:
                 continue
+            ident = tuple(sorted(key.items()))
+            if ident not in out.packages:
+                out.packages[ident] = store.exists(neutral.PACKAGE, key)
+                if not out.packages[ident]:
+                    # The envelope name must be the package's own name field (GRIFT checks the projection).
+                    out.nodes.append(inventory.envelope(f"{tag}:package:{len(out.packages)}", neutral.PACKAGE, key["name"], dict(key), dict(_model(neutral.PACKAGE).DEFAULT_DIMENSIONS)))
             out.edges.append(inventory.edge_to_key(f"{ref}:package:{index}", "FOUND_IN_PACKAGE__tenable", ref, neutral.PACKAGE, key))
-            if store.exists(neutral.PACKAGE, key):
-                linked.append(key)
+            linked.append(key)
         if parsed.services and fields["state"] == "current":
             service = parsed.services[0]
             program_key = {"instance_key": instance_key, "host_key": fields["host_key"], "transport": fields["protocol"], "port_number": fields["port"]}

@@ -1,13 +1,10 @@
 """Parse states, observed programs and the package link end to end (slice 2c).
 
-The same canned console as the findings tests. Package parsing is exercised through a stand-in parser
-registered for the test, because no package parser ships until an instance's own output picks the first
-ones (req-tenable-parsers).
+The same canned console as the findings tests. Package output follows the documented shape of Tenable's
+distribution local checks, not a recording.
 """
 
 # ruff: noqa: F811 — the imported fixtures are requested by name, which reads as a redefinition.
-
-import types
 
 import pytest
 import tap_plugin.compliance_core.models  # noqa: F401 — trigger model registration
@@ -16,43 +13,30 @@ import tap_plugin.tenable.models  # noqa: F401
 
 from tap_grid.services import create_node
 from tap_plugin.compliance_core.models import ComplianceFinding
-from tap_plugin.tenable import parsers
+from tap_plugin.computing_core.models import Package
 from tap_plugin.tenable.models import TenableFinding, TenableObservedHost, TenableObservedProgram
-from tap_plugin.tenable.parsers import PackageObservation
 from tap_plugin.tenable.tests.test_collector_findings import Console, live, no_sockets, record, run, secrets  # noqa: F401 — fixtures
 from tap_plugin.tenable.tests.test_collector_run import _run_collection, isolate_collector_registry  # noqa: F401 — fixture
 
 CVE = "CVE-2026-0001"
-PACKAGE = {"ecosystem": "deb", "name": "openssl", "version": "3.0.2-0ubuntu1.10"}
+USN = "158869"
+PACKAGE = {"ecosystem": "deb", "name": "openssl", "version": "1.1.1f-1ubuntu2.16"}
+DEB_OUTPUT = "<plugin_output>\n  - Installed package : openssl_1.1.1f-1ubuntu2.16\n  - Fixed package     : openssl_1.1.1f-1ubuntu2.17\n</plugin_output>"
 SERVICE = "<plugin_output>\nA web server is running on this port.\n</plugin_output>"
 
 
-def stand_in(unambiguous=True, ecosystem="deb"):
-    """A package parser for plugin 19506, registered in place of the real registry for one test."""
-
-    def parse(finding):
-        if "Installed package" not in finding["plugin_text"]:
-            raise parsers.ParseError("no package line")
-        return [PackageObservation(ecosystem, "OpenSSL", PACKAGE["name"], PACKAGE["version"], None, "3.0.2-0ubuntu1.11", "Installed package : openssl_3.0.2-0ubuntu1.10", unambiguous)]
-
-    return types.SimpleNamespace(PLUGIN_ID="19506", PARSER_VERSION="test-1", parse=parse)
-
-
-@pytest.fixture
-def package_parser(monkeypatch):
-    real = parsers.registry()
-
-    def install(**options):
-        monkeypatch.setattr(parsers, "NOT_APPLICABLE", {})
-        monkeypatch.setattr(parsers, "registry", lambda: {**real, "19506": stand_in(**options)})
-
-    return install
-
-
-def package_console():
+def package_console(family="Ubuntu Local Security Checks", text=DEB_OUTPUT, readable=True):
+    """One finding from a distribution local check, its plugin of the given family."""
     console = Console()
-    console.views["cumulative"] = [record(cve=CVE, pluginText="<plugin_output>Installed package : openssl_3.0.2-0ubuntu1.10</plugin_output>")]
+    if readable:
+        console.plugins[USN] = {"id": USN, "name": "USN-0000-1: OpenSSL vulnerabilities", "type": "local", "family": {"id": "1", "name": family}, "cve": CVE}
+    console.views["cumulative"] = [record(plugin=USN, port="0", cve=CVE, pluginText=text)]
     return console
+
+
+@pytest.fixture(autouse=True)
+def usn_route(monkeypatch):
+    monkeypatch.setattr(Console, "adapter", _with_plugin_routes(Console.adapter, USN, "22964"))
 
 
 @pytest.mark.django_db
@@ -64,7 +48,6 @@ class TestParseStates:
         console.plugins["22964"] = {"id": "22964", "name": "Service Detection", "type": "remote"}
         console.plugins["10863"] = {"id": "10863", "name": "Other", "type": "remote"}
         console.views["cumulative"] = [record(), record(plugin="22964", port="80", pluginText=SERVICE), record(plugin="10863", port="22")]
-        monkeypatch.setattr(Console, "adapter", _with_plugin_routes(Console.adapter, "22964"))
         last = run(monkeypatch, console)
         states = {f.plugin_id: (f.parse_state, f.package_observations) for f in TenableFinding.objects.all()}
         assert states == {"19506": ("not_applicable", None), "22964": ("parsed", []), "10863": ("no_parser", None)}
@@ -76,10 +59,9 @@ class TestParseStates:
         console = Console()
         console.plugins["22964"] = {"id": "22964", "type": "remote"}
         console.views["cumulative"] = [record(plugin="22964", pluginText="<plugin_output>no sentence here</plugin_output>")]
-        monkeypatch.setattr(Console, "adapter", _with_plugin_routes(Console.adapter, "22964"))
         last = run(monkeypatch, console)
         row = TenableFinding.objects.get()
-        assert (row.parse_state, row.plugin_text, row.parser_version) == ("parser_failed", "<plugin_output>no sentence here</plugin_output>", "1")
+        assert (row.parse_state, row.plugin_text, row.parser_version) == ("parser_failed", "<plugin_output>no sentence here</plugin_output>", "service_detection/1")
         assert last.counters["parser_failed"] == 1 and not TenableObservedProgram.objects.exists()
 
 
@@ -96,7 +78,6 @@ class TestObservedPrograms:
             record(plugin="22964", port="8080", pluginText=SERVICE),
             record(plugin="22964", port="80", ip="10.0.0.6", dnsName="web02.corp.example", pluginText=SERVICE),
         ]
-        monkeypatch.setattr(Console, "adapter", _with_plugin_routes(Console.adapter, "22964"))
         run(monkeypatch, console)
         run(monkeypatch, console)
         programs = TenableObservedProgram.objects.all()
@@ -111,7 +92,6 @@ class TestObservedPrograms:
         console = Console()
         console.plugins["22964"] = {"id": "22964", "type": "remote"}
         console.views["cumulative"] = [record(plugin="22964", port="80", pluginText=SERVICE)]
-        monkeypatch.setattr(Console, "adapter", _with_plugin_routes(Console.adapter, "22964"))
         run(monkeypatch, console)
         assert TenableObservedProgram.objects.count() == 1 and not get_model_class("computing_core__program").objects.exists()
 
@@ -119,65 +99,77 @@ class TestObservedPrograms:
 @pytest.mark.django_db
 class TestPackageLink:
     @pytest.mark.spec("req-tenable-package-link-1")
-    def test_an_unambiguous_observation_links_the_held_package(self, secrets, monkeypatch, package_parser):
-        package_parser()
+    @pytest.mark.spec("req-tenable-parsers-6")
+    def test_a_family_parser_links_the_held_package(self, secrets, monkeypatch):
         held = create_node("computing_core__package", PACKAGE)
         assert held.success, held.errors
         run(monkeypatch, package_console())
+        row = TenableFinding.objects.get()
+        assert (row.parse_state, row.parser_version) == ("parsed", "deb_packages/1")
+        assert row.package_observations[0]["evidence"] == "  - Installed package : openssl_1.1.1f-1ubuntu2.16\n  - Fixed package     : openssl_1.1.1f-1ubuntu2.17"
+        assert row.package_observations[0]["fixed_version"] == "1.1.1f-1ubuntu2.17"
         (edge,) = live("FOUND_IN_PACKAGE__tenable")
-        assert edge.to_entity_id == held.entity_id and edge.from_entity_id == TenableFinding.objects.get().entity_id
+        assert edge.to_entity_id == held.entity_id and edge.from_entity_id == row.entity_id
+
+    @pytest.mark.spec("req-tenable-package-link-1")
+    def test_a_package_the_grid_lacks_is_created_with_its_key_fields_only(self, secrets, monkeypatch):
+        console = package_console()
+        run(monkeypatch, console)
+        run(monkeypatch, console)
+        (package,) = Package.objects.all()
+        assert (package.ecosystem, package.name, package.version, package.purl, package.architecture) == ("deb", "openssl", "1.1.1f-1ubuntu2.16", "", "")
+        assert live("FOUND_IN_PACKAGE__tenable").count() == 1
 
     @pytest.mark.spec("req-tenable-package-link-1")
     @pytest.mark.spec("req-tenable-package-link-3")
-    def test_an_ambiguous_observation_stays_on_the_finding_with_no_edge(self, secrets, monkeypatch, package_parser):
-        package_parser(unambiguous=False)
-        assert create_node("computing_core__package", PACKAGE).success
-        run(monkeypatch, package_console())
+    def test_an_ambiguous_observation_stays_on_the_finding_with_no_edge(self, secrets, monkeypatch):
+        text = "<plugin_output>\nRemote package installed : openssl-1:1.0.2k-19.el7\nShould be                : openssl-1:1.0.2k-22.el7_9\n</plugin_output>"
+        run(monkeypatch, package_console(family="Red Hat Local Security Checks", text=text))
         row = TenableFinding.objects.get()
-        assert row.parse_state == "parsed" and row.package_observations[0]["name"] == "openssl"
-        assert row.package_observations[0]["evidence"] == "Installed package : openssl_3.0.2-0ubuntu1.10"
-        assert not live("FOUND_IN_PACKAGE__tenable").exists()
+        assert row.parse_state == "parsed" and row.package_observations[0]["mapping_unambiguous"] is False
+        assert row.package_observations[0]["name"] == "openssl" and row.package_observations[0]["version"] == "1:1.0.2k-19.el7"
+        assert not live("FOUND_IN_PACKAGE__tenable").exists() and not Package.objects.exists()
 
     @pytest.mark.spec("req-tenable-package-link-3")
-    def test_a_package_the_grid_does_not_hold_gets_no_edge_and_is_counted(self, secrets, monkeypatch, package_parser):
-        package_parser()
-        last = run(monkeypatch, package_console())
-        assert not live("FOUND_IN_PACKAGE__tenable").exists() and TenableFinding.objects.get().package_observations
-        assert any(s["scope"] == "edge:FOUND_IN_PACKAGE__tenable" for s in last.scopes_not_read)
+    def test_a_key_computing_core_would_refuse_writes_no_package_and_keeps_the_observation(self, secrets, monkeypatch):
+        text = f"<plugin_output>\n  - Installed package : openssl_{'9' * 200}\n</plugin_output>"
+        run(monkeypatch, package_console(text=text))
+        assert TenableFinding.objects.get().package_observations and not Package.objects.exists()
 
     @pytest.mark.spec("req-tenable-package-link-2")
     def test_the_cpe_alone_never_links_a_package(self, secrets, monkeypatch):
         assert create_node("computing_core__package", PACKAGE).success
         console = Console()
-        console.plugins["19506"]["cpe"] = "cpe:/a:openssl:openssl:3.0.2"
-        console.plugins["10863"] = {"id": "10863", "type": "local", "cpe": "cpe:/a:openssl:openssl:3.0.2"}
+        console.plugins["10863"] = {"id": "10863", "type": "local", "cpe": "cpe:/a:openssl:openssl:1.1.1f"}
         console.views["cumulative"] = [record(plugin="10863", cve=CVE)]
         run(monkeypatch, console)
         assert TenableFinding.objects.get().parse_state == "no_parser" and not live("FOUND_IN_PACKAGE__tenable").exists()
 
+    @pytest.mark.spec("req-tenable-parsers-3")
+    def test_an_unread_plugin_has_no_family_so_no_parser(self, secrets, monkeypatch):
+        run(monkeypatch, package_console(readable=False))
+        row = TenableFinding.objects.get()
+        assert (row.parse_state, row.package_observations) == ("no_parser", None)
+
     @pytest.mark.spec("req-tenable-neutral-3")
-    def test_the_package_carries_the_neutral_finding_instead_of_the_host(self, secrets, monkeypatch, package_parser):
-        package_parser()
-        held = create_node("computing_core__package", PACKAGE)
+    def test_the_package_carries_the_neutral_finding_instead_of_the_host(self, secrets, monkeypatch):
         run(monkeypatch, package_console())
         (carrier,) = live("CARRIES_COMPLIANCE_FINDING__compliance_core").filter(to_entity_id=_neutral(CVE).entity_id)
-        assert carrier.from_entity_id == held.entity_id
+        assert carrier.from_entity_id == Package.objects.get().entity_id
 
 
 @pytest.mark.django_db(transaction=True)
 class TestCarrierMoves:
     @pytest.mark.spec("req-tenable-neutral-3")
-    def test_an_armed_run_moves_the_carrier_from_host_to_package(self, secrets, monkeypatch, isolate_collector_registry, package_parser):
-        package_parser()
-        console = package_console()
-        _run_collection(monkeypatch, console.adapter(), armed=True)
+    def test_an_armed_run_moves_the_carrier_from_host_to_package(self, secrets, monkeypatch, isolate_collector_registry):
+        # First the plugin cannot be read, so no parser runs and the host carries; then it can.
+        _run_collection(monkeypatch, package_console(readable=False).adapter(), armed=True)
         host = TenableObservedHost.objects.get()
         (carrier,) = live("CARRIES_COMPLIANCE_FINDING__compliance_core").filter(to_entity_id=_neutral(CVE).entity_id)
         assert carrier.from_entity_id == host.entity_id
-        held = create_node("computing_core__package", PACKAGE)
-        _run_collection(monkeypatch, console.adapter(), armed=True)
+        _run_collection(monkeypatch, package_console().adapter(), armed=True)
         (carrier,) = live("CARRIES_COMPLIANCE_FINDING__compliance_core").filter(to_entity_id=_neutral(CVE).entity_id)
-        assert carrier.from_entity_id == held.entity_id
+        assert carrier.from_entity_id == Package.objects.get().entity_id
 
 
 def _neutral(cve):

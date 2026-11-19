@@ -1,0 +1,10 @@
+# fixture-evidence: documented (the output shape of Tenable's RHEL/CentOS local security check plugins, as on their plugin pages); not recorded from an instance
+<plugin_output>
+
+Remote package installed : openssl-1.0.2k-19.el7
+Should be                : openssl-1.0.2k-22.el7_9
+
+Remote package installed : openssl-libs-1.0.2k-19.el7.x86_64
+Should be                : openssl-libs-1.0.2k-22.el7_9.x86_64
+
+</plugin_output>

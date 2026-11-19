@@ -11,8 +11,8 @@ migration and tests. The transport, credential envelopes, probe, observation com
 against fixtures only: a run reads the console, its inventory, both views of every readable repository, and
 writes findings, compliance results, observed hosts and programs, plugins, resolution, `compliance_core`'s
 neutral finding and the vulnerability records its CVEs name. Every finding is parsed by its plugin's registered
-parser; no package parser ships yet (the first are chosen from a real instance's output), and `computing_core`
-facts are not built yet. Every field and behaviour in the spec is documented or designed, not observed, and no
+parser; the Debian/Ubuntu and RPM package parsers link findings to `computing_core` packages, created when
+absent, and `computing_core` network facts are not built yet. Every field and behaviour in the spec is documented or designed, not observed, and no
 requirement reaches `Implemented` before a recorded response replaces its assumptions.
 
 ## What it owns, and will own
@@ -21,7 +21,7 @@ requirement reaches `Implemented` before a recorded response replaces its assump
   zones, scan runs, repositories, scan results, plugins and plugin families, findings and compliance results,
   observed hosts and programs, accept-risk and recast-risk rules, and asset lists. Linked to
   `compliance_core`'s vulnerability and `computing_core`'s package, address, port and interface only where
-  the link is exact.
+  the link is exact; a package a parser vouches for is created with its key fields when absent.
 - `compliance_core`'s neutral finding, one per observed host and CVE, beside Tenable's own results, so the
   shared vulnerability page sees Tenable's exposure; the shared vulnerability record is created when absent
   and given Tenable's CVSS score where it has none (`req-tenable-neutral`).

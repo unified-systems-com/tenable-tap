@@ -1,19 +1,22 @@
 """Parsers that read Tenable plugin output into stored observations (req-tenable-parsers).
 
-One module per plugin, ``plugin_<id>.py``, registered by name in ``REGISTERED``; a test fails when a
-module and the registry disagree (req-tenable-parsers-1). A parser is a pure function
-``parse(finding) -> list`` of observations, with no I/O. It receives the finding's fields with the plugin
-output's ``<plugin_output>`` wrapper removed (the stored text keeps it) and the plugin's ``cpe``, and
-raises ``ParseError`` when the output does not match.
+One module per output format, registered by name in ``REGISTERED``. Each declares the plugins it reads,
+explicitly: ``PLUGIN_IDS`` (a tuple of plugin ids) and ``FAMILIES`` (a tuple of plugin family names as
+the plugin read returns them), because one output shape (a distribution's local package checks) is shared
+by thousands of plugin ids (ruled 2026-11-19, Q61b). A plugin id is matched before its family, and a test
+fails when a module and the registry disagree or two modules claim one plugin id or family
+(req-tenable-parsers-1). A parser is a pure function ``parse(finding) -> list`` of observations, with no
+I/O. It receives the finding's fields with the plugin output's ``<plugin_output>`` wrapper removed (the
+stored text keeps it) and the plugin's ``cpe``, and raises ``ParseError`` when the output does not match.
 
 Every finding gets exactly one parse state (req-tenable-parsers-2): ``parsed`` (its parser ran; an empty
-list is an observed result), ``no_parser`` (never "no package"), ``parser_failed`` (counted; the raw text
-is kept; nothing raises past the finding), or ``not_applicable`` (the registry says the plugin carries no
-package information). Parsing edits no stored Tenable field. The parser's id is its plugin's id, which
-the finding already holds; its version is stored beside the state.
+list is an observed result), ``no_parser`` (never "no package"; also when the plugin was not read, so its
+family is unknown), ``parser_failed`` (counted; the raw text is kept; nothing raises past the finding), or
+``not_applicable`` (the registry says the plugin carries no package information). Parsing edits no stored
+Tenable field. The parser's id and version are stored beside the state as ``<module>/<version>``.
 
-The shared ``cm:`` parser for compliance results (``compliance.py``) reads every compliance plugin and is
-not per plugin, so it is not in this registry.
+The shared ``cm:`` parser for compliance results (``compliance.py``) reads every compliance plugin by type,
+so it is not in this registry.
 """
 
 from __future__ import annotations
@@ -26,7 +29,7 @@ from types import ModuleType
 from typing import Any
 
 #: Every per-plugin parser module, by module name.
-REGISTERED = ("plugin_22964",)
+REGISTERED = ("service_detection", "deb_packages", "rpm_packages")
 
 #: Plugins known to carry no package information, each with why (documented, not observed).
 NOT_APPLICABLE = {
@@ -34,6 +37,7 @@ NOT_APPLICABLE = {
 }
 
 PARSED, NO_PARSER, PARSER_FAILED, NOT_APPLICABLE_STATE = "parsed", "no_parser", "parser_failed", "not_applicable"
+_PURL_TYPE = re.compile(r"^[a-z][a-z0-9.+-]{0,31}$")
 _WRAPPER = re.compile(r"\A\s*<plugin_output>(.*)</plugin_output>\s*\Z", re.DOTALL)
 
 
@@ -56,7 +60,10 @@ class PackageObservation:
 
     def package_key(self) -> dict[str, str] | None:
         """The computing_core package key, only when the parser vouches for it and supplies all three parts (req-tenable-package-link-1)."""
-        if self.mapping_unambiguous and self.ecosystem and self.name and self.version:
+        if not (self.mapping_unambiguous and self.ecosystem and self.name and self.version):
+            return None
+        # computing_core's column limits: a key it would refuse is no key, so the batch is never refused for it.
+        if _PURL_TYPE.match(self.ecosystem) and len(self.name) <= 255 and len(self.version) <= 128:
             return {"ecosystem": self.ecosystem, "name": self.name, "version": self.version}
         return None
 
@@ -81,14 +88,32 @@ class Parsed:
         return None if self.packages is None else [asdict(p) for p in self.packages]
 
 
+@dataclass(frozen=True)
+class Registry:
+    by_plugin: dict[str, ModuleType]
+    by_family: dict[str, ModuleType]
+
+    def find(self, plugin_id: str, family: str | None) -> ModuleType | None:
+        return self.by_plugin.get(plugin_id) or (self.by_family.get(family) if family else None)
+
+
 @cache
-def registry() -> dict[str, ModuleType]:
-    """Parser modules by the plugin id each declares."""
-    out = {}
+def registry() -> Registry:
+    """Parser modules by the plugin ids and family names each declares; a claim made twice is an error."""
+    by_plugin: dict[str, ModuleType] = {}
+    by_family: dict[str, ModuleType] = {}
     for name in REGISTERED:
         module = importlib.import_module(f"{__name__}.{name}")
-        out[module.PLUGIN_ID] = module
-    return out
+        for table, claims in ((by_plugin, getattr(module, "PLUGIN_IDS", ())), (by_family, getattr(module, "FAMILIES", ()))):
+            for claim in claims:
+                if claim in table:
+                    raise ValueError(f"{claim!r} is claimed by two parsers")
+                table[claim] = module
+    return Registry(by_plugin, by_family)
+
+
+def parser_id(module: ModuleType) -> str:
+    return f"{module.__name__.rsplit('.', 1)[-1]}/{module.PARSER_VERSION}"
 
 
 def unwrap(text: str | None) -> str:
@@ -96,19 +121,19 @@ def unwrap(text: str | None) -> str:
     return match.group(1) if match else (text or "")
 
 
-def parse(fields: dict[str, Any], cpe: str | None) -> Parsed:
-    """One finding's parse result; never raises."""
+def parse(fields: dict[str, Any], cpe: str | None, family: str | None = None) -> Parsed:
+    """One finding's parse result; never raises. ``family`` is the plugin's family name, None when unread."""
     plugin_id = fields["plugin_id"]
     if plugin_id in NOT_APPLICABLE:
         return Parsed(NOT_APPLICABLE_STATE, None, [], None)
-    module = registry().get(plugin_id)
+    module = registry().find(plugin_id, family)
     if module is None:
         return Parsed(NO_PARSER, None, [], None)
     finding = {"plugin_id": plugin_id, "plugin_text": unwrap(fields.get("plugin_text")), "cpe": cpe, "port": fields.get("port"), "protocol": fields.get("protocol")}
     try:
         found = module.parse(finding)
     except Exception:  # a parser that does not match, or breaks, fails this finding only (req-tenable-parsers-7)
-        return Parsed(PARSER_FAILED, None, [], module.PARSER_VERSION)
+        return Parsed(PARSER_FAILED, None, [], parser_id(module))
     packages = [o for o in found if isinstance(o, PackageObservation)]
     services = [o for o in found if isinstance(o, ServiceObservation)]
-    return Parsed(PARSED, packages, services, module.PARSER_VERSION)
+    return Parsed(PARSED, packages, services, parser_id(module))

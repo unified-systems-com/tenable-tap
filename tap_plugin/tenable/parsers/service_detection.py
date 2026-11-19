@@ -13,7 +13,7 @@ from typing import Any
 
 from tap_plugin.tenable.parsers import ParseError, ServiceObservation
 
-PLUGIN_ID = "22964"
+PLUGIN_IDS = ("22964",)
 PARSER_VERSION = "1"
 
 _SENTENCE = re.compile(r"^(An? (.+?) (?:is running|answered) on this port(?: through \S+?)?\.)\s*$", re.MULTILINE)

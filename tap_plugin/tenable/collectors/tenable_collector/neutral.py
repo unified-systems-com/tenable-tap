@@ -11,8 +11,8 @@ base score, else its v2, fills a record with no score and nothing else on a foun
 a record has a score is read before the batch is sent, so another producer scoring it in between is
 overwritten (WORKAROUND(unified-systems-com/tap#1172)).
 
-The carrier is the computing_core package a parser resolved for a finding naming the CVE, when that
-package is on the grid (req-tenable-package-link), else the observed host.
+The carrier is the computing_core package a parser resolved for a finding naming the CVE
+(req-tenable-package-link), else the observed host.
 
 Not here yet: compliance_core's scanner and scan-run types (req-tenable-neutral-7, Backlog).
 """

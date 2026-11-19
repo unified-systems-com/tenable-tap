@@ -96,6 +96,8 @@ class PluginSeen:
     plugin_type: str | None
     cves: tuple[str, ...]
     cpe: str | None = None
+    #: The plugin family's name as the plugin read returned it; None when the plugin was not read.
+    family: str | None = None
 
 
 @dataclass
