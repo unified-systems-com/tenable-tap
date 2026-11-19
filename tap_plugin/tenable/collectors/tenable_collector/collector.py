@@ -9,13 +9,15 @@ an optional inventory read that fails or is narrowed is recorded and withdraws n
 
 Each readable repository is then read in both views: findings, compliance results and their observed
 hosts, the plugins behind them, resolution, and compliance_core's neutral finding per host and CVE with
-the vulnerability records their CVEs name.
+the vulnerability records their CVEs name. Every finding is parsed by its plugin's registered parser,
+which may link it to a computing_core package and name the program on its port.
 
-Not here yet: observed programs, package parsers and computing_core facts.
+Not here yet: computing_core facts (addresses, ports, DNS names, interfaces).
 
 Spec: specs/spec-tenable-v0.md (req-tenable-scanner-run, -scanners-zones, -repository, -plugin-family,
 -scan-result, -risk-rules, -asset-lists, -run-links, -scope, -states, -findings, -plugin,
--observed-host, -mitigation, -compliance-results, -neutral, -vulnerability-link).
+-observed-host, -observed-program, -mitigation, -compliance-results, -neutral, -vulnerability-link,
+-parsers, -package-link).
 """
 
 from __future__ import annotations
@@ -32,7 +34,7 @@ from tap import secrets_root
 
 from tap_cares.collectors import CeilingExceeded, CollectorBase, run_with_ceiling
 from tap_cares.collectors.readiness import CollectorReadinessStatus, CollectorSelfTestResult, check_fail, check_pass
-from tap_plugin.tenable import contract
+from tap_plugin.tenable import contract, parsers
 from tap_plugin.tenable import probe as probe_module
 from tap_plugin.tenable import scope as scope_module
 from tap_plugin.tenable.collectors.tenable_collector import inventory, neutral, results, store
@@ -389,7 +391,7 @@ class TenableCollector(CollectorBase):
                 # The lowest plugin id with a score scores the record, so the choice does not depend on read order.
                 if scores.get(cve_id) is None:
                     scores[cve_id] = neutral.score(fields)
-            out_map[plugin_id] = results.PluginSeen(ref, fields.get("plugin_type"), ids)
+            out_map[plugin_id] = results.PluginSeen(ref, fields.get("plugin_type"), ids, fields.get("cpe"))
         out.nodes.extend(neutral.vulnerability_nodes(scores, store.vulnerabilities(set(scores)), tag))
         return out_map
 
@@ -454,11 +456,15 @@ class TenableCollector(CollectorBase):
                     out.nodes.append(inventory.envelope(host_ref, results.HOST, neutral.label(fields), keyed.host_fields, host_dims))
                     out.edges.append(inventory.edge_to_key(f"{host_ref}:repo", "RECORDED_IN_REPOSITORY__tenable", host_ref, "tenable__tenable_repository", {"instance_key": instance_key, "repository_id": repository.id}))
                     self._seen(out, results.HOST, {"instance_key": instance_key, "host_key": fields["host_key"]}, host_ref, tag)
-        current: list[tuple[str, dict[str, Any]]] = []
+        current: list[tuple[str, dict[str, Any], list[dict[str, str]]]] = []
         for number, ((entity_type, key), fields) in enumerate(seen.items()):
             fields.pop("_view")
             kind = "finding" if entity_type == results.FINDING else "compliance"
             ref = f"{tag}:{kind}:{repository.id}:{number}"
+            linked: list[dict[str, str]] = []
+            if entity_type == results.FINDING:
+                linked = self._parse(fields, plugins.get(fields["plugin_id"]), ref, hosts, instance_key, tag, out)
+            counters[fields["parse_state"]] = counters.get(fields["parse_state"], 0) + 1
             name = f"{fields['plugin_id']} on {neutral.label(fields)}:{fields['port']}"
             out.nodes.append(inventory.envelope(ref, entity_type, name, fields, _dimensions(_model(entity_type), instance_key)))
             plugin = plugins.get(fields["plugin_id"])
@@ -467,7 +473,7 @@ class TenableCollector(CollectorBase):
             out.edges.append(inventory.edge_between(f"{ref}:host", "ABOUT_HOST__tenable", ref, hosts[fields["host_key"]]))
             self._seen(out, entity_type, {"instance_key": instance_key, "assertion_key": key}, ref, tag)
             if entity_type == results.FINDING and fields["state"] == "current":
-                current.append((ref, fields))
+                current.append((ref, fields, linked))
         if unkeyable:
             counters["entries_not_stored"] = counters.get("entries_not_stored", 0) + unkeyable
         current_list = lists.most_common(1)[0][0] if lists else None
@@ -504,6 +510,33 @@ class TenableCollector(CollectorBase):
                 fields = {**row, "state": "resolved", "resolution_source": source}
                 out.nodes.append(inventory.envelope(f"{tag}:resolved:{entity_type}:{repository.id}:{number}", entity_type, f"{row['plugin_id']} resolved", fields, dims))
         self._resolve_neutral(stored_findings, seen, open_, cves_of, applied, instance_key, tag, repository.id, out, hosts)
+
+    def _parse(self, fields: dict[str, Any], plugin: results.PluginSeen | None, ref: str, hosts: dict[str, str], instance_key: str, tag: str, out: _Instance) -> list[dict[str, str]]:
+        """Parse one finding, link the packages its parser vouches for, and write the program it names.
+
+        Returns the package keys this finding's FOUND_IN_PACKAGE edges reach on the grid; an edge to a
+        package the grid does not hold is left unwritten and counted, and the observation stays on the finding.
+        """
+        parsed = parsers.parse(fields, plugin.cpe if plugin else None)
+        fields.update(parse_state=parsed.state, parser_version=parsed.version, package_observations=parsed.stored())
+        linked = []
+        for index, observation in enumerate(parsed.packages or []):
+            key = observation.package_key()
+            if key is None:
+                continue
+            out.edges.append(inventory.edge_to_key(f"{ref}:package:{index}", "FOUND_IN_PACKAGE__tenable", ref, neutral.PACKAGE, key))
+            if store.exists(neutral.PACKAGE, key):
+                linked.append(key)
+        if parsed.services and fields["state"] == "current":
+            service = parsed.services[0]
+            program_key = {"instance_key": instance_key, "host_key": fields["host_key"], "transport": fields["protocol"], "port_number": fields["port"]}
+            program_ref = f"{ref}:program"
+            program = {**program_key, "service_name": service.service_name[:255], "detecting_plugin_id": fields["plugin_id"], "evidence": service.evidence}
+            name = f"{service.service_name} on {neutral.label(fields)}:{fields['port']}/{fields['protocol']}"
+            out.nodes.append(inventory.envelope(program_ref, results.PROGRAM, name, program, _dimensions(_model(results.PROGRAM), instance_key)))
+            out.edges.append(inventory.edge_between(f"{program_ref}:hosted", "HOSTS_PROGRAM__tenable", hosts[fields["host_key"]], program_ref))
+            self._seen(out, results.PROGRAM, program_key, program_ref, tag)
+        return linked
 
     def _resolve_neutral(
         self,

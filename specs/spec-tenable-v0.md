@@ -79,15 +79,15 @@ Nine consequences shape v0:
 | req-tenable-repository | [Repositories](#repositories) | In Development | A node per repository, carrying the data format that marks agent data |
 | req-tenable-scan-result | [Scan Results](#scan-results) | In Development | A node per scan Tenable ran, from the scan-result list |
 | req-tenable-observed-host | [Observed Hosts](#observed-hosts) | In Development | A node per host as Tenable tracks it, keyed by the record's own host-uniqueness fields, with Tenable's per-host scan facts |
-| req-tenable-observed-program | [Observed Programs](#observed-programs) | Proposed | A node per service Tenable detected on a host's port, from a service-detection parser |
+| req-tenable-observed-program | [Observed Programs](#observed-programs) | In Development | A node per service Tenable detected on a host's port, from a service-detection parser |
 | req-tenable-risk-rules | [Risk Rules](#risk-rules) | In Development | A node per accept-risk and recast-risk rule, linked to the plugin and repository it covers |
 | req-tenable-asset-lists | [Asset Lists](#asset-lists) | In Development | A node per asset list with its definition as returned; membership is backlog |
 | req-tenable-shared-facts | [Shared Facts](#shared-facts) | Proposed | Addresses, ports, DNS names and interfaces written to or linked in `computing_core`, from any result that reports them |
 | req-tenable-run-links | [Last Seen In Run](#last-seen-in-run) | In Development | One edge per observation to the run that last read it, moved each run |
 | req-tenable-neutral | [The Neutral Finding](#the-neutral-finding) | In Development | `compliance_core`'s neutral finding per observed host and CVE, carried by the package or the observed host, concerning the shared vulnerability record, which is created when absent and given Tenable's CVSS where it has none |
 | req-tenable-vulnerability-link | [Shared Vulnerability Link](#shared-vulnerability-link) | In Development | One edge per CVE from the plugin, never from the finding, only to an existing `compliance_core` vulnerability with that exact id |
-| req-tenable-parsers | [Per-Plugin Package Parsers](#per-plugin-package-parsers) | Proposed | One parser module per plugin, a registry, four parse states, a fixture and a test each |
-| req-tenable-package-link | [Package Link](#package-link) | Proposed | An edge to a `computing_core` package only when a parser's result is unambiguous |
+| req-tenable-parsers | [Per-Plugin Package Parsers](#per-plugin-package-parsers) | In Development | One parser module per plugin, a registry, four parse states, a fixture and a test each |
+| req-tenable-package-link | [Package Link](#package-link) | In Development | An edge to a `computing_core` package only when a parser's result is unambiguous |
 | req-tenable-observe | [The Observation Command](#the-observation-command) | In Development | A read-only command that records what an instance returns so shapes are observed before they are parsed |
 | req-tenable-fips | [FIPS Posture](#fips-posture) | Proposed | Declared from what the validator reports; no `cryptography` extra |
 | req-tenable-finding-cve-narrowing | Finding-Level CVE Narrowing | Backlog | Only if a recording shows Security Center reports a host-specific subset of a plugin's CVEs, or a plugin's CVE list differs by host or by configuration, write `ABOUT_VULNERABILITY__tenable` from the finding for just those CVEs; not built unless a need is found |
@@ -566,53 +566,53 @@ The neutral finding carries `compliance_core`'s dimensions and no `tenable.*` di
 ----
 RID: `req-tenable-parsers`
 
-Status: `Proposed`
+Status: `In Development`
 
 What ties a finding to a package, software or application is not a structured field in Security Center: the plugin's CPE names the product the plugin targets, and the installed package, version and path appear only in the free-text plugin output, in a shape that differs by plugin. So the package association is one parser per plugin.
 
 #### Implementation
 
-`tap_plugin/tenable/parsers/` holds one module per plugin, `plugin_<id>.py`. A parser is a pure function `parse(finding) -> list[PackageObservation]` with no I/O, where `finding` is the validated finding fields (`plugin_text`, `cpe`, `port`, `protocol` and the plugin id). A `PackageObservation` has `ecosystem`, `product`, `name`, `version`, `installed_path`, `fixed_version`, `evidence` and `mapping_unambiguous`, where every field but `mapping_unambiguous` is nullable and `mapping_unambiguous` is a boolean the parser sets true only when its `ecosystem`, `name` and `version` identify exactly one `computing_core` package (`req-tenable-package-link`); `evidence` is the exact segment of the plugin output the values were read from. A parser registers itself by plugin id in a registry. The collector records, per finding, exactly one parse state:
+`tap_plugin/tenable/parsers/` holds one module per plugin, `plugin_<id>.py`. A parser is a pure function `parse(finding) -> list[PackageObservation]` with no I/O, where `finding` is the validated finding fields (`plugin_text`, `cpe`, `port`, `protocol` and the plugin id). A `PackageObservation` has `ecosystem`, `product`, `name`, `version`, `installed_path`, `fixed_version`, `evidence` and `mapping_unambiguous`, where every field but `mapping_unambiguous` is nullable and `mapping_unambiguous` is a boolean the parser sets true only when its `ecosystem`, `name` and `version` identify exactly one `computing_core` package (`req-tenable-package-link`); `evidence` is the exact segment of the plugin output the values were read from. A parser is registered by module name in `parsers.REGISTERED` and declares its `PLUGIN_ID` and `PARSER_VERSION`; plugins known to carry no package information are listed with a reason in `parsers.NOT_APPLICABLE`. The collector records, per finding, exactly one parse state:
 
 - `parsed`: the plugin has a parser and it returned observations (an empty list is a recorded, observed result);
 - `no_parser`: the plugin has none; **never "no package"**;
 - `parser_failed`: the output did not match the parser; the raw text is kept and the failure is counted on the run;
 - `not_applicable`: the plugin is known to carry no package information, by an explicit entry in the registry.
 
-The observations, the state, the parser's id and its version are stored on the finding beside the raw text; parsing edits no stored Tenable field, so a parser improvement re-parses stored findings without re-collecting. Every parser ships with a fixture of real plugin output at `tests/fixtures/plugin_<id>.txt` and a test; because v0 is built blind, the first fixtures come from public plugin descriptions and examples and are marked *documented*, and a parser does not reach `Implemented` until a recorded response from a real instance replaces its fixture. The first parsers are written for the highest-volume plugins an instance returns, chosen from the observation command's report rather than guessed. Host software enumeration (`req-tenable-software-enumeration`) is a later parser of the same contract. The same registry holds the two non-package parsers v0 needs: the service-detection parser that yields observed programs (`req-tenable-observed-program`) and the shared `cm:` parser for compliance results (`req-tenable-compliance-results`). No third-party parsing library is used: none maintained parses Tenable plugin output (surveyed 2026-11-12), and pyTenable's `NessusReportv2` is reserved for `.nessus` files (`req-tenable-nessus-download`). The plugin text Security Center returns is wrapped in `<plugin_output>` tags (community reports, unobserved here); parsers receive it with the wrapper removed, and the stored text keeps it.
+The observations, the state and the parser's version are stored on the finding beside the raw text (the parser's id is its plugin's id, which the finding holds); a parser that yields no package, such as service detection, stores `[]`; parsing edits no stored Tenable field, so a parser improvement re-parses stored findings without re-collecting. Every parser ships with a fixture of real plugin output at `tests/fixtures/plugin_<id>.txt`, whose first line is `# fixture-evidence: documented (...)` or `# fixture-evidence: observed (...)`, and a test; because v0 is built blind, the first fixtures come from public plugin descriptions and examples and are marked *documented*, and a parser does not reach `Implemented` until a recorded response from a real instance replaces its fixture. The first parsers are written for the highest-volume plugins an instance returns, chosen from the observation command's report rather than guessed. Host software enumeration (`req-tenable-software-enumeration`) is a later parser of the same contract. The same registry holds the two non-package parsers v0 needs: the service-detection parser that yields observed programs (`req-tenable-observed-program`) and the shared `cm:` parser for compliance results (`req-tenable-compliance-results`), which reads every compliance plugin and so lives beside the registry, not in it. No package parser ships yet: the spec picks the first ones from an observation report, and none exists. No third-party parsing library is used: none maintained parses Tenable plugin output (surveyed 2026-11-12), and pyTenable's `NessusReportv2` is reserved for `.nessus` files (`req-tenable-nessus-download`). The plugin text Security Center returns is wrapped in `<plugin_output>` tags (community reports, unobserved here); parsers receive it with the wrapper removed, and the stored text keeps it.
 
 #### Acceptance Criteria
 
 | ACID | Title | Status | Description | Notes |
 | --- | --- | --- | --- | --- |
-| req-tenable-parsers-1 | One Module Per Plugin | Proposed | A plugin's parser is `parsers/plugin_<id>.py` and registered by plugin id; a test fails when a module exists that is not registered, or the reverse. | Which plugins can be read is an explicit, countable list. |
-| req-tenable-parsers-2 | Four Parse States | Proposed | Every finding carries exactly one of `parsed`, `no_parser`, `parser_failed`, `not_applicable`; a test asserts no finding is left without one. | |
-| req-tenable-parsers-3 | No Parser Is Not No Package | Proposed | A finding whose plugin has no parser is recorded `no_parser`, with no observations and no claim about packages. | Three states. |
-| req-tenable-parsers-4 | Pure And Fixtured | Proposed | A parser performs no I/O and has a fixture and a test; a parser without either fails the suite. | |
-| req-tenable-parsers-5 | Raw Text Unchanged | Proposed | Parsing leaves `plugin_text` and every Tenable field as received. | |
-| req-tenable-parsers-6 | Evidence Quoted | Proposed | Each observation carries the exact output segment it came from. | A reviewer can check a parse by eye. |
-| req-tenable-parsers-7 | Failure Is Counted | Proposed | A parser that does not match is `parser_failed`, counted on the scan run, and never raises past the finding. | One bad plugin output must not stop a run. |
-| req-tenable-parsers-8 | Fixtures Are Marked | Proposed | A fixture states whether it is documented or observed; a parser with a documented fixture is not `Implemented`. | |
+| req-tenable-parsers-1 | One Module Per Plugin | In Development | A plugin's parser is `parsers/plugin_<id>.py` and registered by plugin id; a test fails when a module exists that is not registered, or the reverse. | Which plugins can be read is an explicit, countable list. |
+| req-tenable-parsers-2 | Four Parse States | In Development | Every finding carries exactly one of `parsed`, `no_parser`, `parser_failed`, `not_applicable`; a test asserts no finding is left without one. | |
+| req-tenable-parsers-3 | No Parser Is Not No Package | In Development | A finding whose plugin has no parser is recorded `no_parser`, with no observations and no claim about packages. | Three states. |
+| req-tenable-parsers-4 | Pure And Fixtured | In Development | A parser performs no I/O and has a fixture and a test; a parser without either fails the suite. | |
+| req-tenable-parsers-5 | Raw Text Unchanged | In Development | Parsing leaves `plugin_text` and every Tenable field as received. | |
+| req-tenable-parsers-6 | Evidence Quoted | In Development | Each observation carries the exact output segment it came from. | A reviewer can check a parse by eye. |
+| req-tenable-parsers-7 | Failure Is Counted | In Development | A parser that does not match is `parser_failed`, counted on the scan run, and never raises past the finding. | One bad plugin output must not stop a run. |
+| req-tenable-parsers-8 | Fixtures Are Marked | In Development | A fixture states whether it is documented or observed; a parser with a documented fixture is not `Implemented`. | |
 
 ### Package Link
 ----
 RID: `req-tenable-package-link`
 
-Status: `Proposed`
+Status: `In Development`
 
 Connecting an observation to the grid's package node, but only when that connection is a fact and not a guess.
 
 #### Implementation
 
-`FOUND_IN_PACKAGE__tenable`: finding to `computing_core__package`, written only when a parser's observation supplies exactly the ecosystem, name and version that `computing_core` keys a package by, and the parser declares that mapping unambiguous. Otherwise the observation stays on the finding and no edge is written. Mapping a vendor product name onto an ecosystem is interpretation, so each parser states its own mapping, and the edge is never inferred from the plugin's CPE alone. `computing_core` is a vocabulary dependency in `depends_on`, with a note.
+`FOUND_IN_PACKAGE__tenable`: finding to `computing_core__package`, written only when a parser's observation supplies exactly the ecosystem, name and version that `computing_core` keys a package by, and the parser declares that mapping unambiguous. Otherwise the observation stays on the finding and no edge is written. The edge is written only to a package the grid holds; one it does not hold is left unwritten and counted on the run, with the observation kept. Mapping a vendor product name onto an ecosystem is interpretation, so each parser states its own mapping, and the edge is never inferred from the plugin's CPE alone. `computing_core` is a vocabulary dependency in `depends_on`, with a note.
 
 #### Acceptance Criteria
 
 | ACID | Title | Status | Description | Notes |
 | --- | --- | --- | --- | --- |
-| req-tenable-package-link-1 | Unambiguous Or Not At All | Proposed | An edge is written only when ecosystem, name and version are all supplied by the parser and the parser declares the mapping unambiguous. | |
-| req-tenable-package-link-2 | Never From The CPE Alone | Proposed | A plugin's CPE alone never produces a package edge. | The CPE names the plugin's target, not an installed version. |
-| req-tenable-package-link-3 | Observation Stays On The Finding | Proposed | A finding with an observation and no edge still carries the observation. | |
+| req-tenable-package-link-1 | Unambiguous Or Not At All | In Development | An edge is written only when ecosystem, name and version are all supplied by the parser and the parser declares the mapping unambiguous. | |
+| req-tenable-package-link-2 | Never From The CPE Alone | In Development | A plugin's CPE alone never produces a package edge. | The CPE names the plugin's target, not an installed version. |
+| req-tenable-package-link-3 | Observation Stays On The Finding | In Development | A finding with an observation and no edge still carries the observation. | |
 
 ### Compliance Results
 ----
@@ -724,7 +724,7 @@ A host as Tenable tracks it. Tenable's notion of "a host" is its own construct, 
 ----
 RID: `req-tenable-observed-program`
 
-Status: `Proposed`
+Status: `In Development`
 
 What Tenable thinks is listening on a host's port. A network scan infers the service; it does not see the program, so this is an observation, never a `computing_core` program.
 
@@ -736,9 +736,9 @@ What Tenable thinks is listening on a host's port. A network scan infers the ser
 
 | ACID | Title | Status | Description | Notes |
 | --- | --- | --- | --- | --- |
-| req-tenable-observed-program-1 | Parser Or Nothing | Proposed | A program is written only from a registered service-detection parser's result; a port with no such result has no program. | No empty node per socket. |
-| req-tenable-observed-program-2 | Never A computing_core Program | Proposed | No `computing_core__program` is written by this plugin. | |
-| req-tenable-observed-program-3 | Keyed By Host And Socket | Proposed | Two services on two ports of one host are two programs; the same port on two hosts is two programs. | |
+| req-tenable-observed-program-1 | Parser Or Nothing | In Development | A program is written only from a registered service-detection parser's result; a port with no such result has no program. | No empty node per socket. |
+| req-tenable-observed-program-2 | Never A computing_core Program | In Development | No `computing_core__program` is written by this plugin. | |
+| req-tenable-observed-program-3 | Keyed By Host And Socket | In Development | Two services on two ports of one host are two programs; the same port on two hosts is two programs. | |
 
 ### Risk Rules
 ----

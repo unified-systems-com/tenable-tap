@@ -162,6 +162,13 @@ def edge_to_key(ref: str, edge_type: str, from_ref: str, entity_type: str, key: 
     }
 
 
+def edge_from_key(ref: str, edge_type: str, entity_type: str, key: dict[str, str], to_ref: str) -> dict[str, Any]:
+    return {
+        "entity": {"ref": ref, "entity_type": "edge", "name": edge_type, "dimensions": {}},
+        "edge": {"from_key": {"entity_type": entity_type, "key": key}, "to_ref": to_ref, "edge_type": edge_type, "properties": {}},
+    }
+
+
 def edge_between(ref: str, edge_type: str, from_ref: str, to_ref: str) -> dict[str, Any]:
     return {"entity": {"ref": ref, "entity_type": "edge", "name": edge_type, "dimensions": {}}, "edge": {"from_ref": from_ref, "to_ref": to_ref, "edge_type": edge_type, "properties": {}}}
 

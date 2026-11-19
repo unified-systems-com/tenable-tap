@@ -1,0 +1,4 @@
+# fixture-evidence: documented (Tenable's plugin page for 22964, Service Detection); not recorded from an instance
+<plugin_output>
+A web server is running on this port through TLSv1.2.
+</plugin_output>

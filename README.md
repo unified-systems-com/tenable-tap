@@ -5,13 +5,14 @@ returns it: every plugin result (vulnerability, informational and configuration 
 families behind them, the hosts and services Tenable observed, its consoles, scanners, zones, repositories,
 scans, asset lists and risk rules, and per plugin whatever package information its output carries.
 
-**Status: the collector is built through findings, compliance results and the neutral finding; nothing has
-been run against a real Security Center.** The 15 Tenable-owned node types and 23 edge types exist, with their
+**Status: the collector is built through findings, compliance results, the neutral finding and the parser
+registry; nothing has been run against a real Security Center.** The 15 Tenable-owned node types and 23 edge types exist, with their
 migration and tests. The transport, credential envelopes, probe, observation command and collector are tested
 against fixtures only: a run reads the console, its inventory, both views of every readable repository, and
-writes findings, compliance results, observed hosts, plugins, resolution, `compliance_core`'s neutral finding
-and the vulnerability records its CVEs name. Package parsers, observed programs and `computing_core` facts
-are not built yet. Every field and behaviour in the spec is documented or designed, not observed, and no
+writes findings, compliance results, observed hosts and programs, plugins, resolution, `compliance_core`'s
+neutral finding and the vulnerability records its CVEs name. Every finding is parsed by its plugin's registered
+parser; no package parser ships yet (the first are chosen from a real instance's output), and `computing_core`
+facts are not built yet. Every field and behaviour in the spec is documented or designed, not observed, and no
 requirement reaches `Implemented` before a recorded response replaces its assumptions.
 
 ## What it owns, and will own

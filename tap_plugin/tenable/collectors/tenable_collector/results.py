@@ -15,7 +15,9 @@ uniqueness changed). Nothing is deleted.
 A configuration audit check is a compliance result, its own type keyed like a finding, with the ``cm:``
 elements its output carries read into columns (req-tenable-compliance-results).
 
-Not here yet: package parsers and shared facts.
+Every finding is then parsed by its plugin's registered parser (req-tenable-parsers).
+
+Not here yet: shared computing_core facts.
 """
 
 from __future__ import annotations
@@ -38,6 +40,7 @@ FINDING = "tenable__tenable_finding"
 COMPLIANCE = "tenable__tenable_compliance_result"
 HOST = "tenable__tenable_observed_host"
 PLUGIN = "tenable__tenable_plugin"
+PROGRAM = "tenable__tenable_observed_program"
 CUMULATIVE, PATCHED = "cumulative", "patched"
 
 #: Finding field: record field, stored as returned (req-tenable-findings-4).
@@ -87,11 +90,12 @@ PLUGIN_FIELDS = {
 
 @dataclass(frozen=True)
 class PluginSeen:
-    """One plugin the run saw: its node's ref, its type as read, and the CVE ids its cve string names."""
+    """One plugin the run saw: its node's ref, its type and CPE as read, and the CVE ids its cve string names."""
 
     ref: str
     plugin_type: str | None
     cves: tuple[str, ...]
+    cpe: str | None = None
 
 
 @dataclass

@@ -11,8 +11,10 @@ base score, else its v2, fills a record with no score and nothing else on a foun
 a record has a score is read before the batch is sent, so another producer scoring it in between is
 overwritten (WORKAROUND(unified-systems-com/tap#1172)).
 
-Not here yet: the package as carrier (req-tenable-package-link), and compliance_core's scanner and
-scan-run types (req-tenable-neutral-7, Backlog).
+The carrier is the computing_core package a parser resolved for a finding naming the CVE, when that
+package is on the grid (req-tenable-package-link), else the observed host.
+
+Not here yet: compliance_core's scanner and scan-run types (req-tenable-neutral-7, Backlog).
 """
 
 from __future__ import annotations
@@ -27,6 +29,7 @@ from tap_plugin.tenable.identity import neutral_key
 SOURCE = "tenable"
 NEUTRAL = "compliance_core__compliance_finding"
 VULNERABILITY = "compliance_core__compliance_vulnerability"
+PACKAGE = "computing_core__package"
 CARRIES = "CARRIES_COMPLIANCE_FINDING__compliance_core"
 CONCERNS = "CONCERNS_COMPLIANCE_VULNERABILITY__compliance_core"
 DETAILS = "DETAILS_COMPLIANCE_FINDING__tenable"
@@ -92,11 +95,14 @@ class Exposure:
     cve: str
     label: str
     finding_refs: list[str] = field(default_factory=list)
+    #: computing_core package keys a parser resolved for a finding naming the CVE, as sorted item tuples.
+    packages: set[tuple[tuple[str, str], ...]] = field(default_factory=set)
     severity: tuple[int, str] | None = None
     first_seen: int | None = None
 
-    def add(self, ref: str, fields: dict[str, Any]) -> None:
+    def add(self, ref: str, fields: dict[str, Any], packages: list[dict[str, str]]) -> None:
         self.finding_refs.append(ref)
+        self.packages.update(tuple(sorted(key.items())) for key in packages)
         severity_id, name = fields.get("severity_id"), fields.get("severity_name")
         if isinstance(severity_id, str) and severity_id.isdigit() and name and (self.severity is None or int(severity_id) > self.severity[0]):
             self.severity = (int(severity_id), name)
@@ -105,14 +111,18 @@ class Exposure:
             self.first_seen = int(first)
 
 
-def exposures(findings: list[tuple[str, dict[str, Any]]], cves_of: dict[str, list[str]]) -> dict[tuple[str, str], Exposure]:
-    """Per (host, CVE), the current findings that name it; ``findings`` is (ref, fields) of current findings only."""
+def exposures(findings: list[tuple[str, dict[str, Any], list[dict[str, str]]]], cves_of: dict[str, list[str]]) -> dict[tuple[str, str], Exposure]:
+    """Per (host, CVE), the current findings that name it.
+
+    ``findings`` is (ref, fields, linked package keys) of current findings only; the package keys are those
+    the finding's FOUND_IN_PACKAGE edges reach, which become the neutral finding's carriers.
+    """
     out: dict[tuple[str, str], Exposure] = {}
-    for ref, fields in findings:
+    for ref, fields, packages in findings:
         for cve in cves_of.get(fields["plugin_id"], []):
             if usable(cve):
                 pair = (fields["host_key"], cve)
-                out.setdefault(pair, Exposure(fields["host_key"], cve, label(fields))).add(ref, fields)
+                out.setdefault(pair, Exposure(fields["host_key"], cve, label(fields))).add(ref, fields, packages)
     return out
 
 
@@ -135,7 +145,12 @@ def emit(out: Any, instance_key: str, tag: str, repository_id: str, open_: dict[
         out.nodes.append(inventory.envelope(ref, NEUTRAL, fields["name"], fields, dims))
         for index, finding_ref in enumerate(exposure.finding_refs):
             out.edges.append(inventory.edge_between(f"{ref}:details:{index}", DETAILS, finding_ref, ref))
-        out.edges.append(inventory.edge_between(f"{ref}:carrier", CARRIES, host_refs[exposure.host_key], ref))
+        # The package a parser resolved carries it; the observed host only when there is none (req-tenable-neutral-3).
+        if exposure.packages:
+            for index, package in enumerate(sorted(exposure.packages)):
+                out.edges.append(inventory.edge_from_key(f"{ref}:carrier:{index}", CARRIES, PACKAGE, dict(package), ref))
+        else:
+            out.edges.append(inventory.edge_between(f"{ref}:carrier", CARRIES, host_refs[exposure.host_key], ref))
         out.claims.append({"edge_type": CARRIES, "anchor": {"entity_type": NEUTRAL, "key": key}, "direction": "inbound", "read": "complete"})
         out.edges.append(inventory.edge_to_key(f"{ref}:concerns", CONCERNS, ref, VULNERABILITY, {"vuln_id": exposure.cve}))
     for number, ((host, cve), name) in enumerate(sorted(resolved.items())):

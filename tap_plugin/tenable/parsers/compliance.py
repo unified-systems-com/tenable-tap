@@ -13,7 +13,6 @@ import re
 
 from tap_plugin.tenable.models.compliance_result import CM_ELEMENTS
 
-PARSER_ID = "compliance"
 PARSER_VERSION = "1"
 
 _ELEMENT = re.compile(r"<cm:compliance-([a-z-]+)>(.*?)</cm:compliance-\1>", re.DOTALL)
