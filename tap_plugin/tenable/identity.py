@@ -112,6 +112,11 @@ def assertion_key(repository_id: str, host_key_value: str, plugin_id: str, port:
     return _sha256_of(parts)
 
 
+def neutral_key(instance_key: str, host_key_value: str, cve: str) -> str:
+    """The neutral finding's source key: the sha256 of `[instance_key, host_key, cve]` (req-tenable-neutral-1)."""
+    return _sha256_of([instance_key, host_key_value, cve])
+
+
 def text_within_ceiling(value: str | None) -> bool:
     """Whether free text fits the ceiling; null is unobserved and always fits."""
     return value is None or len(value.encode("utf-8")) <= FREE_TEXT_CEILING_BYTES

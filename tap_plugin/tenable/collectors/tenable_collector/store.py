@@ -32,9 +32,42 @@ def exists(entity_type: str, key: dict[str, str]) -> bool:
     return model.objects.filter(**key).exists()
 
 
-def current_findings(instance_key: str, repository_id: str) -> list[dict[str, Any]]:
-    """The stored fields of every finding in a repository that no read has resolved."""
-    return current_rows_where("tenable__tenable_finding", instance_key=instance_key, repository_id=repository_id, state="current")
+def current_findings(instance_key: str, repository_id: str, entity_type: str = "tenable__tenable_finding") -> list[dict[str, Any]]:
+    """The stored fields of every result of a type in a repository that no read has resolved."""
+    return current_rows_where(entity_type, instance_key=instance_key, repository_id=repository_id, state="current")
+
+
+def plugin_cves(instance_key: str, plugin_ids: set[str]) -> dict[str, str | None]:
+    """The CVE string each stored plugin carries, by plugin id."""
+    model: Any = get_model_class("tenable__tenable_plugin")
+    return dict(model.objects.filter(instance_key=instance_key, plugin_id__in=plugin_ids).values_list("plugin_id", "cve"))
+
+
+def neutral_keys(source: str, source_keys: set[str]) -> set[str]:
+    """Which of these neutral findings the grid holds."""
+    model: Any = get_model_class("compliance_core__compliance_finding")
+    return set(model.objects.filter(source=source, source_key__in=source_keys).values_list("source_key", flat=True))
+
+
+def vulnerabilities(vuln_ids: set[str]) -> dict[str, dict[str, Any]]:
+    """The cvss fields and dimensions of each held vulnerability record, by vuln_id (req-tenable-neutral-5)."""
+    model: Any = get_model_class("compliance_core__compliance_vulnerability")
+    out = {}
+    for row in model.objects.filter(vuln_id__in=vuln_ids).select_related("entity"):
+        out[row.vuln_id] = {
+            "cvss_score": row.cvss_score, "cvss_vector": row.cvss_vector, "cvss_version": row.cvss_version, "cvss_source": row.cvss_source,
+            "dimensions": _dimension_names(row.entity.dimensions),
+        }
+    return out
+
+
+def _dimension_names(stored: Any) -> dict[str, str]:
+    """A stored dimension map as names and values, however the grid under it keys the map."""
+    try:
+        from tap_grid.dimension_names import view
+    except ImportError:  # tap 0.3.4 and earlier store names directly
+        return dict(stored or {})
+    return view(stored)
 
 
 def current_rows_where(entity_type: str, **filters: Any) -> list[dict[str, Any]]:

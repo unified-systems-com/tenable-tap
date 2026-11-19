@@ -12,7 +12,10 @@ were both read completely in a resolving run and it is no longer reported (``not
 ``aged_out`` past its repository's lifetime, or ``identity_changed`` after the repository's host
 uniqueness changed). Nothing is deleted.
 
-Not here yet: compliance results (counted and not stored), the neutral finding, parsers and shared facts.
+A configuration audit check is a compliance result, its own type keyed like a finding, with the ``cm:``
+elements its output carries read into columns (req-tenable-compliance-results).
+
+Not here yet: package parsers and shared facts.
 """
 
 from __future__ import annotations
@@ -25,11 +28,14 @@ from typing import Any
 from tap_plugin.tenable import analysis, contract
 from tap_plugin.tenable.collectors.tenable_collector import inventory
 from tap_plugin.tenable.identity import FREE_TEXT_CEILING_BYTES, UnkeyableError, assertion_key, host_key, uniqueness_names
+from tap_plugin.tenable.models.compliance_result import CM_COLUMNS
+from tap_plugin.tenable.parsers import compliance as compliance_parser
 from tap_plugin.tenable.scope import Scope
 from tap_plugin.tenable.transport import ReadFailed, SecurityCenterClient
 
 PAGE_SIZE = 1000
 FINDING = "tenable__tenable_finding"
+COMPLIANCE = "tenable__tenable_compliance_result"
 HOST = "tenable__tenable_observed_host"
 PLUGIN = "tenable__tenable_plugin"
 CUMULATIVE, PATCHED = "cumulative", "patched"
@@ -63,6 +69,8 @@ FINDING_FIELDS = {
     "asset_exposure_score": "assetExposureScore",
     "plugin_text": "pluginText",
 }
+#: Finding fields a compliance result does not carry.
+FINDING_ONLY = ("acr_score", "asset_exposure_score")
 HOST_FIELDS = ("repository_id", "ip", "dns_name", "netbios_name", "mac_address", "host_uuid", "agent_uuid", "operating_system")
 PLUGIN_FIELDS = {
     "name": "name", "description": "description", "plugin_type": "type", "cpe": "cpe", "xrefs": "xrefs", "dependencies": "dependencies",
@@ -75,6 +83,15 @@ PLUGIN_FIELDS = {
     "patch_pub_date": "patchPubDate", "vuln_pub_date": "vulnPubDate", "modified_time": "modifiedTime", "agent": "agent",
     "seol_date": "seolDate", "stig_severity": "stigSeverity", "version": "version",
 }
+
+
+@dataclass(frozen=True)
+class PluginSeen:
+    """One plugin the run saw: its node's ref, its type as read, and the CVE ids its cve string names."""
+
+    ref: str
+    plugin_type: str | None
+    cves: tuple[str, ...]
 
 
 @dataclass
@@ -217,9 +234,23 @@ def distinct_cves(records: list[dict[str, Any]]) -> dict[str, Counter[str]]:
     return out
 
 
+def as_compliance(fields: dict[str, Any]) -> None:
+    """Turn a finding's fields into a compliance result's: the ``cm:`` columns read from the full output (-2)."""
+    for name in FINDING_ONLY:
+        fields.pop(name, None)
+    parsed = compliance_parser.parse(fields.get("plugin_text"))
+    fields.update(parsed or dict.fromkeys(CM_COLUMNS))
+    fields["parse_state"] = "parsed" if parsed is not None else "parser_failed"
+    fields["parser_version"] = compliance_parser.PARSER_VERSION
+
+
 def cut_text(fields: dict[str, Any]) -> bool:
-    """Cut the result's plugin output at the ceiling, naming the field when it was cut."""
-    text, was_cut = _cut(fields.get("plugin_text"))
-    fields["plugin_text"] = text
-    fields["truncated_fields"] = ["plugin_text"] if was_cut else []
-    return was_cut
+    """Cut the result's free text (its output and any ``cm:`` column) at the ceiling, naming each field cut."""
+    cut = []
+    for name in ("plugin_text", *CM_COLUMNS):
+        if name in fields:
+            fields[name], was_cut = _cut(fields[name])
+            if was_cut:
+                cut.append(name)
+    fields["truncated_fields"] = cut
+    return bool(cut)

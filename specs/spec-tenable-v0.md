@@ -66,26 +66,26 @@ Nine consequences shape v0:
 | req-tenable-transport | [The Guarded Transport](#the-guarded-transport) | In Development | pyTenable's `TenableSC` over a session whose `send` permits only an enumerated list of operations; API keys only |
 | req-tenable-probe | [Probe And Provenance](#probe-and-provenance) | In Development | Version, status and repositories read first and recorded on the run |
 | req-tenable-upstream-versions | [Supported Upstream Versions](#supported-upstream-versions) | In Development | A committed file of supported ranges with an evidence level each; the probe's verdict is warn, or error below a hard floor |
-| req-tenable-response-contract | [Response Contract](#response-contract) | Proposed | Hand-written schemas from documented examples, validated before any node is written |
-| req-tenable-states | [Three States And Resolution](#three-states-and-resolution) | Proposed | Not read is never clean; null is unobserved; a run resolves only what it read; aged-out, view changes and identity changes never look like fixes; statements are withdrawn |
+| req-tenable-response-contract | [Response Contract](#response-contract) | In Development | Hand-written schemas from documented examples, validated before any node is written |
+| req-tenable-states | [Three States And Resolution](#three-states-and-resolution) | In Development | Not read is never clean; null is unobserved; a run resolves only what it read; aged-out, view changes and identity changes never look like fixes; statements are withdrawn |
 | req-tenable-scope | [Scope Filters](#scope-filters) | In Development | Server-side filters in the envelope; scope filters versus window filters; the filter recorded on the run |
 | req-tenable-scanner-run | [Security Center And Scan Run](#security-center-and-scan-run) | In Development | The console and each collection, with the probe, filter, TLS, credential identity, counters and warnings |
 | req-tenable-scanners-zones | [Scanners And Scan Zones](#scanners-and-scan-zones) | In Development | The scan engines a console manages and their zones, read as optional inventory, with an optional admin envelope |
-| req-tenable-plugin | [Plugin Metadata](#plugin-metadata) | Proposed | A Tenable-owned node per plugin from `GET /plugin/{id}` |
+| req-tenable-plugin | [Plugin Metadata](#plugin-metadata) | In Development | A Tenable-owned node per plugin from `GET /plugin/{id}` |
 | req-tenable-plugin-family | [Plugin Families](#plugin-families) | In Development | A node per plugin family, linked from its plugins |
-| req-tenable-findings | [Findings](#findings) | Proposed | A node per non-audit plugin result, keyed by what it asserts, with Tenable's fields and full plugin output as returned |
-| req-tenable-compliance-results | [Compliance Results](#compliance-results) | Proposed | A node per configuration audit check result, with the `cm:` elements parsed out of the plugin output beside the raw text |
-| req-tenable-mitigation | [Tenable's Mitigation Record](#tenables-mitigation-record) | Proposed | The patched view read every run; Tenable's mitigation is the primary resolved signal, not-reported-in-a-clean-read the fallback |
+| req-tenable-findings | [Findings](#findings) | In Development | A node per non-audit plugin result, keyed by what it asserts, with Tenable's fields and full plugin output as returned |
+| req-tenable-compliance-results | [Compliance Results](#compliance-results) | In Development | A node per configuration audit check result, with the `cm:` elements parsed out of the plugin output beside the raw text |
+| req-tenable-mitigation | [Tenable's Mitigation Record](#tenables-mitigation-record) | In Development | The patched view read every run; Tenable's mitigation is the primary resolved signal, not-reported-in-a-clean-read the fallback |
 | req-tenable-repository | [Repositories](#repositories) | In Development | A node per repository, carrying the data format that marks agent data |
 | req-tenable-scan-result | [Scan Results](#scan-results) | In Development | A node per scan Tenable ran, from the scan-result list |
-| req-tenable-observed-host | [Observed Hosts](#observed-hosts) | Proposed | A node per host as Tenable tracks it, keyed by the record's own host-uniqueness fields, with Tenable's per-host scan facts |
+| req-tenable-observed-host | [Observed Hosts](#observed-hosts) | In Development | A node per host as Tenable tracks it, keyed by the record's own host-uniqueness fields, with Tenable's per-host scan facts |
 | req-tenable-observed-program | [Observed Programs](#observed-programs) | Proposed | A node per service Tenable detected on a host's port, from a service-detection parser |
 | req-tenable-risk-rules | [Risk Rules](#risk-rules) | In Development | A node per accept-risk and recast-risk rule, linked to the plugin and repository it covers |
 | req-tenable-asset-lists | [Asset Lists](#asset-lists) | In Development | A node per asset list with its definition as returned; membership is backlog |
 | req-tenable-shared-facts | [Shared Facts](#shared-facts) | Proposed | Addresses, ports, DNS names and interfaces written to or linked in `computing_core`, from any result that reports them |
 | req-tenable-run-links | [Last Seen In Run](#last-seen-in-run) | In Development | One edge per observation to the run that last read it, moved each run |
-| req-tenable-neutral | [The Neutral Finding](#the-neutral-finding) | Proposed | `compliance_core`'s neutral finding per observed host and CVE, carried by the package or the observed host, concerning the shared vulnerability record, which is created when absent and given Tenable's CVSS where it has none |
-| req-tenable-vulnerability-link | [Shared Vulnerability Link](#shared-vulnerability-link) | Proposed | One edge per CVE from the plugin, never from the finding, only to an existing `compliance_core` vulnerability with that exact id |
+| req-tenable-neutral | [The Neutral Finding](#the-neutral-finding) | In Development | `compliance_core`'s neutral finding per observed host and CVE, carried by the package or the observed host, concerning the shared vulnerability record, which is created when absent and given Tenable's CVSS where it has none |
+| req-tenable-vulnerability-link | [Shared Vulnerability Link](#shared-vulnerability-link) | In Development | One edge per CVE from the plugin, never from the finding, only to an existing `compliance_core` vulnerability with that exact id |
 | req-tenable-parsers | [Per-Plugin Package Parsers](#per-plugin-package-parsers) | Proposed | One parser module per plugin, a registry, four parse states, a fixture and a test each |
 | req-tenable-package-link | [Package Link](#package-link) | Proposed | An edge to a `computing_core` package only when a parser's result is unambiguous |
 | req-tenable-observe | [The Observation Command](#the-observation-command) | In Development | A read-only command that records what an instance returns so shapes are observed before they are parsed |
@@ -244,7 +244,7 @@ A version below the hard floor (no API-key authentication, so the credential can
 ----
 RID: `req-tenable-response-contract`
 
-Status: `Proposed`
+Status: `In Development`
 
 Security Center publishes no contract file, so there is no extract to generate and no vendor file to drift against. In its place, schemas written by hand from the documented examples, and a rule that no response becomes a node without passing them.
 
@@ -273,9 +273,9 @@ Values are stored on Tenable-owned nodes as returned. The one conversion this pl
 
 | ACID | Title | Status | Description | Notes |
 | --- | --- | --- | --- | --- |
-| req-tenable-response-contract-1 | Validate Before Write | Proposed | Every analysis and plugin response is validated before any node is written; a required scope that fails is an error and an optional one is recorded as not read. | |
+| req-tenable-response-contract-1 | Validate Before Write | In Development | Every analysis and plugin response is validated before any node is written; a required scope that fails is an error and an optional one is recorded as not read. | |
 | req-tenable-response-contract-2 | Strings Stay Strings | Proposed | Values documented as strings are stored on Tenable-owned nodes as strings and never coerced; the only conversion is the one stated for shared facts, and the raw value stays beside it. A test writes port `"443"` and protocol `"TCP"` and finds them unchanged on the finding and as `443`/`tcp` on the shared port. | A coercion would be interpretation. |
-| req-tenable-response-contract-3 | Paging Does Not Trust The Total | Proposed | The walk ends on a short page, never on `totalRecords` alone, and a full-cap page at the ceiling is recorded as possibly truncated. | |
+| req-tenable-response-contract-3 | Paging Does Not Trust The Total | In Development | The walk ends on a short page, never on `totalRecords` alone, and a full-cap page at the ceiling is recorded as possibly truncated. | |
 | req-tenable-response-contract-4 | No Network In The Suite | Proposed | The plugin's tests open no socket; the client is exercised against fixtures. | The `ci` record excludes network access. |
 | req-tenable-response-contract-5 | Documented, Not Observed | Proposed | The schemas and fixtures carry a provenance note stating they derive from documented examples, until replaced by recordings. | |
 | req-tenable-response-contract-6 | Version Drift Tolerated | Proposed | A fixture per row of the version table validates: a 5.13 response with `uniqueness` only, one with nested objects lacking `uuid`, one without `vpr2Score`. | Documented changes; no instance observed. |
@@ -285,7 +285,7 @@ Values are stored on Tenable-owned nodes as returned. The one conversion this pl
 ----
 RID: `req-tenable-states`
 
-Status: `Proposed`
+Status: `In Development`
 
 How the collector records absence. Every place absence can occur has three outcomes, and the plugin keeps them apart.
 
@@ -303,14 +303,14 @@ Non-result records carry `state` too. Accept-risk and recast-risk rules, reposit
 
 | ACID | Title | Status | Description | Notes |
 | --- | --- | --- | --- | --- |
-| req-tenable-states-1 | Not Read Is Not Clean | Proposed | A repository not read in a run produces no resolved findings and is listed as not read on the run. | |
+| req-tenable-states-1 | Not Read Is Not Clean | In Development | A repository not read in a run produces no resolved findings and is listed as not read on the run. | |
 | req-tenable-states-2 | Null Is Unobserved | Proposed | A field the response did not carry is `null`, never `""`, `0` or `false`. | |
-| req-tenable-states-3 | Resolve Only What Was Read | Proposed | A result resolves only when Tenable's patched view reports it mitigated, or when its repository's cumulative and patched views were both read successfully by the same instance in a run whose scope included it and it is no longer reported; `resolution_source` records `tenable_mitigated`, `not_reported`, `aged_out` or `identity_changed`. | Tenable's record first, ours as fallback. |
-| req-tenable-states-4 | Truncation Blocks Resolution | Proposed | A repository read that ended at the record ceiling or on a validation failure resolves nothing. | |
-| req-tenable-states-5 | Nothing Is Deleted | Proposed | A finding no longer reported is rewritten as `resolved`, with every other field as it was; a returning one is reopened. | |
-| req-tenable-states-6 | Aged Out Is Not Fixed | Proposed | A result absent from both views whose `last_seen` is older than its repository's applicable lifetime resolves as `aged_out`, never `not_reported`; a test covers one just inside and one just outside the lifetime. | Ruled 2026-11-12 (Q49b). |
+| req-tenable-states-3 | Resolve Only What Was Read | In Development | A result resolves only when Tenable's patched view reports it mitigated, or when its repository's cumulative and patched views were both read successfully by the same instance in a run whose scope included it and it is no longer reported; `resolution_source` records `tenable_mitigated`, `not_reported`, `aged_out` or `identity_changed`. | Tenable's record first, ours as fallback. |
+| req-tenable-states-4 | Truncation Blocks Resolution | In Development | A repository read that ended at the record ceiling or on a validation failure resolves nothing. | |
+| req-tenable-states-5 | Nothing Is Deleted | In Development | A finding no longer reported is rewritten as `resolved`, with every other field as it was; a returning one is reopened. | |
+| req-tenable-states-6 | Aged Out Is Not Fixed | In Development | A result absent from both views whose `last_seen` is older than its repository's applicable lifetime resolves as `aged_out`, never `not_reported`; a test covers one just inside and one just outside the lifetime. | Ruled 2026-11-12 (Q49b). |
 | req-tenable-states-7 | Withdrawn Statements | Proposed | A risk rule, repository, scanner, scan zone or asset list a successful complete read no longer reports becomes `withdrawn`, and one that returns becomes `current`; a failed or partial read withdraws nothing. Observed hosts and programs carry no `state`. | Ruled 2026-11-12 (Q49d). Anchore's `withdrawn`. |
-| req-tenable-states-8 | Identity Change Resolves The Old Keys | Proposed | After a repository's `hostUniqueness` list changes, the change run resolves nothing by absence there, and the next clean run resolves every result still stored under the old list with `identity_changed`; a test simulates the 6.7 switch from `repositoryID,ip,dnsName` to `repositoryID,hostUUID`. | Ruled 2026-11-12 (Q50a). |
+| req-tenable-states-8 | Identity Change Resolves The Old Keys | In Development | After a repository's `hostUniqueness` list changes, the change run resolves nothing by absence there, and the next clean run resolves every result still stored under the old list with `identity_changed`; a test simulates the 6.7 switch from `repositoryID,ip,dnsName` to `repositoryID,hostUUID`. | Ruled 2026-11-12 (Q50a). |
 
 ### Scope Filters
 ----
@@ -398,7 +398,7 @@ The record of which instance was read and what each collection did.
 | req-tenable-scanner-run-2 | Distinct Roots Are Distinct Scanners | In Development | The same host on a different port or path root yields a different instance key; a test asserts it and asserts the key carries no credential. | |
 | req-tenable-scanner-run-3 | Counts By Parse State | Proposed | The scan run records how many findings were parsed, had no parser, failed to parse or were not applicable. | The visible measure of parser coverage. |
 | req-tenable-scanner-run-4 | One Table Of Counters | In Development | Every counter and warning the collector emits is in the table above, and a test fails when the code emits one not listed or the table lists one never emitted. | Anchore's run accounting. |
-| req-tenable-scanner-run-5 | Duplicates Counted | Proposed | Two results in one read with one `assertion_key` store one finding and count one duplicate. | |
+| req-tenable-scanner-run-5 | Duplicates Counted | In Development | Two results in one read with one `assertion_key` store one finding and count one duplicate. | |
 | req-tenable-scanner-run-6 | No Edge Joins Two Consoles | In Development | Every edge between two Tenable nodes joins nodes with the same `instance_key`; the collector builds each run's edges from one console's nodes only and refuses any other, and a test writes two consoles and asserts no edge crosses them. | The grid constrains edge endpoint types, not values; this plugin is the only writer of its edges, so the collector is where the rule is enforced; the owner ruled 2026-11-12 (Q54a) to keep it there until the grid can declare it. WORKAROUND(unified-systems-com/tap#1187): a grid-level same-scope edge declaration would replace it. |
 
 ### Scanners And Scan Zones
@@ -431,7 +431,7 @@ These reads are optional probe data. Documented: an organisation user's `GET /re
 ----
 RID: `req-tenable-plugin`
 
-Status: `Proposed`
+Status: `In Development`
 
 What Tenable says about the plugin that produced a finding, held once and linked from every finding it produced.
 
@@ -443,11 +443,11 @@ What Tenable says about the plugin that produced a finding, held once and linked
 
 | ACID | Title | Status | Description | Notes |
 | --- | --- | --- | --- | --- |
-| req-tenable-plugin-1 | One Node Per Plugin Per Scanner | Proposed | Two findings from one plugin on one instance share one plugin node; the same plugin on two instances is two nodes. | |
+| req-tenable-plugin-1 | One Node Per Plugin Per Scanner | In Development | Two findings from one plugin on one instance share one plugin node; the same plugin on two instances is two nodes. | |
 | req-tenable-plugin-2 | Fields As Returned | Proposed | Plugin fields are stored as Tenable returns them, with no scale, mapping or selection. | |
 | req-tenable-plugin-3 | Revised On Modification | Proposed | A changed `pluginModDate` revises the node; an unchanged plugin is not rewritten. | |
-| req-tenable-plugin-4 | Unread Plugin Is Visible | Proposed | A plugin that could not be read is listed as not read, is still written from its findings' fields with the rest `null`, and its findings and CVE edges are still written. | Three states: unread is not absent. |
-| req-tenable-plugin-5 | CVEs Held Once | Proposed | The plugin's `cve` string is stored on the plugin node and on no finding; a test asserts a finding has no CVE field and that two findings of one plugin share one CVE list. | Edge and storage multiplication by host count is the failure to avoid. |
+| req-tenable-plugin-4 | Unread Plugin Is Visible | In Development | A plugin that could not be read is listed as not read, is still written from its findings' fields with the rest `null`, and its findings and CVE edges are still written. | Three states: unread is not absent. |
+| req-tenable-plugin-5 | CVEs Held Once | In Development | The plugin's `cve` string is stored on the plugin node and on no finding; a test asserts a finding has no CVE field and that two findings of one plugin share one CVE list. | Edge and storage multiplication by host count is the failure to avoid. |
 | req-tenable-plugin-6 | CVE Refresh Is Independent | Proposed | A changed `cve` string revises the plugin's CVE list and its vulnerability edges even when `pluginModDate` is unchanged, and an unchanged string rewrites nothing; a test covers both. | The CVE string comes from findings, not from the plugin read. |
 | req-tenable-plugin-7 | Disagreement Is Recoverable | Proposed | When findings of one plugin carry different `cve` strings, the scan run records the plugin id, the distinct count and up to ten example assertion keys. | Dropping the variants silently would hide a host-specific CVE set. |
 | req-tenable-plugin-8 | CPE Held Once | Proposed | The plugin's `cpe` is stored on the plugin node and on no finding; a test asserts a finding has no CPE field. | Same reasoning as `-5`. |
@@ -475,7 +475,7 @@ Tenable groups plugins into families, and risk rules, scan policies and filters 
 ----
 RID: `req-tenable-findings`
 
-Status: `Proposed`
+Status: `In Development`
 
 How Security Center's plugin results, other than configuration audit checks (`req-tenable-compliance-results`), become Tenable-owned nodes, each holding what Tenable returned in the form it returned it: vulnerability results and informational results alike. Beside them the collector writes `compliance_core`'s neutral finding, one per observed host and CVE (`req-tenable-neutral`).
 
@@ -489,9 +489,9 @@ Edges from a finding: `ABOUT_PLUGIN__tenable` to its plugin; `ABOUT_HOST__tenabl
 
 | ACID | Title | Status | Description | Notes |
 | --- | --- | --- | --- | --- |
-| req-tenable-findings-1 | Keyed By Assertion | Proposed | A finding's key is the instance and an `assertion_key` derived from the repository, host, plugin, port and protocol, and never the run; two runs reporting the same assertion are one finding. | |
+| req-tenable-findings-1 | Keyed By Assertion | In Development | A finding's key is the instance and an `assertion_key` derived from the repository, host, plugin, port and protocol, and never the run; two runs reporting the same assertion are one finding. | |
 | req-tenable-findings-2 | Key Rests On Carried Facts | Proposed | `assertion_key` is validated against the stored component columns it derives from, and a row whose key disagrees is rejected; no key part is computed outside the model. | `req-grid-entity-natural-key`: nothing computed in the collector. |
-| req-tenable-findings-3 | An Unkeyable Entry Is Counted | Proposed | A result whose `hostUniqueness` list is unkeyable under `-12` (empty, naming an unknown field, or naming a field that is absent or null on the record), or that lacks `pluginID`, `port` or `protocol`, is not stored and is counted on the run; a read in which any entry was not stored resolves nothing in that repository. | Null is a hole, not an observed empty. |
+| req-tenable-findings-3 | An Unkeyable Entry Is Counted | In Development | A result whose `hostUniqueness` list is unkeyable under `-12` (empty, naming an unknown field, or naming a field that is absent or null on the record), or that lacks `pluginID`, `port` or `protocol`, is not stored and is counted on the run; a read in which any entry was not stored resolves nothing in that repository. | Null is a hole, not an observed empty. |
 | req-tenable-findings-4 | Fields As Returned | Proposed | Severity, scores, dates and flags are stored as Tenable returns them, with no enum, mapping, selection or coercion. | |
 | req-tenable-findings-5 | Raw Evidence Kept | Proposed | The raw `plugin_text` is stored unmodified beside any parse result. | A parser fix means re-parse, not re-collect. |
 | req-tenable-findings-6 | Scanner In The Key | Proposed | The same assertion from two instances is two findings, and resolution is scoped to one scanner. | |
@@ -500,14 +500,14 @@ Edges from a finding: `ABOUT_PLUGIN__tenable` to its plugin; `ABOUT_HOST__tenabl
 | req-tenable-findings-9 | Plugin Output Is Sensitive Evidence | Proposed | `plugin_text` is stored as returned, up to the ceiling of `req-tenable-findings-10`, and described in its `help_text` and the README as scanner output that can hold paths, configuration fragments or credentials; the plugin neither scans nor redacts it, and the grid's read authorization is what protects it. The same holds for a parser's `evidence` segment. | The same stance as Anchore's operator-authored VEX text. The grid has no per-field classification this plugin could set. |
 | req-tenable-findings-10 | Plugin Output Kept Whole Up To A Recorded Ceiling | Proposed | `plugin_text` is stored in full in a text column with no fixed length, up to a ceiling of 4 MiB (4,194,304 bytes, UTF-8); a longer value is cut at the last whole character within the ceiling, its field is named in the result's `truncated_fields`, the run counts it, and the parse state is `parser_failed`. Tests store a value larger than any fixed column and below the ceiling and read it back unchanged, and store one above the ceiling and find the cut recorded. | Never silently lost (the Splunk add-on replaces large output with a stub), and never unbounded (a broken or hostile instance cannot bloat the grid). Ruled 2026-11-12. |
 | req-tenable-findings-11 | Host Part From Host Uniqueness | Proposed | `host_key` is derived from the record's `hostUniqueness` fields and validated against the stored columns; a test covers an IPv4, a universal and an agent record. | Security Center's own identity rule per repository. |
-| req-tenable-findings-12 | Host Uniqueness Fails Closed | Proposed | An empty list, an unknown field name or a named field that is absent or null makes the result unkeyable; a reordered or duplicated list yields the same key; a repository whose list changed since the last run resolves nothing by absence in that run; a list without `repositoryID` still yields keys that differ by repository. Tests cover each. | Upstream data controls identity, so the input is checked before it can merge or split hosts. |
+| req-tenable-findings-12 | Host Uniqueness Fails Closed | In Development | An empty list, an unknown field name or a named field that is absent or null makes the result unkeyable; a reordered or duplicated list yields the same key; a repository whose list changed since the last run resolves nothing by absence in that run; a list without `repositoryID` still yields keys that differ by repository. Tests cover each. | Upstream data controls identity, so the input is checked before it can merge or split hosts. |
 | req-tenable-findings-13 | One Ceiling For All Free Text | Proposed | The 4 MiB ceiling applies to every text and JSON column of every Tenable node (plugin output, the compliance result's `cm:` columns, risk-rule comments and host values, plugin descriptions and CVE strings, asset-list definitions, scan-result details, program evidence, the host summary), checked once on save by the shared node base; the collector cuts and records before writing. | One rule, so no text field is the unbounded one. |
 
 ### Shared Vulnerability Link
 ----
 RID: `req-tenable-vulnerability-link`
 
-Status: `Proposed`
+Status: `In Development`
 
 A plugin names CVEs; the grid has a shared vulnerability node. This plugin links to it, and since the maintainer's ruling of 2026-11-17 creates it when the grid holds none (`req-tenable-neutral`). The link is from the plugin, not the finding: one plugin is reported once per affected host, so a finding-level edge per CVE would multiply by the size of the fleet (Cartography's Tenable module moved its CVE edges from findings to plugins after a plugin naming hundreds of CVEs did exactly that).
 
@@ -519,16 +519,16 @@ A plugin names CVEs; the grid has a shared vulnerability node. This plugin links
 
 | ACID | Title | Status | Description | Notes |
 | --- | --- | --- | --- | --- |
-| req-tenable-vulnerability-link-1 | Linked By Exact Id | Proposed | The edge joins the plugin to the record with exactly the CVE's id, created when absent (`req-tenable-neutral-4`); a found record is changed only by the CVSS fill of `req-tenable-neutral-5`. | Until 2026-11-17 the plugin never created the record. |
-| req-tenable-vulnerability-link-2 | One Edge Per CVE | Proposed | A plugin with three CVEs has three edges; a CVE id over the record's 128 characters gets no record and no edge and is still on the plugin's raw `cve`. | |
-| req-tenable-vulnerability-link-3 | No Interpretation | Proposed | No alias, case fold or format change is applied to a CVE id. | |
-| req-tenable-vulnerability-link-4 | Not From The Finding | Proposed | No edge to a vulnerability starts at a finding, and the number of vulnerability edges a run writes depends on the number of distinct plugins, not the number of findings. | A test with one plugin and many hosts counts the edges. |
+| req-tenable-vulnerability-link-1 | Linked By Exact Id | In Development | The edge joins the plugin to the record with exactly the CVE's id, created when absent (`req-tenable-neutral-4`); a found record is changed only by the CVSS fill of `req-tenable-neutral-5`. | Until 2026-11-17 the plugin never created the record. |
+| req-tenable-vulnerability-link-2 | One Edge Per CVE | In Development | A plugin with three CVEs has three edges; a CVE id over the record's 128 characters gets no record and no edge and is still on the plugin's raw `cve`. | |
+| req-tenable-vulnerability-link-3 | No Interpretation | In Development | No alias, case fold or format change is applied to a CVE id. | |
+| req-tenable-vulnerability-link-4 | Not From The Finding | In Development | No edge to a vulnerability starts at a finding, and the number of vulnerability edges a run writes depends on the number of distinct plugins, not the number of findings. | A test with one plugin and many hosts counts the edges. |
 
 ### The Neutral Finding
 ----
 RID: `req-tenable-neutral`
 
-Status: `Proposed`
+Status: `In Development`
 
 A page that shows vulnerabilities from every scanner cannot read each scanner's own types. The shared vulnerability page reads `compliance_core`'s: a component carries a `compliance_finding`, the finding concerns a `compliance_vulnerability`, and that record's CVSS score, exploited-list flag and publication date drive its charts. Tenable's own finding type is invisible to it. The maintainer ruled on 2026-11-17 that a scanner writes the neutral finding beside its own, may create the shared vulnerability record when it is absent, and uses its own CVSS score where available (relayed by the anchore session; `req-anchore-neutral` is the same rule for Anchore). Tenable's scale changes one thing: a rollup plugin can name hundreds of CVEs on every host, so the unit is the host and the CVE, not the Tenable result (ruled 2026-11-17, Q60a).
 
@@ -536,17 +536,17 @@ Tenable's own finding stays the record of what Tenable said. The neutral finding
 
 #### Implementation
 
-**One neutral finding per observed host and CVE.** For each CVE named by the plugin of a current Tenable finding on an observed host, one `compliance_core__compliance_finding`, keyed `(source, source_key)`: the source is `tenable`, and the source key is the SHA-256 digest of the console's `instance_key`, the observed host's `host_key` and the CVE id, a digest because the neutral key column holds 512 characters and `compliance_core` treats it as opaque. Two plugins naming one CVE on one host make one neutral finding, so the page counts the CVE once. Its status is `open` while any current Tenable finding on that host names the CVE, and `resolved` once none does in a run that read the host's repository completely; a repository not read, or read partly, changes no status (`req-tenable-states`). Its name says the CVE and the host, its summary the highest severity Tenable gave among the results naming it, and `first_detected_at` the earliest `firstSeen` among them.
+**One neutral finding per observed host and CVE.** For each CVE named by the plugin of a current Tenable finding on an observed host, one `compliance_core__compliance_finding`, keyed `(source, source_key)`: the source is `tenable`, and the source key is the SHA-256 digest of the console's `instance_key`, the observed host's `host_key` and the CVE id, a digest because the neutral key column holds 512 characters and `compliance_core` treats it as opaque. Two plugins naming one CVE on one host make one neutral finding, so the page counts the CVE once. Its status is `open` while any current Tenable finding on that host names the CVE, and `resolved` once none does in a run that may resolve the host's repository by absence (both views read completely, no incremental filter, the credential's view and host uniqueness unchanged, every entry keyed); a repository not read, or read partly, changes no status, and a stored finding outside the run's scope filters was not read, so it stays current and keeps the neutral finding open (`req-tenable-states`). A neutral finding is resolved only if the grid holds it. Its name says the CVE and the host, its summary the highest severity Tenable gave among the results naming it, and `first_detected_at` the earliest `firstSeen` among them.
 
 **Edges.**
 
-- `DETAILS_COMPLIANCE_FINDING__tenable` from each current Tenable finding whose plugin names the CVE to the neutral finding: many Tenable results can detail one neutral finding.
+- `DETAILS_COMPLIANCE_FINDING__tenable` from each current Tenable finding whose plugin names the CVE to the neutral finding: many Tenable results can detail one neutral finding. The edge declares its identity as the pair of ends, so it is written once; it stays after its Tenable finding resolves, as the record of what detailed it.
 - `CARRIES_COMPLIANCE_FINDING__compliance_core` to the neutral finding from the component that carries it: the `computing_core` package when a parser resolved one for a finding naming the CVE (`req-tenable-package-link`), otherwise the observed host (ruled 2026-11-17, Q60b; the same rule as Anchore's). That edge declares its identity as the pair of ends from `compliance_core` v0.8.13 (compliance-core-tap#91), so the same carrier sent every run is one edge. Because identity is the pair of ends, a carrier that changes (the observed host first, a package once a parser resolves one) would leave two. So each run sends one edge-authority claim per neutral finding it writes, inbound `CARRIES_COMPLIANCE_FINDING__compliance_core` at the neutral finding, and an armed run retires the old carrier, as it retires a moved run edge (`req-tenable-run-links`). Only this plugin writes a neutral finding with source `tenable`, so the claim's scope holds only Tenable's carriers.
 - `CONCERNS_COMPLIANCE_VULNERABILITY__compliance_core` from the neutral finding to the vulnerability record. Tenable reports no fixed version, so the edge carries neither `fixed_versions` nor `fix_state` (absent means not observed, as that edge defines it).
 
 The neutral finding carries `compliance_core`'s dimensions and no `tenable.*` dimension.
 
-**The vulnerability record.** For each CVE id a plugin names, the record is created when the grid holds none, with the id and nothing invented. Where the plugin carries a CVSS base score, it is written when the record is created and onto a held record with no score: the version 3 base score before the version 2 one, recorded as NVD's score as returned by Tenable. A record that already has a score is not touched, and nothing else on a found record ever changes; a fill sends the id, the score and the record's own dimensions as the grid holds them (`WORKAROUND(unified-systems-com/tap#1172)`). A CVE id over the record's 128 characters gets no record.
+**The vulnerability record.** For each CVE id a plugin names, the record is created when the grid holds none, with the id and nothing invented. Where the plugin carries a CVSS base score, it is written when the record is created and onto a held record with no score: the version 3 base score before the version 2 one, with its vector when the plugin carries one, the version the vector's `CVSS:` prefix names (else `3` or `2.0`, by which score it is), and `cvss_source` "NVD, as returned by Tenable". When several plugins name one CVE, the lowest plugin id with a score scores it. A record that already has a score is not touched, and nothing else on a found record ever changes; a fill sends the id, the score and the record's own dimensions as the grid holds them (`WORKAROUND(unified-systems-com/tap#1172)`). A CVE id over the record's 128 characters gets no record, no edge and no neutral finding.
 
 **Not written yet.** `compliance_core`'s scanner and scan-run types and their edges to a finding; provenance is reachable through `DETAILS_COMPLIANCE_FINDING__tenable` to Tenable's own finding, its run and its console.
 
@@ -554,12 +554,12 @@ The neutral finding carries `compliance_core`'s dimensions and no `tenable.*` di
 
 | ACID | Title | Status | Description | Notes |
 | --- | --- | --- | --- | --- |
-| req-tenable-neutral-1 | One Per Host And CVE | Proposed | Two plugins naming one CVE on one host yield one neutral finding with source `tenable`, joined by two `DETAILS_COMPLIANCE_FINDING__tenable` edges; a second run writes no second finding or edge. | Ruled 2026-11-17 (Q60a). |
-| req-tenable-neutral-2 | Status Follows Tenable's Results | Proposed | The neutral finding is `open` while any current Tenable finding on the host names the CVE and `resolved` once none does in a complete read of the host's repository; an unread or partly read repository changes nothing. | `req-tenable-states`. |
-| req-tenable-neutral-3 | Carried By The Package Or The Host | Proposed | The carrier is the package a parser resolved for a finding naming the CVE, else the observed host; the same carrier sent twice is one edge, and after an armed run a changed carrier leaves exactly one. | Ruled 2026-11-17 (Q60b). compliance-core-tap#91, fixed in v0.8.13. |
-| req-tenable-neutral-4 | An Absent Record Is Created | Proposed | A vulnerability record the grid does not hold is created with the CVE's exact id; an id over 128 characters gets none. | |
-| req-tenable-neutral-5 | Tenable's Score Fills, Never Replaces | Proposed | The plugin's CVSS v3 base score, else its v2, is written to a record it creates and to a held record with no score, leaving its other fields as they were; a scored record is not written. | |
-| req-tenable-neutral-6 | No Tenable Dimension | Proposed | The neutral finding carries no `tenable.*` dimension. | |
+| req-tenable-neutral-1 | One Per Host And CVE | In Development | Two plugins naming one CVE on one host yield one neutral finding with source `tenable`, joined by two `DETAILS_COMPLIANCE_FINDING__tenable` edges; a second run writes no second finding or edge. | Ruled 2026-11-17 (Q60a). |
+| req-tenable-neutral-2 | Status Follows Tenable's Results | In Development | The neutral finding is `open` while any current Tenable finding on the host names the CVE and `resolved` once none does in a complete read of the host's repository; an unread or partly read repository changes nothing. | `req-tenable-states`. |
+| req-tenable-neutral-3 | Carried By The Package Or The Host | In Development | The carrier is the package a parser resolved for a finding naming the CVE, else the observed host; the same carrier sent twice is one edge, and after an armed run a changed carrier leaves exactly one. | Ruled 2026-11-17 (Q60b). compliance-core-tap#91, fixed in v0.8.13. |
+| req-tenable-neutral-4 | An Absent Record Is Created | In Development | A vulnerability record the grid does not hold is created with the CVE's exact id; an id over 128 characters gets none. | |
+| req-tenable-neutral-5 | Tenable's Score Fills, Never Replaces | In Development | The plugin's CVSS v3 base score, else its v2, is written to a record it creates and to a held record with no score, leaving its other fields as they were; a scored record is not written. | |
+| req-tenable-neutral-6 | No Tenable Dimension | In Development | The neutral finding carries no `tenable.*` dimension. | |
 | req-tenable-neutral-7 | Scanner And Run In The Neutral Shape | Backlog | Tenable's console and runs are also written as `compliance_core`'s scanner and scan-run types. | Not read by the shared page today. |
 
 ### Per-Plugin Package Parsers
@@ -618,28 +618,28 @@ Connecting an observation to the grid's package node, but only when that connect
 ----
 RID: `req-tenable-compliance-results`
 
-Status: `Proposed`
+Status: `In Development`
 
 How configuration audit check results (a CIS or DISA benchmark check that passed, failed or warned) become Tenable-owned nodes. They mean something different from a vulnerability, carry different fields, and are read differently, so they have their own type.
 
 #### Implementation
 
-`tenable_compliance_result` (`tenable.area: finding`): one per audit check result, for every result whose plugin is of type `compliance`. Security Center assigns each audit check its own plugin id above 1,000,000, and those ids may differ between instances (documented, Tenable's audit-file pages), so the key is the finding's, `(instance_key, assertion_key)`, over the same components, and the plugin key's scanner part keeps two instances' ids apart. The result, policy value, actual value and the rest are not structured fields in Security Center; they are `cm:` elements inside the plugin output. One shared parser (`parsers/compliance.py`, registered for every compliance plugin) reads the documented elements: `cm:compliance-check-name`, `-check-id`, `-result`, `-actual-value`, `-policy-value`, `-audit-file`, `-benchmark-name`, `-benchmark-version`, `-benchmark-profile`, `-control-id`, `-functional-id`, `-informational-id`, `-full-id`, `-info`, `-reference`, `-see-also`, `-solution`, `-source` and `-error`, each stored as its own column as written, `null` when absent. The raw `plugin_text`, severity as returned (Tenable maps Pass to Info, Warning to Medium, Fail to High), dates, state, resolution and parse state are stored as on a finding. MITRE's `nessus-to-hdf` converter (Apache-2.0) is the reference design for reading these elements, and its `compliance.nessus` fixture is the first documented fixture. Edges: `ABOUT_PLUGIN__tenable` and `ABOUT_HOST__tenable`, as on a finding. Mapping a result to a compliance control is not done here.
+`tenable_compliance_result` (`tenable.area: finding`): one per audit check result, for every result whose plugin is of type `compliance`. Security Center assigns each audit check its own plugin id above 1,000,000, and those ids may differ between instances (documented, Tenable's audit-file pages), so the key is the finding's, `(instance_key, assertion_key)`, over the same components, and the plugin key's scanner part keeps two instances' ids apart. The result, policy value, actual value and the rest are not structured fields in Security Center; they are `cm:` elements inside the plugin output. One shared parser (`parsers/compliance.py`, registered for every compliance plugin) reads the documented elements: `cm:compliance-check-name`, `-check-id`, `-result`, `-actual-value`, `-policy-value`, `-audit-file`, `-benchmark-name`, `-benchmark-version`, `-benchmark-profile`, `-control-id`, `-functional-id`, `-informational-id`, `-full-id`, `-info`, `-reference`, `-see-also`, `-solution`, `-source` and `-error`, each stored as its own column as written (entities and whitespace included; the first occurrence when an element repeats), `null` when absent. Output with none of them has parse state `parser_failed`, never a pass. The raw `plugin_text`, severity as returned (Tenable maps Pass to Info, Warning to Medium, Fail to High), dates, state, resolution and parse state are stored as on a finding. MITRE's `nessus-to-hdf` converter (Apache-2.0) is the reference design for reading these elements, and its `compliance.nessus` fixture is the first documented fixture. Edges: `ABOUT_PLUGIN__tenable` and `ABOUT_HOST__tenable`, as on a finding. Mapping a result to a compliance control is not done here.
 
 #### Acceptance Criteria
 
 | ACID | Title | Status | Description | Notes |
 | --- | --- | --- | --- | --- |
-| req-tenable-compliance-results-1 | Own Type | Proposed | A result whose plugin is of type `compliance` is a compliance result and never a finding; a test routes one of each. | |
-| req-tenable-compliance-results-2 | Elements As Written | Proposed | Each documented `cm:` element is stored in its own column exactly as written, `null` when absent, beside the raw text. | No result vocabulary is imposed. |
-| req-tenable-compliance-results-3 | One Check, One Node | Proposed | Two checks on one host are two nodes; a test fails if two checks with distinct plugin ids share a key. | Whether ids are per check is documented, not observed; a recording settles it. |
-| req-tenable-compliance-results-4 | No Control Mapping | Proposed | No compliance result is linked to a control or a `compliance_core` node by this plugin. | A later layer. |
+| req-tenable-compliance-results-1 | Own Type | In Development | A result whose plugin is of type `compliance` is a compliance result and never a finding; a test routes one of each. | |
+| req-tenable-compliance-results-2 | Elements As Written | In Development | Each documented `cm:` element is stored in its own column exactly as written, `null` when absent, beside the raw text. | No result vocabulary is imposed. |
+| req-tenable-compliance-results-3 | One Check, One Node | In Development | Two checks on one host are two nodes; a test fails if two checks with distinct plugin ids share a key. | Whether ids are per check is documented, not observed; a recording settles it. |
+| req-tenable-compliance-results-4 | No Control Mapping | In Development | No compliance result is linked to a control or a `compliance_core` node by this plugin. | A later layer. |
 
 ### Tenable's Mitigation Record
 ----
 RID: `req-tenable-mitigation`
 
-Status: `Proposed`
+Status: `In Development`
 
 Security Center keeps its own record of what it found fixed. Reading it gives a resolution better grounded than ours, and Tenable's mitigation date.
 
@@ -652,10 +652,10 @@ Every run reads, for each repository it reads, the patched view (`sourceType: pa
 | ACID | Title | Status | Description | Notes |
 | --- | --- | --- | --- | --- |
 | req-tenable-mitigation-1 | Both Views Every Run | Proposed | Each repository read is read in both the cumulative and the patched view with one filter, and the run records both reads' outcomes. | |
-| req-tenable-mitigation-2 | Tenable's Record First | Proposed | A result in the patched view is resolved with `resolution_source: tenable_mitigated` and Tenable's mitigation date. | |
-| req-tenable-mitigation-3 | Current Wins | Proposed | A result in both views in one run is `current`. | |
-| req-tenable-mitigation-4 | Failed Patched Read Blocks Fallback | Proposed | When a repository's patched read fails, no result in it resolves by the `not_reported` fallback. | |
-| req-tenable-mitigation-5 | Positive Statement Under Any Filter | Proposed | A result returned by the patched view in a run using `last_seen_within` or `min_severity` is resolved as `tenable_mitigated`, and no result in that run resolves as `not_reported`; a test covers both. | `req-tenable-scope-3` governs only the fallback. |
+| req-tenable-mitigation-2 | Tenable's Record First | In Development | A result in the patched view is resolved with `resolution_source: tenable_mitigated` and Tenable's mitigation date. | |
+| req-tenable-mitigation-3 | Current Wins | In Development | A result in both views in one run is `current`. | |
+| req-tenable-mitigation-4 | Failed Patched Read Blocks Fallback | In Development | When a repository's patched read fails, no result in it resolves by the `not_reported` fallback. | |
+| req-tenable-mitigation-5 | Positive Statement Under Any Filter | In Development | A result returned by the patched view in a run using `last_seen_within` or `min_severity` is resolved as `tenable_mitigated`, and no result in that run resolves as `not_reported`; a test covers both. | `req-tenable-scope-3` governs only the fallback. |
 
 ### Repositories
 ----
@@ -674,7 +674,7 @@ A repository is the unit Security Center stores results in, the unit this plugin
 | ACID | Title | Status | Description | Notes |
 | --- | --- | --- | --- | --- |
 | req-tenable-repository-1 | One Node Per Repository | In Development | Each repository the credential can see is one node per scanner, rewritten when its fields change. | |
-| req-tenable-repository-2 | Format Drives Path | Proposed | A result's `observation_path` is `passive` when its plugin's type is `passive`, `on_board` when its repository is `agent` format, and `network` otherwise; a test covers all three. | Passive scanners observe traffic, not hosts they probe. |
+| req-tenable-repository-2 | Format Drives Path | In Development | A result's `observation_path` is `passive` when its plugin's type is `passive`, `on_board` when its repository is `agent` format, and `network` otherwise; a test covers all three. | Passive scanners observe traffic, not hosts they probe. |
 | req-tenable-repository-3 | Lifetimes Kept | In Development | The repository stores its four data lifetimes as returned, `null` when absent, and `aged_out` reads them. | Ruled 2026-11-12 (Q49b). |
 
 ### Scan Results
@@ -703,7 +703,7 @@ The scans Tenable ran: which, when, under what policy, and how much of the targe
 ----
 RID: `req-tenable-observed-host`
 
-Status: `Proposed`
+Status: `In Development`
 
 A host as Tenable tracks it. Tenable's notion of "a host" is its own construct, keyed its own way, so it is an observation and not a `computing_core` host; facts it reports about the host link to shared nodes.
 
@@ -715,7 +715,7 @@ A host as Tenable tracks it. Tenable's notion of "a host" is its own construct, 
 
 | ACID | Title | Status | Description | Notes |
 | --- | --- | --- | --- | --- |
-| req-tenable-observed-host-1 | Same Key As Its Results | Proposed | A finding's `host_key` equals its observed host's, for IPv4, universal and agent records. | |
+| req-tenable-observed-host-1 | Same Key As Its Results | In Development | A finding's `host_key` equals its observed host's, for IPv4, universal and agent records. | |
 | req-tenable-observed-host-2 | Never A computing_core Host | Proposed | No `computing_core__host` is written or rewritten by this plugin. | Tenable's host is an observation. |
 | req-tenable-observed-host-3 | Moves Retire Edges | Proposed | A UUID-keyed host reported at a new address gains the new address edge and loses the old one by edge authority; an IP-keyed host at a new address is a new observed host, and the old one's edge is left in place. A two-run test covers both. | IP-keyed identity is Security Center's own rule for IPv4 repositories. |
 | req-tenable-observed-host-4 | Scan Coverage Kept | Proposed | The host summary's last authenticated and unauthenticated scan times are stored as returned, `null` when absent. | Whether a host had a credentialed scan is a FedRAMP question. |

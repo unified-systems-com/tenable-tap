@@ -7,11 +7,15 @@ and an edge-authority claim per node lets an armed run retire the previous run's
 (req-tenable-run-links). A console whose scope or probe fails is skipped with nothing written for it;
 an optional inventory read that fails or is narrowed is recorded and withdraws nothing.
 
-Not in this slice (2a): analysis reads, plugins, findings, compliance results, observed hosts and
-programs, resolution, parsers and shared facts.
+Each readable repository is then read in both views: findings, compliance results and their observed
+hosts, the plugins behind them, resolution, and compliance_core's neutral finding per host and CVE with
+the vulnerability records their CVEs name.
+
+Not here yet: observed programs, package parsers and computing_core facts.
 
 Spec: specs/spec-tenable-v0.md (req-tenable-scanner-run, -scanners-zones, -repository, -plugin-family,
--scan-result, -risk-rules, -asset-lists, -run-links, -scope, -states-7).
+-scan-result, -risk-rules, -asset-lists, -run-links, -scope, -states, -findings, -plugin,
+-observed-host, -mitigation, -compliance-results, -neutral, -vulnerability-link).
 """
 
 from __future__ import annotations
@@ -31,8 +35,8 @@ from tap_cares.collectors.readiness import CollectorReadinessStatus, CollectorSe
 from tap_plugin.tenable import contract
 from tap_plugin.tenable import probe as probe_module
 from tap_plugin.tenable import scope as scope_module
-from tap_plugin.tenable.collectors.tenable_collector import inventory, results, store
-from tap_plugin.tenable.identity import UnkeyableError
+from tap_plugin.tenable.collectors.tenable_collector import inventory, neutral, results, store
+from tap_plugin.tenable.identity import UnkeyableError, neutral_key
 from tap_plugin.tenable.credential import Credential, discover
 from tap_plugin.tenable.models import TenableScanRun, TenableSecurityCenter
 from tap_plugin.tenable.models.scan_run import COUNTER_NAMES, WARNING_CODES
@@ -350,18 +354,18 @@ class TenableCollector(CollectorBase):
                     counters["possibly_truncated"] = counters.get("possibly_truncated", 0) + 1
         every = [r for w in walks.values() for r in w.records]
         plugins = self._plugins(client, every, instance_key, tag, out, counters)
-        refs = {"plugin": {pid: ref for pid, (ref, _type) in plugins.items()}}
         hosts: dict[str, str] = {}
         for repository in repositories:
-            self._repository(repository, walks, plugins, refs, hosts, applied, instance_key, tag, out, not_read, warnings, counters, view_changed=view_changed)
+            self._repository(repository, walks, plugins, hosts, applied, instance_key, tag, out, not_read, warnings, counters, view_changed=view_changed)
 
-    def _plugins(self, client: SecurityCenterClient, records: list[dict[str, Any]], instance_key: str, tag: str, out: _Instance, counters: dict[str, int]) -> dict[str, tuple[str, str | None]]:
-        """One plugin node per distinct plugin id the run saw: (ref, plugin type) by id (req-tenable-plugin)."""
+    def _plugins(self, client: SecurityCenterClient, records: list[dict[str, Any]], instance_key: str, tag: str, out: _Instance, counters: dict[str, int]) -> dict[str, results.PluginSeen]:
+        """One plugin node per distinct plugin id the run saw, and the vulnerability records their CVEs name (req-tenable-plugin, req-tenable-neutral-4, -5)."""
         cves = results.distinct_cves(records)
         names = {inventory.as_returned(r.get("pluginID")): inventory.as_returned(r.get("pluginName")) for r in records}
-        out_map: dict[str, tuple[str, str | None]] = {}
+        out_map: dict[str, results.PluginSeen] = {}
+        scores: dict[str, dict[str, Any] | None] = {}
         dims = _dimensions(_model(results.PLUGIN), instance_key)
-        for number, plugin_id in enumerate(sorted(p for p in names if p and p.isdigit())):
+        for number, plugin_id in enumerate(sorted((p for p in names if p and p.isdigit()), key=int)):
             try:
                 reply = _bounded(lambda pid=plugin_id: client.get("plugin", path_id=pid), "plugin")
                 response = reply.response if contract.validate("plugin", reply.response) is None else None
@@ -379,18 +383,21 @@ class TenableCollector(CollectorBase):
             family = inventory.as_returned(inventory.lookup(response, "family.id")) if isinstance(response, dict) else None
             if family and family.isdigit():
                 out.edges.append(inventory.edge_to_key(f"{ref}:family", "IN_PLUGIN_FAMILY__tenable", ref, "tenable__tenable_plugin_family", {"instance_key": instance_key, "family_id": family}))
-            for index, cve_id in enumerate(results.cve_ids(cve)):
-                if len(cve_id) <= 128:
-                    out.edges.append(inventory.edge_to_key(f"{ref}:cve:{index}", "ABOUT_VULNERABILITY__tenable", ref, "compliance_core__compliance_vulnerability", {"vuln_id": cve_id}))
-            out_map[plugin_id] = (ref, fields.get("plugin_type"))
+            ids = tuple(results.cve_ids(cve))
+            for index, cve_id in enumerate(c for c in ids if neutral.usable(c)):
+                out.edges.append(inventory.edge_to_key(f"{ref}:cve:{index}", "ABOUT_VULNERABILITY__tenable", ref, neutral.VULNERABILITY, {"vuln_id": cve_id}))
+                # The lowest plugin id with a score scores the record, so the choice does not depend on read order.
+                if scores.get(cve_id) is None:
+                    scores[cve_id] = neutral.score(fields)
+            out_map[plugin_id] = results.PluginSeen(ref, fields.get("plugin_type"), ids)
+        out.nodes.extend(neutral.vulnerability_nodes(scores, store.vulnerabilities(set(scores)), tag))
         return out_map
 
     def _repository(
         self,
         repository: probe_module.Repository,
         walks: dict[tuple[str, str], results.Walk],
-        plugins: dict[str, tuple[str, str | None]],
-        refs: dict[str, dict[str, str]],
+        plugins: dict[str, results.PluginSeen],
         hosts: dict[str, str],
         applied: scope_module.Scope,
         instance_key: str,
@@ -402,12 +409,12 @@ class TenableCollector(CollectorBase):
         *,
         view_changed: bool,
     ) -> None:
+        """Findings and compliance results of one repository, their hosts, resolution and the neutral findings."""
         cumulative, patched = walks[(repository.id, results.CUMULATIVE)], walks[(repository.id, results.PATCHED)]
-        finding_dims = _dimensions(_model(results.FINDING), instance_key)
         host_dims = _dimensions(_model(results.HOST), instance_key)
-        seen: dict[str, dict[str, Any]] = {}
+        seen: dict[tuple[str, str], dict[str, Any]] = {}
         lists: Counter[str] = Counter()
-        unkeyable = compliance = 0
+        unkeyable = 0
         repo_fields = {"active_vulns_lifetime": inventory.as_returned(repository.fields.get("activeVulnsLifetime")), "passive_vulns_lifetime": inventory.as_returned(repository.fields.get("passiveVulnsLifetime"))}
         for view, done in ((results.CUMULATIVE, cumulative), (results.PATCHED, patched)):
             for record in done.records:
@@ -419,11 +426,9 @@ class TenableCollector(CollectorBase):
                 fields = keyed.fields
                 if fields["plugin_id"] in applied.exclude_plugin_ids:
                     continue
-                plugin_ref, plugin_type = plugins.get(fields["plugin_id"], (None, None))
-                if results.is_compliance(record, plugin_type):
-                    compliance += 1
-                    continue
-                key = fields["assertion_key"]
+                plugin = plugins.get(fields["plugin_id"])
+                entity_type = results.COMPLIANCE if results.is_compliance(record, plugin.plugin_type if plugin else None) else results.FINDING
+                key = (entity_type, fields["assertion_key"])
                 if key in seen:
                     # Twice in one view is a duplicate (req-tenable-scanner-run-5); in both views the current
                     # read wins, because it was seen first (req-tenable-mitigation-3).
@@ -431,9 +436,11 @@ class TenableCollector(CollectorBase):
                         counters["duplicate_assertions"] = counters.get("duplicate_assertions", 0) + 1
                     continue
                 lists[keyed.uniqueness] += 1
+                if entity_type == results.COMPLIANCE:
+                    results.as_compliance(fields)
                 if results.cut_text(fields):
                     counters["fields_truncated"] = counters.get("fields_truncated", 0) + 1
-                fields["observation_path"] = results.observation_path(plugin_type, repository.data_format)
+                fields["observation_path"] = results.observation_path(plugin.plugin_type if plugin else None, repository.data_format)
                 if view == results.CUMULATIVE:
                     fields.update(state="current", resolution_source=None)
                 else:
@@ -441,27 +448,28 @@ class TenableCollector(CollectorBase):
                     fields.update(state="resolved", resolution_source="tenable_mitigated")
                 fields["_view"] = view
                 seen[key] = fields
-                host_ref = hosts.get(fields["host_key"])
-                if host_ref is None:
+                if fields["host_key"] not in hosts:
                     host_ref = f"{tag}:host:{len(hosts)}"
                     hosts[fields["host_key"]] = host_ref
-                    out.nodes.append(inventory.envelope(host_ref, results.HOST, fields.get("dns_name") or fields.get("ip") or fields["host_key"][:12], keyed.host_fields, host_dims))
+                    out.nodes.append(inventory.envelope(host_ref, results.HOST, neutral.label(fields), keyed.host_fields, host_dims))
                     out.edges.append(inventory.edge_to_key(f"{host_ref}:repo", "RECORDED_IN_REPOSITORY__tenable", host_ref, "tenable__tenable_repository", {"instance_key": instance_key, "repository_id": repository.id}))
                     self._seen(out, results.HOST, {"instance_key": instance_key, "host_key": fields["host_key"]}, host_ref, tag)
-        for number, (key, fields) in enumerate(seen.items()):
+        current: list[tuple[str, dict[str, Any]]] = []
+        for number, ((entity_type, key), fields) in enumerate(seen.items()):
             fields.pop("_view")
-            ref = f"{tag}:finding:{repository.id}:{number}"
-            name = f"{fields['plugin_id']} on {fields.get('dns_name') or fields.get('ip') or fields['host_key'][:12]}:{fields['port']}"
-            out.nodes.append(inventory.envelope(ref, results.FINDING, name, fields, finding_dims))
-            plugin_ref = plugins.get(fields["plugin_id"], (None, None))[0]
-            if plugin_ref is not None:
-                out.edges.append(inventory.edge_between(f"{ref}:plugin", "ABOUT_PLUGIN__tenable", ref, plugin_ref))
+            kind = "finding" if entity_type == results.FINDING else "compliance"
+            ref = f"{tag}:{kind}:{repository.id}:{number}"
+            name = f"{fields['plugin_id']} on {neutral.label(fields)}:{fields['port']}"
+            out.nodes.append(inventory.envelope(ref, entity_type, name, fields, _dimensions(_model(entity_type), instance_key)))
+            plugin = plugins.get(fields["plugin_id"])
+            if plugin is not None:
+                out.edges.append(inventory.edge_between(f"{ref}:plugin", "ABOUT_PLUGIN__tenable", ref, plugin.ref))
             out.edges.append(inventory.edge_between(f"{ref}:host", "ABOUT_HOST__tenable", ref, hosts[fields["host_key"]]))
-            self._seen(out, results.FINDING, {"instance_key": instance_key, "assertion_key": key}, ref, tag)
+            self._seen(out, entity_type, {"instance_key": instance_key, "assertion_key": key}, ref, tag)
+            if entity_type == results.FINDING and fields["state"] == "current":
+                current.append((ref, fields))
         if unkeyable:
             counters["entries_not_stored"] = counters.get("entries_not_stored", 0) + unkeyable
-        if compliance:
-            not_read.append({"scope": f"repository:{repository.id}:compliance", "reason": f"{compliance} compliance result(s) not stored in this slice"})
         current_list = lists.most_common(1)[0][0] if lists else None
         if current_list is not None:
             self._set_repository_uniqueness(out, repository.id, current_list)
@@ -469,24 +477,61 @@ class TenableCollector(CollectorBase):
         uniqueness_changed = before is not None and current_list is not None and before != current_list
         if uniqueness_changed:
             warnings.append("HOST_UNIQUENESS_CHANGED")
+        cves_of = {pid: list(p.cves) for pid, p in plugins.items()}
+        open_ = neutral.exposures(current, cves_of)
         resolving = cumulative.complete and patched.complete and not unkeyable and not applied.incremental and not view_changed and not uniqueness_changed
         if not resolving:
             if cumulative.complete and patched.complete:
                 why = "incremental filter" if applied.incremental else "the credential's view changed" if view_changed else "the host uniqueness list changed" if uniqueness_changed else "entries could not be stored"
                 not_read.append({"scope": f"resolution:repository:{repository.id}", "reason": f"nothing resolved by absence: {why}"})
+            neutral.emit(out, instance_key, tag, repository.id, open_, {}, hosts)
             return
         now = results.now()
-        for number, row in enumerate(store.current_findings(instance_key, repository.id)):
-            if row["assertion_key"] in seen or not applied.covers(row):
-                continue
-            if current_list is not None and row["host_uniqueness"] != current_list:
-                source = "identity_changed"
-            elif results.aged_out(row.get("last_seen"), results.lifetime_days(repo_fields, row.get("observation_path") or "network"), now):
-                source = "aged_out"
-            else:
-                source = "not_reported"
-            fields = {**row, "state": "resolved", "resolution_source": source}
-            out.nodes.append(inventory.envelope(f"{tag}:resolved:{repository.id}:{number}", results.FINDING, f"{row['plugin_id']} resolved", fields, finding_dims))
+        stored_findings: list[dict[str, Any]] = []
+        for entity_type in (results.FINDING, results.COMPLIANCE):
+            dims = _dimensions(_model(entity_type), instance_key)
+            for number, row in enumerate(store.current_findings(instance_key, repository.id, entity_type)):
+                if entity_type == results.FINDING:
+                    stored_findings.append(row)
+                if (entity_type, row["assertion_key"]) in seen or not applied.covers(row):
+                    continue
+                if current_list is not None and row["host_uniqueness"] != current_list:
+                    source = "identity_changed"
+                elif results.aged_out(row.get("last_seen"), results.lifetime_days(repo_fields, row.get("observation_path") or "network"), now):
+                    source = "aged_out"
+                else:
+                    source = "not_reported"
+                fields = {**row, "state": "resolved", "resolution_source": source}
+                out.nodes.append(inventory.envelope(f"{tag}:resolved:{entity_type}:{repository.id}:{number}", entity_type, f"{row['plugin_id']} resolved", fields, dims))
+        self._resolve_neutral(stored_findings, seen, open_, cves_of, applied, instance_key, tag, repository.id, out, hosts)
+
+    def _resolve_neutral(
+        self,
+        stored: list[dict[str, Any]],
+        seen: dict[tuple[str, str], dict[str, Any]],
+        open_: dict[tuple[str, str], neutral.Exposure],
+        cves_of: dict[str, list[str]],
+        applied: scope_module.Scope,
+        instance_key: str,
+        tag: str,
+        repository_id: str,
+        out: _Instance,
+        hosts: dict[str, str],
+    ) -> None:
+        """In a resolving run, a neutral finding no current Tenable finding names any more is resolved (req-tenable-neutral-2).
+
+        A stored finding outside the scope filters was not read, so it stays current and keeps its pairs open.
+        """
+        missing = {row["plugin_id"] for row in stored if row["plugin_id"] not in cves_of}
+        cves_of = {**cves_of, **{pid: results.cve_ids(cve) for pid, cve in store.plugin_cves(instance_key, missing).items()}}
+        unread = [row for row in stored if (results.FINDING, row["assertion_key"]) not in seen and not applied.covers(row)]
+        mitigated = [fields for (entity_type, _key), fields in seen.items() if entity_type == results.FINDING and fields["state"] == "resolved"]
+        candidates = {**neutral.pairs(stored, cves_of), **neutral.pairs(mitigated, cves_of)}
+        still_open = set(open_) | set(neutral.pairs(unread, cves_of))
+        resolved = {pair: name for pair, name in candidates.items() if pair not in still_open}
+        held = store.neutral_keys(neutral.SOURCE, {neutral_key(instance_key, host, cve) for host, cve in resolved})
+        resolved = {(host, cve): name for (host, cve), name in resolved.items() if neutral_key(instance_key, host, cve) in held}
+        neutral.emit(out, instance_key, tag, repository_id, open_, resolved, hosts)
 
     @staticmethod
     def _seen(out: _Instance, entity_type: str, key: dict[str, str], ref: str, tag: str) -> None:
