@@ -26,6 +26,6 @@ jobs:
     permissions:
       contents: read
       security-events: write
-    uses: unified-systems-com/tap/.github/workflows/plugin-ci.yml@af6c940e52bc68b50add3b9ff63e600da8265e58
+    uses: unified-systems-com/tap/.github/workflows/plugin-ci.yml@62c4606957377f05692d46e86e4c96badd1c303c  # tap v0.6.1: the migration-reset line this plugin's 0001_baseline targets
     with:
       plugin_slug: tenable
