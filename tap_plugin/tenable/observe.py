@@ -179,8 +179,14 @@ def write_private(path: Path, text: str) -> None:
         handle.write(text)
 
 
+def _is_bare_repository(path: Path) -> bool:
+    """Whether ``path`` is itself a bare git repository: no ``.git`` entry, but a HEAD file beside objects/ and refs/."""
+    return (path / "HEAD").is_file() and (path / "objects").is_dir() and (path / "refs").is_dir()
+
+
 def _inside_repository(path: Path) -> bool:
-    return any((parent / ".git").exists() for parent in (path, *path.parents))
+    """Whether ``path`` or a parent is a git repository, a working tree's or a bare one (AI review on PR 7, round 4)."""
+    return any((parent / ".git").exists() or _is_bare_repository(parent) for parent in (path, *path.parents))
 
 
 def _out_dir(credential: Credential, root: Path | None) -> Path:

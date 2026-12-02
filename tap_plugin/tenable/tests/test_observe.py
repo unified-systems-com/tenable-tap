@@ -166,6 +166,18 @@ def test_recordings_are_owner_only_and_never_inside_a_repository(secrets, home, 
         observe_main(["--key", "sc-one"], stdout=io.StringIO(), out_root=repo, secrets=secrets, transport=instance(), sleep=no_sleep())
 
 
+def test_a_bare_repository_is_refused_too(secrets, tmp_path):
+    """A bare repository has no .git entry; it is still a repository (AI review on PR 7, round 4)."""
+    import subprocess
+
+    bare = tmp_path / "recordings.git"
+    subprocess.run(["git", "init", "--bare", "-q", str(bare)], check=True)
+    assert observe._inside_repository(bare) and observe._inside_repository(bare / "tenable-observations")
+    with pytest.raises(SystemExit, match="git repository"):
+        observe_main(["--key", "sc-one"], stdout=io.StringIO(), out_root=bare, secrets=secrets, transport=instance(), sleep=no_sleep())
+    assert not observe._inside_repository(tmp_path / "plain")
+
+
 @pytest.mark.spec("req-tenable-observe-3")
 def test_the_report_and_shapes_hold_no_key_body_host_or_asset(secrets, home):
     report, run_dir = observe_run(secrets, home, instance())
