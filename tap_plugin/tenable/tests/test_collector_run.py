@@ -7,13 +7,10 @@ Tenable's documented examples, not recorded from an instance.
 
 import functools
 import socket
-import types
-import uuid
 
 import pytest
 import tap_plugin.tenable.models  # noqa: F401 — trigger model registration
 
-from tap_cares.collectors import CollectorConfig
 from tap_grid.models import Edge
 from tap_plugin.tenable.collectors.tenable_collector import collector as collector_module
 from tap_plugin.tenable.collectors.tenable_collector.collector import COUNTERS, WARNINGS, TenableCollector, TenableCollectorError
@@ -27,7 +24,7 @@ from tap_plugin.tenable.models import (
     TenableScanZone,
     TenableSecurityCenter,
 )
-from tap_plugin.tenable.tests.fakes import BASE, FakeAdapter, admin_payload, envelope_payload, no_sleep, ok, raw, write_envelope
+from tap_plugin.tenable.tests.fakes import LAST, BASE, FakeAdapter, admin_payload, codes, envelope_payload, install_secrets, no_sleep, ok, raw, run_collector, scopes, sealed, stored_configuration, write_envelope
 from tap_plugin.tenable.transport import SecurityCenterClient
 
 OTHER = "https://sc-two.example:443"
@@ -90,17 +87,15 @@ def no_sockets(monkeypatch):
 def secrets(tmp_path, monkeypatch):
     write_envelope(tmp_path, envelope_payload("sc-one"))
     write_envelope(tmp_path, admin_payload())
-    monkeypatch.setattr(collector_module, "secrets_root", types.SimpleNamespace(resolve=lambda: tmp_path))
+    install_secrets(monkeypatch, tmp_path, collector_module)
     return tmp_path
 
 
-def run_against(monkeypatch, adapter, armed=False):
+def run_against(monkeypatch, adapter, armed=False, key="sc-one"):
     monkeypatch.setattr(collector_module, "SecurityCenterClient", functools.partial(SecurityCenterClient, sleep=no_sleep()))
     monkeypatch.setattr(TenableCollector, "TRANSPORT", adapter)
     monkeypatch.setattr(TenableCollector, "_armed", lambda self: armed)
-    collector = TenableCollector(CollectorConfig(collector_entity_id=uuid.uuid4(), collection_job_entity_id=uuid.uuid4()))
-    collector.run()
-    return collector
+    return run_collector(TenableCollector, key)
 
 
 def _typed(entity):
@@ -113,8 +108,6 @@ def edges(edge_type):
     return list(Edge.objects.filter(edge_type=edge_type, entity__deleted_at__isnull=True))
 
 
-def codes(collector, level="warn"):
-    return {e["message_code"] for e in collector.results[level]}
 
 
 @pytest.mark.django_db
@@ -127,11 +120,26 @@ class TestFirstRun:
         run = TenableScanRun.objects.get()
         assert run.instance_key == BASE and run.reported_version == "6.4.0" and run.version_verdict == "documented_only"
         assert run.applied_filter["incremental"] is False and run.incremental is False
-        assert "inventory:repositories" in run.scopes_read and "inventory:active_scanners" in run.scopes_read
         assert run.credential == {"user_id": "7", "role": "3", "organization": "1", "group": "2"}
-        assert {"repository:1", "repository:2"} <= set(run.scopes_read)
-        assert {"code": "RECONCILE_NOT_ARMED"} in run.warnings
-        assert len(edges("RUN_OF_SECURITY_CENTER__tenable")) == 1
+        assert run.repositories_visible == ["1", "2"]
+        assert edges("RUN_OF_SECURITY_CENTER__tenable") == []
+
+    @pytest.mark.spec("req-tenable-run-report-1")
+    @pytest.mark.spec("req-tenable-run-report-2")
+    def test_the_console_and_each_repository_are_the_run_s_scopes(self, secrets, monkeypatch):
+        collector = run_against(monkeypatch, Instance().adapter())
+        done = sealed(collector)
+        assert done.report["scopes_declared"] == "declared"
+        # This console serves no analysis query, so neither repository is read in either view.
+        assert scopes(collector) == {("console", "inventory"): ("complete", ""), ("repository", "1"): ("failed", "view_not_read"), ("repository", "2"): ("failed", "view_not_read")}
+        assert (done.status, done.conclusion, done.conclusion_reason) == ("complete", "partial", "scope_partial")
+        assert BASE not in str(done.report["scopes"])
+        assert "RECONCILE_NOT_ARMED" in codes(collector)
+
+    @pytest.mark.spec("req-tenable-run-report-3")
+    def test_the_run_node_is_keyed_by_the_job(self, secrets, monkeypatch):
+        collector = run_against(monkeypatch, Instance().adapter())
+        assert TenableScanRun.objects.get().run_id == str(collector.config.collection_job_entity_id)
 
 
     def test_every_node_carries_its_console_as_tenable_instance(self, secrets, monkeypatch):
@@ -188,8 +196,10 @@ class TestFirstRun:
         adapter = Instance().adapter()
         adapter.routes[("GET", "/rest/scanResult/55")] = [raw(500, '{"error_code": 1, "error_msg": "x"}')]
         run_against(monkeypatch, adapter)
+        collector = LAST[0]
         assert edges("RUN_BY_SCANNER__tenable") == []
-        assert any(s["scope"] == "inventory:scan_results:detail" for s in TenableScanRun.objects.get().scopes_not_read)
+        assert scopes(collector)[("console", "inventory")] == ("partial", "inventory_not_read")
+        assert sealed(collector).conclusion == "partial"
 
     @pytest.mark.spec("req-tenable-risk-rules-1")
     @pytest.mark.spec("req-tenable-risk-rules-4")
@@ -200,19 +210,15 @@ class TestFirstRun:
         assert TenableAssetList.objects.get().asset_id == "12"
         assert len(edges("COVERS_ASSET_LIST__tenable")) == 1 and len(edges("COVERS_REPOSITORY__tenable")) == 1
 
-    @pytest.mark.spec("req-tenable-run-links-3")
-    def test_every_observation_has_a_run_edge_and_an_authority_claim(self, secrets, monkeypatch):
-        collector = run_against(monkeypatch, Instance().adapter())
-        run = TenableScanRun.objects.get()
-        assert all(e.to_entity_id == run.entity_id for e in edges("LAST_SEEN_IN_RUN__tenable"))
-        # 2 repositories, 1 family, 4 listed scanners, 2 zones, 1 scan result, 1 rule, 1 asset list, 1 detail scanner.
-        assert len(edges("LAST_SEEN_IN_RUN__tenable")) == 2 + 1 + 4 + 2 + 1 + 1 + 1 + 1
-        assert "RECONCILE_NOT_ARMED" in codes(collector)
-
+    @pytest.mark.spec("req-tenable-run-report-4")
     def test_every_emitted_warning_and_counter_is_a_row_of_the_spec_table(self, secrets, monkeypatch):
-        run_against(monkeypatch, Instance().adapter())
-        run = TenableScanRun.objects.get()
-        assert {w["code"] for w in run.warnings} <= WARNINGS and set(run.counters) <= COUNTERS
+        instance = Instance()
+        instance.repositories.append({"id": "3", "name": "odd", "dataFormat": "quantum"})
+        collector = run_against(monkeypatch, instance.adapter())
+        done = sealed(collector)
+        warned = set(done.report["counts"]["diagnostics"].get("warn", {}).get("by_code", {})) - {"CREDENTIAL_REFUSED", "INVENTORY_NOT_READ"}
+        assert warned <= WARNINGS and set(done.report["counts"]["component"]) <= COUNTERS
+        assert done.report["counts"]["component"].get("unknown_format") == 1
 
 
 @pytest.mark.django_db
@@ -221,12 +227,12 @@ class TestNarrowedAndWithdrawn:
     def test_a_narrowed_view_withdraws_nothing_and_says_so(self, tmp_path, monkeypatch):
         instance = Instance()
         write_envelope(tmp_path, envelope_payload("sc-one"))
-        monkeypatch.setattr(collector_module, "secrets_root", types.SimpleNamespace(resolve=lambda: tmp_path))
+        install_secrets(monkeypatch, tmp_path, collector_module)
         run_against(monkeypatch, instance.adapter())
         instance.scanners = instance.scanners[:1]
         run_against(monkeypatch, instance.adapter())
         assert set(TenableScanner.objects.filter(scanner_kind="active").values_list("state", flat=True)) == {"current"}
-        assert {"code": "INVENTORY_NOT_VISIBLE"} in TenableScanRun.objects.order_by("-finished_at").first().warnings
+        assert "INVENTORY_NOT_VISIBLE" in codes(LAST[0])
 
     @pytest.mark.spec("req-tenable-states-7")
     def test_a_complete_read_withdraws_what_it_no_longer_returns_and_restores_what_returns(self, secrets, monkeypatch):
@@ -255,8 +261,10 @@ class TestConsoles:
     def test_no_edge_joins_two_consoles(self, tmp_path, monkeypatch):
         write_envelope(tmp_path, envelope_payload("sc-one"))
         write_envelope(tmp_path, envelope_payload("sc-two", base_url=OTHER))
-        monkeypatch.setattr(collector_module, "secrets_root", types.SimpleNamespace(resolve=lambda: tmp_path))
-        run_against(monkeypatch, Instance().adapter())
+        install_secrets(monkeypatch, tmp_path, collector_module)
+        # One run configuration per console (req-tenable-run-configuration): two configurations, two runs.
+        run_against(monkeypatch, Instance().adapter(), key="sc-one")
+        run_against(monkeypatch, Instance().adapter(), key="sc-two")
         assert TenableSecurityCenter.objects.count() == 2
         crossing = []
         for edge in Edge.objects.filter(entity__deleted_at__isnull=True, edge_type__endswith="__tenable"):
@@ -268,7 +276,7 @@ class TestConsoles:
     @pytest.mark.spec("req-tenable-scope-5")
     def test_a_scope_that_cannot_be_applied_skips_the_console_before_any_read(self, tmp_path, monkeypatch):
         write_envelope(tmp_path, envelope_payload("sc-one", scope={"protocols": ["sctp"]}))
-        monkeypatch.setattr(collector_module, "secrets_root", types.SimpleNamespace(resolve=lambda: tmp_path))
+        install_secrets(monkeypatch, tmp_path, collector_module)
         adapter = Instance().adapter()
         with pytest.raises(TenableCollectorError):
             run_against(monkeypatch, adapter)
@@ -288,9 +296,12 @@ def isolate_collector_registry():
         yield
 
 
-def _run_collection(monkeypatch, adapter, *, armed):
-    """One run through tap's real collection path, so reconcile and edge authority apply as in production."""
-    from tap_cares.models import CollectionJobStatus, Collector
+def _run_collection(monkeypatch, adapter, *, armed, key="sc-one"):
+    """One run through tap's real collection path, so reconcile and edge authority apply as in production.
+
+    The run is of the stored configuration naming ``tenable:<key>``, so two calls are one series.
+    """
+    from tap_cares.models import Collector
     from tap_cares.registry import reconcile_collector_nodes
     from tap_cares.services import arm_reconcile, run_collection
 
@@ -298,33 +309,7 @@ def _run_collection(monkeypatch, adapter, *, armed):
     monkeypatch.setattr(TenableCollector, "TRANSPORT", adapter)
     reconcile_collector_nodes()
     arm_reconcile("tenable:tenable", authority=armed)
-    job = run_collection(Collector.objects.get(collector_registry="tenable:tenable"))
+    job = run_collection(Collector.objects.get(collector_registry="tenable:tenable"), run_configuration=stored_configuration(key))
     job.refresh_from_db()
-    assert job.status == CollectionJobStatus.SUCCESSFUL.value, job.summary
+    assert (job.status, job.conclusion) == ("complete", "complete"), job.report
     return job
-
-
-def _seen_per_zone():
-    out = {}
-    for zone in TenableScanZone.objects.all():
-        out[zone.zone_id] = list(Edge.objects.filter(edge_type="LAST_SEEN_IN_RUN__tenable", from_entity=zone.entity, entity__deleted_at__isnull=True).values_list("to_entity_id", flat=True))
-    return out
-
-
-@pytest.mark.django_db(transaction=True)
-class TestRunEdgesMove:
-    @pytest.mark.spec("req-tenable-run-links-1")
-    def test_after_an_armed_run_each_observation_has_one_live_run_edge_to_that_run(self, secrets, monkeypatch, isolate_collector_registry):
-        instance = Instance()
-        _run_collection(monkeypatch, instance.adapter(), armed=True)
-        _run_collection(monkeypatch, instance.adapter(), armed=True)
-        latest = TenableScanRun.objects.order_by("-finished_at").first()
-        seen = _seen_per_zone()
-        assert seen and all(targets == [latest.entity_id] for targets in seen.values()), seen
-
-    @pytest.mark.spec("req-tenable-run-links-3")
-    def test_after_an_unarmed_run_the_old_edge_stays_beside_the_new_one(self, secrets, monkeypatch, isolate_collector_registry):
-        instance = Instance()
-        _run_collection(monkeypatch, instance.adapter(), armed=False)
-        _run_collection(monkeypatch, instance.adapter(), armed=False)
-        assert all(len(targets) == 2 for targets in _seen_per_zone().values())

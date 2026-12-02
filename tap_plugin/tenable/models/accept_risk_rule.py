@@ -15,6 +15,8 @@ class TenableAcceptRiskRule(TenableRiskRule):
     """
 
     ENTITY_TYPE: ClassVar[str] = "tenable__tenable_accept_risk_rule"
+    # 2: no edge joins a run to its console or what it read (owner ruling 2026-11-25); see model_links.
+    MODEL_VERSION: ClassVar[int] = 2
     ENTITY_NAME: ClassVar[str] = "Tenable Accept Risk Rule"
     ENTITY_DESCRIPTION: ClassVar[str] = "An operator's accept-risk rule in Tenable Security Center: which plugin, hosts and port it covers, until when, and why."
     ENTITY_ICON: ClassVar[str] = "tenable-accept-risk-rule"
@@ -25,7 +27,6 @@ class TenableAcceptRiskRule(TenableRiskRule):
         {"nodes": [{"type": "tenable__tenable_plugin"}], "edges": [{"type": "COVERS_PLUGIN__tenable"}]},
         {"nodes": [{"type": "tenable__tenable_repository"}], "edges": [{"type": "COVERS_REPOSITORY__tenable"}]},
         {"nodes": [{"type": "tenable__tenable_asset_list"}], "edges": [{"type": "COVERS_ASSET_LIST__tenable"}]},
-        {"nodes": [{"type": "tenable__tenable_scan_run"}], "edges": [{"type": "LAST_SEEN_IN_RUN__tenable"}]},
     ]
     INBOUND_EDGES: ClassVar[list[dict[str, Any]]] = []
 

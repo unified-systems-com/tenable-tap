@@ -1,0 +1,50 @@
+"""The run configuration: one Security Center per configuration, every setting stated (req-tenable-run-configuration)."""
+
+import pytest
+
+from tap_plugin.tenable.collectors.tenable_collector import collector as collector_module
+from tap_plugin.tenable.collectors.tenable_collector.collector import TenableCollector, resolve_credential
+from tap_plugin.tenable.credential import CredentialError
+from tap_plugin.tenable.tests.fakes import BASE, admin_payload, envelope_payload, install_secrets, run_config, write_envelope
+
+
+@pytest.mark.spec("req-tenable-run-configuration-4")
+def test_the_collector_passes_core_s_declaration_check():
+    from tap_cares.run_configuration import check_declaration
+
+    declaration = check_declaration(TenableCollector)
+    assert declaration.configurability == "configurable" and declaration.schema_version == 1
+    assert (declaration.overlap_within_configuration, declaration.overlap_across_configurations) == (False, True)
+    assert set(declaration.secret_kinds) == {"tenable_sc_credential"}
+
+
+@pytest.mark.spec("req-tenable-run-configuration-2")
+def test_a_run_reads_only_the_envelope_its_configuration_names(tmp_path, monkeypatch):
+    write_envelope(tmp_path, envelope_payload("sc-one"))
+    write_envelope(tmp_path, envelope_payload("sc-two", base_url="https://sc-two.example:443"))
+    install_secrets(monkeypatch, tmp_path, collector_module)
+    credential, refused = resolve_credential(run_config("sc-one"))
+    assert (credential.key, credential.instance_key, refused) == ("sc-one", BASE, [])
+    with pytest.raises(CredentialError, match="not loaded"):
+        resolve_credential(run_config("sc-three"))
+
+
+@pytest.mark.spec("req-tenable-run-configuration-3")
+def test_the_admin_envelope_is_the_one_whose_for_key_names_it(tmp_path, monkeypatch):
+    write_envelope(tmp_path, envelope_payload("sc-one"))
+    write_envelope(tmp_path, envelope_payload("sc-two", base_url="https://sc-two.example:443"))
+    write_envelope(tmp_path, admin_payload("sc-two-admin", for_key="sc-two", base_url="https://sc-two.example:443"))
+    install_secrets(monkeypatch, tmp_path, collector_module)
+    alone, _ = resolve_credential(run_config("sc-one"))
+    paired, _ = resolve_credential(run_config("sc-two"))
+    assert alone.admin is None and paired.admin is not None and paired.admin.for_key == "sc-two"
+
+
+@pytest.mark.spec("req-tenable-run-configuration-1")
+def test_a_configuration_with_a_missing_setting_never_reads(tmp_path, monkeypatch):
+    from tap_plugin.tenable.credential import SettingsError
+
+    write_envelope(tmp_path, envelope_payload("sc-one"))
+    install_secrets(monkeypatch, tmp_path, collector_module)
+    with pytest.raises(SettingsError, match="required"):
+        resolve_credential(run_config("sc-one", settings={"network_name": "corp", "scope": {}, "feed_stale_days": 7}))

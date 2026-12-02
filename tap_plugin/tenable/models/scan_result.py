@@ -54,6 +54,8 @@ class TenableScanResult(TenableNode):
     """
 
     ENTITY_TYPE: ClassVar[str] = "tenable__tenable_scan_result"
+    # 2: no edge joins a run to its console or what it read (owner ruling 2026-11-25); see model_links.
+    MODEL_VERSION: ClassVar[int] = 2
     ENTITY_NAME: ClassVar[str] = "Tenable Scan Result"
     ENTITY_DESCRIPTION: ClassVar[str] = (
         "A scan a Tenable Security Center ran: its status, timing, coverage and import outcome, and "
@@ -68,7 +70,6 @@ class TenableScanResult(TenableNode):
         {"nodes": [{"type": "tenable__tenable_security_center"}], "edges": [{"type": "RESULT_OF_SECURITY_CENTER__tenable"}]},
         {"nodes": [{"type": "tenable__tenable_repository"}], "edges": [{"type": "IMPORTED_INTO_REPOSITORY__tenable"}]},
         {"nodes": [{"type": "tenable__tenable_scanner"}], "edges": [{"type": "RUN_BY_SCANNER__tenable"}]},
-        {"nodes": [{"type": "tenable__tenable_scan_run"}], "edges": [{"type": "LAST_SEEN_IN_RUN__tenable"}]},
     ]
     INBOUND_EDGES: ClassVar[list[dict[str, Any]]] = []
 

@@ -38,7 +38,6 @@ tenable__tenable_recast_risk_rule = "tap_plugin.tenable.models.recast_risk_rule.
 tenable__tenable_asset_list = "tap_plugin.tenable.models.asset_list.TenableAssetList"
 
 [edges]
-RUN_OF_SECURITY_CENTER__tenable = "edges/RUN_OF_SECURITY_CENTER__tenable.edge.json"
 HELD_BY_SECURITY_CENTER__tenable = "edges/HELD_BY_SECURITY_CENTER__tenable.edge.json"
 RESULT_OF_SECURITY_CENTER__tenable = "edges/RESULT_OF_SECURITY_CENTER__tenable.edge.json"
 MANAGED_BY_SECURITY_CENTER__tenable = "edges/MANAGED_BY_SECURITY_CENTER__tenable.edge.json"
@@ -61,7 +60,6 @@ OBSERVED_ON_PORT__tenable = "edges/OBSERVED_ON_PORT__tenable.edge.json"
 COVERS_PLUGIN__tenable = "edges/COVERS_PLUGIN__tenable.edge.json"
 COVERS_REPOSITORY__tenable = "edges/COVERS_REPOSITORY__tenable.edge.json"
 COVERS_ASSET_LIST__tenable = "edges/COVERS_ASSET_LIST__tenable.edge.json"
-LAST_SEEN_IN_RUN__tenable = "edges/LAST_SEEN_IN_RUN__tenable.edge.json"
 
 [grift]
 # Declares tenable.area, tenable.instance and tenable.scan_result, the keys tenable stamps on its own types: dimensions

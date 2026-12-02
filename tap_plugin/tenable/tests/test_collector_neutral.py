@@ -7,7 +7,6 @@ importer. Plugin output with ``cm:`` elements follows the documented element for
 
 # ruff: noqa: F811 — the imported fixtures are requested by name, which reads as a redefinition.
 
-import types
 
 import pytest
 import tap_plugin.compliance_core.models  # noqa: F401 — trigger model registration
@@ -21,7 +20,7 @@ from tap_plugin.tenable.identity import neutral_key
 from tap_plugin.tenable.models import TenableComplianceResult, TenableFinding, TenableObservedHost, TenablePlugin
 from tap_plugin.tenable.parsers import compliance as compliance_parser
 from tap_plugin.tenable.tests.conftest import dimension_view
-from tap_plugin.tenable.tests.fakes import envelope_payload, write_envelope
+from tap_plugin.tenable.tests.fakes import envelope_payload, install_secrets, write_envelope
 from tap_plugin.tenable.tests.test_collector_findings import Console, live, no_sockets, record, run, secrets  # noqa: F401 — fixtures
 from tap_plugin.tenable.tests.test_collector_run import _run_collection, isolate_collector_registry  # noqa: F401 — fixture
 
@@ -99,7 +98,7 @@ class TestNeutralFinding:
     @pytest.mark.spec("req-tenable-neutral-2")
     def test_a_finding_outside_the_scope_keeps_its_neutral_finding_open(self, tmp_path, monkeypatch):
         write_envelope(tmp_path, envelope_payload("sc-one"))
-        monkeypatch.setattr(collector_module, "secrets_root", types.SimpleNamespace(resolve=lambda: tmp_path))
+        install_secrets(monkeypatch, tmp_path, collector_module)
         console = Console()
         two_plugins_one_cve(console)
         run(monkeypatch, console)
@@ -251,7 +250,7 @@ class TestComplianceResults:
         assert TenableFinding.objects.get().plugin_id == "19506"
         rows = TenableComplianceResult.objects.order_by("plugin_id")
         assert [r.plugin_id for r in rows] == ["1000001", "1000002"] and len({r.assertion_key for r in rows}) == 2
-        assert not any("compliance" in s["scope"] for s in last.scopes_not_read)
+        assert all(s["status"] == "complete" for s in last.scopes.values())
         assert live("ABOUT_HOST__tenable").count() == 3 and live("ABOUT_PLUGIN__tenable").count() == 3
 
     @pytest.mark.spec("req-tenable-compliance-results-2")

@@ -25,6 +25,8 @@ class TenableRepository(TenableNode):
     """
 
     ENTITY_TYPE: ClassVar[str] = "tenable__tenable_repository"
+    # 2: no edge joins a run to its console or what it read (owner ruling 2026-11-25); see model_links.
+    MODEL_VERSION: ClassVar[int] = 2
     ENTITY_NAME: ClassVar[str] = "Tenable Repository"
     ENTITY_DESCRIPTION: ClassVar[str] = (
         "A Security Center repository: where results are kept, its data format and data lifetimes, "
@@ -37,7 +39,6 @@ class TenableRepository(TenableNode):
 
     OUTBOUND_EDGES: ClassVar[list[dict[str, Any]]] = [
         {"nodes": [{"type": "tenable__tenable_security_center"}], "edges": [{"type": "HELD_BY_SECURITY_CENTER__tenable"}]},
-        {"nodes": [{"type": "tenable__tenable_scan_run"}], "edges": [{"type": "LAST_SEEN_IN_RUN__tenable"}]},
     ]
     INBOUND_EDGES: ClassVar[list[dict[str, Any]]] = [
         {"nodes": [{"type": "tenable__tenable_observed_host"}], "edges": [{"type": "RECORDED_IN_REPOSITORY__tenable"}]},

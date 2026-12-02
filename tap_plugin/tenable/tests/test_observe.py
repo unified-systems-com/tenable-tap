@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from tap_plugin.tenable import observe
+from tap_plugin.tenable.credential import settings_from
 from tap_plugin.tenable.tests.fakes import (
     ACCESS,
     ADMIN_ACCESS,
@@ -20,6 +21,7 @@ from tap_plugin.tenable.tests.fakes import (
     no_sleep,
     ok,
     raw,
+    settings_for,
     write_envelope,
 )
 from tap_plugin.tenable.transport import ALLOWLIST
@@ -31,6 +33,16 @@ HOST, IP, ASSET = "web01.corp.example", "10.20.30.40", "Crown Jewels"
 UNIQ = "repositoryID,ip,dnsName"
 FILTERS_MSG = "Invalid filter 'tapProbeUnknownFilter'. valid filters: repositoryIDs, pluginID, port, protocol, severity, familyID, exploitAvailable, cveID, asset, recastRiskStatus, lastSeen, wasVuln"
 
+
+
+def observe_main(argv, **kwargs):
+    """``observe.main`` with the run configuration's settings for the observed key written to a file and passed,
+    as an operator does (req-tenable-run-configuration); a test that passes ``--settings`` itself is left alone."""
+    if "--key" in argv and "--settings" not in argv:
+        path = Path(kwargs["secrets"]) / "settings.json"
+        path.write_text(json.dumps(settings_for(argv[argv.index("--key") + 1])), encoding="utf-8")
+        argv = [*argv, "--settings", str(path)]
+    return observe.main(argv, **kwargs)
 
 def finding(plugin="19506", **over):
     base = {
@@ -117,7 +129,7 @@ def home(tmp_path):
 
 def observe_run(secrets, home, adapter, *flags):
     stdout = io.StringIO()
-    code = observe.main(["--key", "sc-one", *flags], stdout=stdout, out_root=home, secrets=secrets, transport=adapter, sleep=no_sleep())
+    code = observe_main(["--key", "sc-one", *flags], stdout=stdout, out_root=home, secrets=secrets, transport=adapter, sleep=no_sleep())
     assert code == 0
     run_dir = next((home / observe.RECORDINGS_DIRNAME).iterdir())
     return stdout.getvalue(), run_dir
@@ -151,7 +163,7 @@ def test_recordings_are_owner_only_and_never_inside_a_repository(secrets, home, 
     repo = tmp_path / "repo"
     (repo / ".git").mkdir(parents=True)
     with pytest.raises(SystemExit, match="git repository"):
-        observe.main(["--key", "sc-one"], stdout=io.StringIO(), out_root=repo, secrets=secrets, transport=instance(), sleep=no_sleep())
+        observe_main(["--key", "sc-one"], stdout=io.StringIO(), out_root=repo, secrets=secrets, transport=instance(), sleep=no_sleep())
 
 
 @pytest.mark.spec("req-tenable-observe-3")
@@ -187,7 +199,7 @@ def test_a_step_that_cannot_run_is_not_read_with_its_reason(secrets, home):
 @pytest.mark.parametrize("flags", [["--list"], ["--key", "sc-one", "--dry-run"]])
 def test_dry_run_and_list_send_nothing(secrets, home, flags):
     stdout = io.StringIO()
-    assert observe.main(flags, stdout=stdout, out_root=home, secrets=secrets, transport=Refuses(), sleep=no_sleep()) == 0
+    assert observe_main(flags, stdout=stdout, out_root=home, secrets=secrets, transport=Refuses(), sleep=no_sleep()) == 0
     assert not (home / observe.RECORDINGS_DIRNAME).exists()
     assert "sc.example" not in stdout.getvalue() and "sc-one" in stdout.getvalue()
 
@@ -319,7 +331,7 @@ def test_a_symlink_cannot_lead_recordings_into_a_repository(secrets, tmp_path):
     linked_root.symlink_to(repo / "inside")
     for home, reason in ((linked_base, "symbolic link"), (linked_root, "symbolic link")):
         with pytest.raises(SystemExit, match=reason):
-            observe.main(["--key", "sc-one"], stdout=io.StringIO(), out_root=home, secrets=secrets, transport=instance(), sleep=no_sleep())
+            observe_main(["--key", "sc-one"], stdout=io.StringIO(), out_root=home, secrets=secrets, transport=instance(), sleep=no_sleep())
     assert list((repo / "inside").iterdir()) == []
 
 
@@ -347,7 +359,7 @@ def test_a_scope_that_cannot_be_applied_sends_nothing(tmp_path, home):
     root.mkdir()
     write_envelope(root, envelope_payload("sc-one", scope={"protocols": ["sctp"]}))
     with pytest.raises(SystemExit, match="protocols"):
-        observe.main(["--key", "sc-one"], stdout=io.StringIO(), out_root=home, secrets=root, transport=Refuses(), sleep=no_sleep())
+        observe_main(["--key", "sc-one"], stdout=io.StringIO(), out_root=home, secrets=root, transport=Refuses(), sleep=no_sleep())
 
 
 class _NoAnalysis:
@@ -362,7 +374,7 @@ def test_a_query_that_names_a_repository_outside_the_scope_is_not_sent(tmp_path)
     root = tmp_path / "scoped"
     root.mkdir()
     write_envelope(root, envelope_payload("sc-one", scope={"repository_ids": ["1"]}))
-    credential = observe.discover(root)[0][0]
+    credential = observe.discover(root)[0][0].with_settings(settings_from(settings_for("sc-one")))
     ctx = observe.Context(credential, _NoAnalysis(), None, None, False)
     body = {"query": {"filters": [observe.repo_filter("1,2")]}}
     reply, failure = observe.query(ctx, "probe outside", body)
@@ -387,14 +399,15 @@ def test_a_symlinked_recordings_root_is_refused(tmp_path):
 
 @pytest.mark.spec("req-tenable-observe-1")
 def test_an_unapplied_scope_is_warned_before_any_request_and_refuses_recorded_bodies(tmp_path, home):
-    """Only repository_ids narrows the reads, so a body could hold what the scope excludes (AI review on PR 7)."""
+    """exclude_plugin_ids has no filter, so a body could hold what the scope excludes (AI review on PR 7)."""
     root = tmp_path / "scoped"
     root.mkdir()
-    write_envelope(root, envelope_payload("sc-one", scope={"plugin_ids": ["19506"], "asset_ids": ["1"]}))
+    write_envelope(root, envelope_payload("sc-one", scope={"plugin_ids": ["19506"], "exclude_plugin_ids": ["10"], "max_records": 5}))
     stdout = io.StringIO()
-    code = observe.main(["--key", "sc-one", "--record-bodies"], stdout=stdout, out_root=home, secrets=root, transport=Refuses(), sleep=no_sleep())
+    code = observe_main(["--key", "sc-one", "--record-bodies"], stdout=stdout, out_root=home, secrets=root, transport=Refuses(), sleep=no_sleep())
     assert code == 2
-    assert "scope options not applied by this command: asset_ids, plugin_ids" in stdout.getvalue()
+    # plugin_ids is a filter and max_records a safety bound, so only exclude_plugin_ids is named.
+    assert "scope options not applied by this command: exclude_plugin_ids\n" in stdout.getvalue()
     assert not (home / observe.RECORDINGS_DIRNAME).exists() or not any((home / observe.RECORDINGS_DIRNAME).iterdir())
     report, _ = observe_run(root, home, instance())
     assert report.index("scope options not applied") < report.index("Tenable observation of")
@@ -467,5 +480,5 @@ def test_two_runs_in_one_second_get_separate_directories(secrets, home, monkeypa
 
     monkeypatch.setattr(observe, "datetime", Frozen)
     for _ in range(2):
-        observe.main(["--key", "sc-one"], stdout=io.StringIO(), out_root=home, secrets=secrets, transport=instance(), sleep=no_sleep())
+        observe_main(["--key", "sc-one"], stdout=io.StringIO(), out_root=home, secrets=secrets, transport=instance(), sleep=no_sleep())
     assert sorted(p.name for p in (home / observe.RECORDINGS_DIRNAME).iterdir()) == ["sc-one-20261113T050000Z", "sc-one-20261113T050000Z-2"]

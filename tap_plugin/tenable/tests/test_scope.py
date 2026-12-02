@@ -6,7 +6,7 @@ import pytest
 
 from tap_plugin.tenable import credential as cred
 from tap_plugin.tenable import scope
-from tap_plugin.tenable.tests.fakes import credential, envelope_payload
+from tap_plugin.tenable.tests.fakes import credential
 
 
 def filters_of(options):
@@ -102,18 +102,13 @@ def test_the_ceiling_is_carried_but_never_sent_as_a_filter():
 
 
 @pytest.mark.spec("req-tenable-scope-7")
-def test_a_saved_query_is_refused_by_the_envelope_schema():
-    from pathlib import Path
-
-    from tap.runtime_secrets import SecretEnvelope
-
-    payload = envelope_payload(scope={"query_id": "5"})
-    with pytest.raises(cred.CredentialError):
-        cred.credential_from_envelope(SecretEnvelope(payload["scope"], payload["key"], payload["kind"], "t", payload["data"], {}, Path("/x")))
+def test_a_saved_query_is_refused_by_the_settings_schema():
+    with pytest.raises(cred.SettingsError):
+        cred.settings_from({"network_name": "corp", "scope": {"query_id": "5"}, "scan_result_window_days": 30, "feed_stale_days": 7})
 
 
-def test_every_envelope_option_has_a_row_and_every_row_an_envelope_option():
-    schema = json.loads(cred.SCHEMA_PATH.read_text(encoding="utf-8"))
+def test_every_settings_option_has_a_row_and_every_row_a_settings_option():
+    schema = json.loads(cred.SETTINGS_SCHEMA_PATH.read_text(encoding="utf-8"))
     assert set(schema["properties"]["scope"]["properties"]) == set(scope.BY_NAME)
 
 

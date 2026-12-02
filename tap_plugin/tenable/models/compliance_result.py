@@ -48,6 +48,8 @@ class TenableComplianceResult(TenableResult):
     """
 
     ENTITY_TYPE: ClassVar[str] = "tenable__tenable_compliance_result"
+    # 2: no edge joins a run to its console or what it read (owner ruling 2026-11-25); see model_links.
+    MODEL_VERSION: ClassVar[int] = 2
     ENTITY_NAME: ClassVar[str] = "Tenable Compliance Result"
     ENTITY_DESCRIPTION: ClassVar[str] = (
         "One Tenable configuration audit check result on one host: the check, its result, the policy "
@@ -60,7 +62,6 @@ class TenableComplianceResult(TenableResult):
     OUTBOUND_EDGES: ClassVar[list[dict[str, Any]]] = [
         {"nodes": [{"type": "tenable__tenable_plugin"}], "edges": [{"type": "ABOUT_PLUGIN__tenable"}]},
         {"nodes": [{"type": "tenable__tenable_observed_host"}], "edges": [{"type": "ABOUT_HOST__tenable"}]},
-        {"nodes": [{"type": "tenable__tenable_scan_run"}], "edges": [{"type": "LAST_SEEN_IN_RUN__tenable"}]},
     ]
     INBOUND_EDGES: ClassVar[list[dict[str, Any]]] = []
 

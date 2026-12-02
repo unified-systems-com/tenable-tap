@@ -40,7 +40,7 @@ from requests.adapters import BaseAdapter
 from tap_plugin.tenable import analysis, compat
 from tap_plugin.tenable import scope as scope_module
 from tap_plugin.tenable import probe as probe_module
-from tap_plugin.tenable.credential import Credential, discover
+from tap_plugin.tenable.credential import Credential, SettingsError, discover, settings_from
 from tap_plugin.tenable.identity import HOST_UNIQUENESS_COLUMNS
 from tap_plugin.tenable.transport import ADMIN, ALLOWLIST, ReadFailed, Reply, SecurityCenterClient
 
@@ -663,6 +663,11 @@ def main(argv: list[str] | None = None, *, stdout: TextIO | None = None, out_roo
     parser.add_argument("--key", help="the envelope key to observe")
     parser.add_argument("--dry-run", action="store_true", help="print the plan and send nothing")
     parser.add_argument("--record-bodies", action="store_true", help="also save raw bodies (keys replaced); they can hold credentials from plugin output")
+    parser.add_argument(
+        "--settings",
+        type=Path,
+        help="a JSON file holding the run configuration's settings for this instance (network_name, scope, the windows); required to observe, since the envelope holds none of them",
+    )
     args = parser.parse_args(argv)
     stdout = stdout or sys.stdout
     if secrets is None:
@@ -680,6 +685,17 @@ def main(argv: list[str] | None = None, *, stdout: TextIO | None = None, out_roo
     if not chosen:
         stdout.write("no usable envelope with that key (use --list)\n")
         return 2
+    if args.settings is None:
+        # Nothing is assumed: what to read is stated, as a run configuration states it (req-tenable-run-configuration).
+        stdout.write("refused: --settings names the run configuration's settings for this instance; nothing was sent\n")
+        return 2
+    try:
+        settings = settings_from(json.loads(args.settings.read_text(encoding="utf-8")))
+    except (OSError, ValueError, SettingsError) as exc:
+        # The settings carry no secret, but the message still names only where they failed.
+        stdout.write(f"refused: the settings file cannot be used ({type(exc).__name__}: {safe(exc) if isinstance(exc, SettingsError) else 'unreadable or not JSON'}); nothing was sent\n")
+        return 2
+    chosen = [chosen[0].with_settings(settings)]
     if args.dry_run:
         plan(chosen[0], stdout)
         return 0

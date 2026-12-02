@@ -23,7 +23,6 @@ EDGES = Path(__file__).resolve().parents[1] / "edges"
 
 #: Edges between two Tenable types: slug -> (source type, target type).
 INTERNAL = {
-    "RUN_OF_SECURITY_CENTER__tenable": ("tenable__tenable_scan_run", "tenable__tenable_security_center"),
     "HELD_BY_SECURITY_CENTER__tenable": ("tenable__tenable_repository", "tenable__tenable_security_center"),
     "RESULT_OF_SECURITY_CENTER__tenable": ("tenable__tenable_scan_result", "tenable__tenable_security_center"),
     "MANAGED_BY_SECURITY_CENTER__tenable": ("tenable__tenable_scanner", "tenable__tenable_security_center"),
@@ -38,7 +37,6 @@ INTERNAL = {
     "COVERS_PLUGIN__tenable": ("tenable__tenable_recast_risk_rule", "tenable__tenable_plugin"),
     "COVERS_REPOSITORY__tenable": ("tenable__tenable_accept_risk_rule", "tenable__tenable_repository"),
     "COVERS_ASSET_LIST__tenable": ("tenable__tenable_accept_risk_rule", "tenable__tenable_asset_list"),
-    "LAST_SEEN_IN_RUN__tenable": ("tenable__tenable_finding", "tenable__tenable_scan_run"),
 }
 
 #: Edges into another plugin's vocabulary: slug -> (sources, the one target).
@@ -93,23 +91,12 @@ def test_external_edges_are_closed_to_one_declared_type(slug):
     assert "vocabulary dependency" in definition["description"]
 
 
-@pytest.mark.spec("req-tenable-run-links")
-def test_last_seen_reaches_every_observation():
-    sources = set(_definition("LAST_SEEN_IN_RUN__tenable")["sources"])
-    assert sources == {
-        "tenable__tenable_finding",
-        "tenable__tenable_compliance_result",
-        "tenable__tenable_observed_host",
-        "tenable__tenable_observed_program",
-        "tenable__tenable_repository",
-        "tenable__tenable_scan_result",
-        "tenable__tenable_accept_risk_rule",
-        "tenable__tenable_recast_risk_rule",
-        "tenable__tenable_scanner",
-        "tenable__tenable_scan_zone",
-        "tenable__tenable_plugin_family",
-        "tenable__tenable_asset_list",
-    }
+@pytest.mark.spec("req-tenable-scanner-run")
+def test_no_edge_joins_a_run_to_anything():
+    """Owner ruling 2026-11-25 (tenable-tap#18): a run never gets edges to its console or its results."""
+    for path in sorted((Path(__file__).resolve().parents[1] / "edges").glob("*.edge.json")):
+        definition = json.loads(path.read_text())
+        assert "tenable__tenable_scan_run" not in (definition.get("sources") or []) + (definition.get("targets") or []), path.name
 
 
 @pytest.mark.spec("req-tenable-scan-result-5")

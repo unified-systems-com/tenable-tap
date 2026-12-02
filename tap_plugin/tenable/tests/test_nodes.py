@@ -139,12 +139,13 @@ def test_every_type_refuses_a_non_canonical_instance_key(type_slug):
 
 @pytest.mark.django_db
 class TestScanRun:
-    @pytest.mark.spec("req-tenable-scanner-run-4")
-    def test_only_tabled_warnings_and_counters(self):
+    @pytest.mark.spec("req-tenable-run-report-4")
+    def test_the_run_node_holds_no_run_status(self):
+        """Warnings, counters and scopes read are the job's report (req-tap-cares-run-extensions), never node fields."""
         base = {"instance_key": INSTANCE, "run_id": "r2"}
-        assert create_node("tenable__tenable_scan_run", {**base, "warnings": [{"code": "FEED_STALE"}], "counters": {"parsed": 3}}).success
-        assert not create_node("tenable__tenable_scan_run", {**base, "run_id": "r3", "warnings": [{"code": "MADE_UP"}]}).success
-        assert not create_node("tenable__tenable_scan_run", {**base, "run_id": "r4", "counters": {"made_up": 1}}).success
+        assert create_node("tenable__tenable_scan_run", {**base, "repositories_visible": ["1", "2"]}).success
+        for field, value in (("warnings", [{"code": "FEED_STALE"}]), ("counters", {"parsed": 3}), ("scopes_read", []), ("scopes_not_read", [])):
+            assert not create_node("tenable__tenable_scan_run", {**base, "run_id": f"r-{field}", field: value}).success
 
     def test_credential_identity_holds_no_secret(self):
         payload = {"instance_key": INSTANCE, "run_id": "r5", "credential": {"user_id": "7", "password": "x"}}

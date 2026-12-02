@@ -1,0 +1,144 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/unified-systems-com/tenable-tap/schemas/tenable_settings.schema.json",
+  "title": "Tenable collector run configuration settings",
+  "description": "The settings of one run configuration of the Tenable collector (req-tenable-run-configuration). One configuration reads one Security Center: its secret_ref names that instance's tenable_sc_credential envelope, and these settings say what each run reads. Every field is required, so nothing is filled in from silence; fields not listed here are refused.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "network_name",
+    "scope",
+    "scan_result_window_days",
+    "feed_stale_days"
+  ],
+  "properties": {
+    "network_name": {
+      "description": "The network this instance's results come from, as a value of computing_core's tap.computing.network_name dimension (for example corp, or Internet for public addresses). One Security Center must not span several networks: the value is trusted as written and the plugin cannot detect a wrong one (accepted for v0, 2026-11-12). It names where the results were gathered, not where the scanner sits. Every address and port fact from this instance is written on this network, and it is recorded on the Security Center node.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 255
+    },
+    "scope": {
+      "description": "The server-side filter that narrows what each run reads (req-tenable-scope). An empty object reads everything the credential can see. Each option is a scope filter, a non-resolving filter or a window filter, and only a run that uses scope filters alone, or none, resolves findings by absence. Every run records the filter exactly as applied. A saved Security Center query is not supported.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "repository_ids": {
+          "description": "Scope filter: read only these repository ids (Security Center's repositoryIDs filter).",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[0-9]{1,18}$"
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "asset_ids": {
+          "description": "Non-resolving filter: read only results on hosts in these asset lists (Security Center's asset filter). Membership lives in Security Center, so a run that uses it resolves nothing by absence.",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[0-9]{1,18}$"
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "min_severity": {
+          "description": "Non-resolving filter: read only results at or above this severity, from 0 (informational) to 4 (critical). Leave it out to collect informational results too.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4
+        },
+        "plugin_ids": {
+          "description": "Scope filter: read only results from these plugin ids.",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[0-9]{1,18}$"
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "plugin_families": {
+          "description": "Non-resolving filter: read only results from plugins in these family ids. A plugin's family can change while its results keep their keys.",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[0-9]{1,18}$"
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "exclude_plugin_ids": {
+          "description": "Scope filter: leave out results from these plugin ids. Applied by the collector after the read unless an observation shows Security Center supports excluding them on the server.",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[0-9]{1,18}$"
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "ports": {
+          "description": "Scope filter: read only results on these ports, given as strings because Security Center reports ports as strings.",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[0-9]{1,5}$"
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "protocols": {
+          "description": "Scope filter: read only results on these protocols, as Security Center names them (for example TCP, UDP, ICMP).",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9]{1,16}$"
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "exploit_available": {
+          "description": "Non-resolving filter: read only results whose plugin has a known exploit (true) or none (false).",
+          "type": "boolean"
+        },
+        "has_cve": {
+          "description": "Non-resolving filter: read only results whose plugin names a CVE.",
+          "type": "boolean"
+        },
+        "recast_risk_status": {
+          "description": "Non-resolving filter: read only recast results (recast) or results that were not recast (notRecast). There is no accepted-risk option: every read asks for accepted and non-accepted results alike (req-tenable-transport-9), so accepting a risk in Tenable never looks like a fix.",
+          "enum": [
+            "recast",
+            "notRecast"
+          ]
+        },
+        "last_seen_within": {
+          "description": "Window filter: read only results last seen within this many days. Results that are still open fall outside the window, so a run that uses it resolves nothing by absence.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3650
+        },
+        "max_records": {
+          "description": "Safety ceiling: the most records read for each repository and view. A read that reaches it is recorded as possibly truncated and resolves nothing in that repository.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10000000
+        }
+      }
+    },
+    "scan_result_window_days": {
+      "description": "How many days back the scan-result list is read, by finish time (req-tenable-scan-result). Required: the configuration states it.",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 3650
+    },
+    "feed_stale_days": {
+      "description": "How many days old the plugin feed may be before a run records FEED_STALE (req-tenable-probe-5). Required: the configuration states it.",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 365
+    }
+  }
+}

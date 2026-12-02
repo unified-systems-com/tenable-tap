@@ -24,6 +24,8 @@ class TenableScanner(TenableNode):
     """
 
     ENTITY_TYPE: ClassVar[str] = "tenable__tenable_scanner"
+    # 2: no edge joins a run to its console or what it read (owner ruling 2026-11-25); see model_links.
+    MODEL_VERSION: ClassVar[int] = 2
     ENTITY_NAME: ClassVar[str] = "Tenable Scanner"
     ENTITY_DESCRIPTION: ClassVar[str] = (
         "One scan engine a Tenable Security Center manages (a Nessus scanner, Nessus Manager or "
@@ -37,7 +39,6 @@ class TenableScanner(TenableNode):
     OUTBOUND_EDGES: ClassVar[list[dict[str, Any]]] = [
         {"nodes": [{"type": "tenable__tenable_security_center"}], "edges": [{"type": "MANAGED_BY_SECURITY_CENTER__tenable"}]},
         {"nodes": [{"type": "tenable__tenable_scan_zone"}], "edges": [{"type": "IN_SCAN_ZONE__tenable"}]},
-        {"nodes": [{"type": "tenable__tenable_scan_run"}], "edges": [{"type": "LAST_SEEN_IN_RUN__tenable"}]},
     ]
     INBOUND_EDGES: ClassVar[list[dict[str, Any]]] = [
         {"nodes": [{"type": "tenable__tenable_scan_result"}], "edges": [{"type": "RUN_BY_SCANNER__tenable"}]},

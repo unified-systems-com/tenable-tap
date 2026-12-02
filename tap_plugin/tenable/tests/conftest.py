@@ -1,5 +1,17 @@
 """Shared test scaffolding for the tenable plugin's suite."""
 
+import pytest
+
+
+@pytest.fixture(autouse=True)
+def _fresh_series():
+    """Each test starts a new observation series: the direct-run harness's previous runs are per test."""
+    from tap_plugin.tenable.tests import fakes
+
+    fakes.SERIES.clear()
+    yield
+    fakes.SERIES.clear()
+
 
 def dimension_view(entity) -> dict:
     """An entity's dimensions as ``{name: value}``, whichever way the grid under test stores them.

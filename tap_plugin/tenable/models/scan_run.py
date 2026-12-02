@@ -39,30 +39,7 @@ COUNTER_NAMES = (
     "unknown_format",
 )
 
-_SCOPES_READ = {"type": ["array", "null"], "items": {"type": "string"}}
-_SCOPES_NOT_READ = {
-    "type": ["array", "null"],
-    "items": {
-        "type": "object",
-        "required": ["scope", "reason"],
-        "additionalProperties": False,
-        "properties": {"scope": {"type": "string"}, "reason": {"type": "string"}},
-    },
-}
-_WARNINGS = {
-    "type": ["array", "null"],
-    "items": {
-        "type": "object",
-        "required": ["code"],
-        "additionalProperties": False,
-        "properties": {"code": {"type": "string", "enum": list(WARNING_CODES)}, "detail": {"type": "string"}},
-    },
-}
-_COUNTERS = {
-    "type": ["object", "null"],
-    "additionalProperties": False,
-    "properties": {name: {"type": "integer", "minimum": 0} for name in COUNTER_NAMES},
-}
+_REPOSITORIES = {"type": ["array", "null"], "items": {"type": "string"}}
 _CREDENTIAL = {
     "type": ["object", "null"],
     "additionalProperties": False,
@@ -75,49 +52,33 @@ class TenableScanRun(TenableNode):
     """One collection against one Security Center: what it read, from what, and what it could not.
 
     A result is judged against the run that last read it, so the run records the probe (version
-    and verdict, the credential's identity, feed freshness), the filter, whether it was armed to
-    reconcile, every scope read or not read, and the counters and warnings of the one table in
-    the spec. It holds no list of what it saw: each observation points at it by one moved edge.
+    and verdict, the credential's identity, the repositories it could see, feed freshness), the
+    filter and whether it was armed to reconcile. How the run went (each repository read or not,
+    the warnings and counters of the spec's one table) is its collection job's report, not fields
+    here (req-tap-cares-run-extensions; req-tenable-run-report). It holds no list of what it saw,
+    and no edge joins it to what it read (owner ruling 2026-11-25).
 
-    Keyed by the console and a run id the collector mints once, as Anchore's run is, so every
-    edge a run's batch writes resolves to the one run node.
+    Keyed by the console and the collection job's entity id, so a reader reaches the job, its report
+    and its configuration from the node without an edge (req-tenable-run-report-3).
 
-    Spec: specs/spec-tenable-v0.md (req-tenable-scanner-run, req-tenable-probe, req-tenable-run-links).
+    Spec: specs/spec-tenable-v0.md (req-tenable-scanner-run, req-tenable-probe, req-tenable-run-report).
     """
 
     ENTITY_TYPE: ClassVar[str] = "tenable__tenable_scan_run"
+    # 2: no edge joins a run to its console or what it read (owner ruling 2026-11-25); see model_links.
+    MODEL_VERSION: ClassVar[int] = 2
     ENTITY_NAME: ClassVar[str] = "Tenable Scan Run"
     ENTITY_DESCRIPTION: ClassVar[str] = (
-        "One collection of one Tenable Security Center: the probe, the filter, the scopes read and "
-        "not read, and the run's counters and warnings."
+        "One collection of one Tenable Security Center: the probe, the credential's view and the "
+        "filter; how the run went is its collection job's report."
     )
     ENTITY_ICON: ClassVar[str] = "tenable-scan-run"
     DEFAULT_DIMENSIONS: ClassVar[dict[str, str]] = {"tenable.area": "run"}
     NATURAL_KEY: ClassVar[tuple[str, ...]] = ("instance_key", "run_id")
     EVENT_TIME = NO_EVENT_TIME
 
-    OUTBOUND_EDGES: ClassVar[list[dict[str, Any]]] = [
-        {"nodes": [{"type": "tenable__tenable_security_center"}], "edges": [{"type": "RUN_OF_SECURITY_CENTER__tenable"}]},
-    ]
-    INBOUND_EDGES: ClassVar[list[dict[str, Any]]] = [
-        {
-            "nodes": [
-                {"type": "tenable__tenable_finding"},
-                {"type": "tenable__tenable_compliance_result"},
-                {"type": "tenable__tenable_observed_host"},
-                {"type": "tenable__tenable_observed_program"},
-                {"type": "tenable__tenable_repository"},
-                {"type": "tenable__tenable_scan_result"},
-                {"type": "tenable__tenable_accept_risk_rule"},
-                {"type": "tenable__tenable_recast_risk_rule"},
-                {"type": "tenable__tenable_scanner"},
-                {"type": "tenable__tenable_scan_zone"},
-                {"type": "tenable__tenable_plugin_family"},
-                {"type": "tenable__tenable_asset_list"},
-            ],
-            "edges": [{"type": "LAST_SEEN_IN_RUN__tenable"}],
-        },
-    ]
+    OUTBOUND_EDGES: ClassVar[list[dict[str, Any]]] = []
+    INBOUND_EDGES: ClassVar[list[dict[str, Any]]] = []
 
     FIELD_CRUD_SCHEMA: ClassVar[dict[str, Any]] = {
         "instance_key": STR,
@@ -131,16 +92,13 @@ class TenableScanRun(TenableNode):
         "applied_filter": OBJECT_OR_NULL,
         "incremental": {"type": ["boolean", "null"]},
         "reconcile_armed": {"type": ["boolean", "null"]},
-        "scopes_read": _SCOPES_READ,
-        "scopes_not_read": _SCOPES_NOT_READ,
-        "warnings": _WARNINGS,
-        "counters": _COUNTERS,
+        "repositories_visible": _REPOSITORIES,
     }
     FIELD_VALIDATION_SCHEMA: ClassVar[dict[str, Any]] = validated(FIELD_CRUD_SCHEMA)
     CREATE_REQUIRED: ClassVar[list[str]] = ["instance_key", "run_id"]
 
     instance_key = models.CharField(max_length=1024, db_index=True, help_text="The Security Center this run read (identity.canonical_root).")
-    run_id = models.CharField(max_length=64, help_text="Identity within the console: an id the collector mints once per run.")
+    run_id = models.CharField(max_length=64, help_text="Identity within the console: the entity id of the collection job this run is.")
     started_at = models.DateTimeField(null=True, blank=True, default=None, help_text="When the collector began the run; null when unobserved.")
     finished_at = models.DateTimeField(null=True, blank=True, default=None, help_text="When the run ended; null while unfinished or unobserved.")
     reported_version = models.CharField(
@@ -163,25 +121,19 @@ class TenableScanRun(TenableNode):
         null=True, blank=True, default=None, help_text="The plugin-feed status as returned by GET /rest/feed (pinned fields), recording feed freshness; null when not read."
     )
     applied_filter = models.JSONField(
-        null=True, blank=True, default=None, help_text="The scope filter this run applied, from the credential envelope; {} for none, null when unobserved."
+        null=True, blank=True, default=None, help_text="The scope filter this run applied, from its run configuration's settings; {} for none, null when unobserved."
     )
     incremental = models.BooleanField(
         null=True, blank=True, default=None, help_text="True when a filter made this run incremental, so nothing resolves by absence; null when unobserved."
     )
     reconcile_armed = models.BooleanField(
-        null=True, blank=True, default=None, help_text="Whether an operator armed this run's reconcile authority, so moved edges retire; null when unobserved."
+        null=True, blank=True, default=None, help_text="Whether an operator armed this run's reconcile authority, so a finding's moved package or neutral-carrier edge retires; null when unobserved."
     )
-    scopes_read = models.JSONField(
-        null=True, blank=True, default=None, help_text="Each repository and view this run read successfully; [] when none, null when unobserved."
-    )
-    scopes_not_read = models.JSONField(
-        null=True, blank=True, default=None, help_text="Each repository and view this run could not read, with the reason; [] when none were missed, null when unobserved."
-    )
-    warnings = models.JSONField(
-        null=True, blank=True, default=None, help_text="Warning codes from the spec's one counter table, each with optional detail; [] when none."
-    )
-    counters = models.JSONField(
-        null=True, blank=True, default=None, help_text="Counts from the spec's one counter table, by name; null when the run recorded none."
+    repositories_visible = models.JSONField(
+        null=True,
+        blank=True,
+        default=None,
+        help_text="The id of every repository the credential could see in this run's probe, so the next run can tell when the view changed; [] when none, null when unobserved.",
     )
 
     class Meta(TenableNode.Meta):

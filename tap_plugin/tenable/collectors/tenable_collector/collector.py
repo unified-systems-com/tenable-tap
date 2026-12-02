@@ -1,23 +1,28 @@
-"""The Tenable collector: one run reads every configured Security Center and submits one GRIFT batch.
+"""The Tenable collector: one run reads one configured Security Center and submits one GRIFT batch.
 
-For each credential it applies the envelope's scope (refusing before any read when it cannot), probes
-the instance, reads the inventory the manifest lists, and writes the console, the run, the inventory
-nodes and their edges. Every node the run read gets one ``LAST_SEEN_IN_RUN__tenable`` edge to the run,
-and an edge-authority claim per node lets an armed run retire the previous run's edge
-(req-tenable-run-links). A console whose scope or probe fails is skipped with nothing written for it;
-an optional inventory read that fails or is narrowed is recorded and withdraws nothing.
+A run configuration names one Security Center by its envelope (``secret_ref``) and says what to read in its
+settings (req-tenable-run-configuration); the administrator envelope whose ``for_key`` names that envelope,
+if any, serves the inventory reads. The run applies the scope (refusing before any read when it cannot),
+probes the instance, reads the inventory the manifest lists, and writes the console, the run and the
+inventory nodes and their edges. An optional inventory read that fails or is narrowed is recorded and
+withdraws nothing.
 
 Each readable repository is then read in both views: findings, compliance results and their observed
 hosts, the plugins behind them, resolution, and compliance_core's neutral finding per host and CVE with
 the vulnerability records their CVEs name. Every finding is parsed by its plugin's registered parser,
 which may link it to a computing_core package and name the program on its port.
 
+The run reports through core's context (req-tap-cares-run-report): one scope for the console's inventory
+and one per repository in scope, each ending with its own status, so a repository not read whole makes the
+run ``partial`` (req-tenable-run-report). Warnings are diagnostics and the spec's counters are component
+counts; the scan-run node keeps only what a later run or a reader joins on.
+
 Not here yet: computing_core facts (addresses, ports, DNS names, interfaces).
 
-Spec: specs/spec-tenable-v0.md (req-tenable-scanner-run, -scanners-zones, -repository, -plugin-family,
--scan-result, -risk-rules, -asset-lists, -run-links, -scope, -states, -findings, -plugin,
--observed-host, -observed-program, -mitigation, -compliance-results, -neutral, -vulnerability-link,
--parsers, -package-link).
+Spec: specs/spec-tenable-v0.md (req-tenable-run-configuration, -run-report, -scanner-run, -scanners-zones,
+-repository, -plugin-family, -scan-result, -risk-rules, -asset-lists, -scope, -states, -findings,
+-plugin, -observed-host, -observed-program, -mitigation, -compliance-results, -neutral,
+-vulnerability-link, -parsers, -package-link).
 """
 
 from __future__ import annotations
@@ -30,21 +35,39 @@ from datetime import UTC, datetime
 from typing import Any, ClassVar
 
 from requests.adapters import BaseAdapter
-from tap import secrets_root
 
-from tap_cares.collectors import CeilingExceeded, CollectorBase, run_with_ceiling
+from tap_cares.collectors import CeilingExceeded, CollectorBase, CollectorConfig, run_with_ceiling
 from tap_cares.collectors.readiness import CollectorReadinessStatus, CollectorSelfTestResult, check_fail, check_pass
+from tap_cares.run_context import CollectionContext
+from tap_cares.run_report import Scope
+from tap_cares.exceptions import InvalidSecretRegistryKeyError, SecretNotFoundError
+from tap_cares.secrets.models import SecretRef
+from tap_cares.secrets.registry import resolve_secret, secret_registry
 from tap_plugin.tenable import contract, parsers
 from tap_plugin.tenable import probe as probe_module
 from tap_plugin.tenable import scope as scope_module
 from tap_plugin.tenable.collectors.tenable_collector import inventory, neutral, results, store
+from tap_plugin.tenable.credential import (
+    ADMIN_KIND,
+    KIND,
+    SCOPE,
+    AdminCredential,
+    Credential,
+    CredentialError,
+    SettingsError,
+    admin_from_envelope,
+    credential_from_envelope,
+    credential_schema,
+    pair_one,
+    settings_from,
+    settings_schema,
+)
 from tap_plugin.tenable.identity import UnkeyableError, neutral_key
-from tap_plugin.tenable.credential import Credential, discover
 from tap_plugin.tenable.models import TenableScanRun, TenableSecurityCenter
 from tap_plugin.tenable.models.scan_run import COUNTER_NAMES, WARNING_CODES
 from tap_plugin.tenable.transport import ADMIN, ReadFailed, SecurityCenterClient, TransportError
 
-# record_* call-site tokens, minted with scripts/log-site-id.
+# Report call-site tokens, minted with scripts/log-site-id.
 _SITE_RUN_STARTED = "e712"
 _SITE_NO_CREDENTIAL = "dcfd"
 _SITE_CREDENTIAL_REFUSED = "86be"
@@ -57,11 +80,14 @@ _SITE_NOT_ARMED = "8206"
 
 #: The client's own budget ends a read first; the ceiling catches what it cannot (DNS, a stalled thread).
 READ_CEILING_SECONDS = 300 + 30
-RUN_EDGE = "LAST_SEEN_IN_RUN__tenable"
 
 #: The spec's one counter table, as the scan-run model declares it (req-tenable-scanner-run-4).
 WARNINGS = frozenset(WARNING_CODES)
 COUNTERS = frozenset(COUNTER_NAMES)
+
+#: Report scope kinds (req-tenable-run-report): the console's inventory, and each repository in scope.
+CONSOLE, REPOSITORY = "console", "repository"
+CONSOLE_KEY = "inventory"
 
 
 class TenableCollectorError(Exception):
@@ -69,7 +95,7 @@ class TenableCollectorError(Exception):
 
 
 class _InstanceSkipped(Exception):
-    """One console is skipped; the others go on."""
+    """The console could not be read; nothing was written for it."""
 
 
 @dataclass
@@ -91,62 +117,103 @@ def _dimensions(model: Any, instance_key: str) -> dict[str, str]:
     return {**model.DEFAULT_DIMENSIONS, "tenable.instance": instance_key}
 
 
+def _envelope_of(secret: Any) -> Any:
+    """Core's resolved Secret in the shape the credential module validates (scope, key, kind, data)."""
+    from tap.runtime_secrets import SecretEnvelope
+
+    return SecretEnvelope(scope=secret.ref.scope, key=secret.ref.key, kind=secret.kind, description=secret.description, data=secret.data, metadata=secret.metadata, source_path=secret.source_path)
+
+
+def resolve_credential(config: CollectorConfig) -> tuple[Credential, list[CredentialError]]:
+    """The configuration's Security Center: its envelope, the administrator envelope paired with it, and its settings.
+
+    Raises CredentialError or SettingsError, each naming where and never a value. The returned errors are
+    administrator envelopes that name this envelope but cannot serve it; the run records them and goes on.
+    """
+    settings = settings_from(config.settings)
+    if not config.secret_ref or ":" not in config.secret_ref:
+        raise CredentialError(SCOPE, "the run configuration names no tenable_sc_credential envelope")
+    scope_part, key = config.secret_ref.split(":", 1)
+    try:
+        secret = resolve_secret(SecretRef(scope=scope_part, key=key))
+    except (LookupError, SecretNotFoundError, InvalidSecretRegistryKeyError):
+        raise CredentialError(config.secret_ref, "the envelope is not loaded") from None
+    main = credential_from_envelope(_envelope_of(secret))
+    admins: list[AdminCredential] = []
+    errors: list[CredentialError] = []
+    for other in secret_registry.all().get(SCOPE, {}).values():
+        if other.kind != ADMIN_KIND:
+            continue
+        try:
+            admins.append(admin_from_envelope(_envelope_of(other)))
+        except CredentialError as exc:
+            errors.append(exc)
+    paired, pair_errors = pair_one(main, admins)
+    return paired.with_settings(settings), [e for e in errors if e.qualified != main.qualified] + pair_errors
+
+
 class TenableCollector(CollectorBase):
-    """Collect from every configured Tenable Security Center."""
+    """Collect from the one Tenable Security Center a run configuration names."""
 
     #: Inventory reads are a handful per console; the falsifier budget is not used by this plugin.
     RECONCILE_BUDGET_DEFAULT: ClassVar[int] = 0
     #: A transport adapter for tests; None in production, where the client mounts a real one.
     TRANSPORT: ClassVar[BaseAdapter | None] = None
 
+    # The run configuration (req-tenable-run-configuration, req-tap-cares-runconfig-schema-1).
+    CONFIG_SCHEMA: ClassVar[dict[str, Any]] = settings_schema()
+    CONFIG_SCHEMA_VERSION: ClassVar[int] = 1
+    # Two runs of one configuration read and write the same console's nodes; the second waits.
+    OVERLAP_WITHIN_CONFIGURATION: ClassVar[bool] = False
+    # Different configurations name different envelopes, and two envelopes for one instance are refused
+    # (req-tenable-connection-6), so different configurations read different consoles.
+    OVERLAP_ACROSS_CONFIGURATIONS: ClassVar[bool] = True
+    SECRET_KINDS: ClassVar[dict[str, Any]] = {KIND: credential_schema()}
+
     @classmethod
-    def self_test(cls) -> CollectorSelfTestResult:
-        """Whether a usable credential exists. Reads no instance."""
-        usable, refused = discover(secrets_root.resolve())
-        if usable:
+    def self_test(cls, config: CollectorConfig) -> CollectorSelfTestResult:
+        """Whether this configuration's envelope is loaded and valid and its settings usable. Reads no instance."""
+        context = {"credential": config.secret_ref}
+        try:
+            credential, refused = resolve_credential(config)
+            scope_module.build(credential.scope)
+        except (CredentialError, SettingsError, scope_module.ScopeError) as exc:
             return CollectorSelfTestResult.from_checks(
-                [check_pass("CREDENTIAL_PRESENT", f"{len(usable)} usable credential(s); {len(refused)} refused.", context={"usable": [c.qualified for c in usable], "refused": [e.qualified for e in refused]})],
-                summary="A credential is configured.",
+                [check_fail("NOT_CONFIGURED", str(exc), readiness_status=CollectorReadinessStatus.UNCONFIGURED, context=context)],
+                summary="The configuration cannot be used.",
             )
         return CollectorSelfTestResult.from_checks(
-            [check_fail("NO_CREDENTIAL", "No usable credential in scope tenable.", readiness_status=CollectorReadinessStatus.UNCONFIGURED, context={"refused": [e.qualified for e in refused]})],
-            summary="No credential is configured.",
+            [check_pass("CONFIGURED", f"{credential.qualified} is valid; administrator envelope: {'yes' if credential.admin else 'no'}; {len(refused)} refused.", context={**context, "refused": [e.qualified for e in refused]})],
+            summary="The configuration is usable.",
         )
 
-    def run(self) -> None:
-        self.record_info(_SITE_RUN_STARTED, "RUN_STARTED", "Tenable collection started.")
-        # Declared so the run reaches its reconcile phase, where edge authority retires moved run edges.
-        self.declare_no_surfaces()
-        usable, refused = discover(secrets_root.resolve())
+    def run(self, ctx: CollectionContext) -> None:
+        """One Security Center: its inventory and each repository in scope are the run's scopes."""
+        ctx.report.info(_SITE_RUN_STARTED, "RUN_STARTED", "Tenable collection started.")
+        # Declared so the run reaches its reconcile phase, where edge authority retires a finding's moved package
+        # or neutral-carrier edge (req-tenable-package-link, req-tenable-neutral).
+        ctx.declare_no_surfaces()
+        try:
+            credential, refused = resolve_credential(self.config)
+            applied = scope_module.build(credential.scope)
+        except (CredentialError, SettingsError, scope_module.ScopeError) as exc:
+            ctx.report.declare_no_scopes()  # no console is known to declare
+            ctx.report.error(_SITE_NO_CREDENTIAL, "NOT_CONFIGURED", f"{exc}; nothing was read or written.", message_data={"credential": self.config.secret_ref})
+            raise TenableCollectorError(str(exc)) from None
         for error in refused:
-            self.record_warn(_SITE_CREDENTIAL_REFUSED, "CREDENTIAL_REFUSED", str(error), message_data={"credential": error.qualified})
-        if not usable:
-            self.record_error(_SITE_NO_CREDENTIAL, "NO_CREDENTIAL", "No usable credential in scope tenable; nothing was read or written.")
-            raise TenableCollectorError("no usable credential")
+            ctx.report.warn(_SITE_CREDENTIAL_REFUSED, "CREDENTIAL_REFUSED", str(error), message_data={"credential": error.qualified})
         armed = self._armed()
         if not armed:
-            self.record_warn(_SITE_NOT_ARMED, "RECONCILE_NOT_ARMED", "This collector's reconcile authority is off, so each observation's previous run edge stays beside the new one until an armed run retires it.")
-        nodes: list[dict[str, Any]] = []
-        edges: list[dict[str, Any]] = []
-        claims: list[dict[str, Any]] = []
-        written: list[str] = []
-        for number, credential in enumerate(usable):
-            try:
-                instance = self._collect(credential, f"i{number}", armed)
-            except _InstanceSkipped as exc:
-                self.record_error(_SITE_INSTANCE_SKIPPED, "INSTANCE_SKIPPED", str(exc), message_data={"credential": credential.qualified})
-                continue
-            nodes.extend(instance.nodes)
-            edges.extend(instance.edges)
-            claims.extend(instance.claims)
-            written.append(instance.summary)
-        if not written:
-            self.summary = "No Security Center could be read; nothing was written."
-            self.record_error(_SITE_NOTHING_WRITTEN, "NOTHING_WRITTEN", self.summary)
-            raise TenableCollectorError(self.summary)
-        self.submit_grift(self._document(nodes, edges, claims, written))
-        self.summary = "; ".join(written)
-        self.record_info(_SITE_RUN_FINISHED, "RUN_FINISHED", self.summary)
+            ctx.report.warn(_SITE_NOT_ARMED, "RECONCILE_NOT_ARMED", "This collector's reconcile authority is off, so a package or neutral-carrier edge a finding no longer claims stays beside its replacement until an armed run retires it.")
+        try:
+            instance = self._collect(ctx, credential, applied, "i0", armed)
+        except _InstanceSkipped as exc:
+            ctx.report.error(_SITE_INSTANCE_SKIPPED, "INSTANCE_SKIPPED", str(exc), message_data={"credential": credential.qualified})
+            ctx.report.set_summary(f"{credential.qualified}: nothing was written.")
+            raise TenableCollectorError(str(exc)) from None
+        ctx.submit_grift(self._document(instance.nodes, instance.edges, instance.claims, [instance.summary]))
+        ctx.report.set_summary(instance.summary)
+        ctx.report.info(_SITE_RUN_FINISHED, "RUN_FINISHED", instance.summary)
 
     def _armed(self) -> bool:
         """Whether an operator armed this collector's reconcile authority. Read only to report it; never set here."""
@@ -155,13 +222,11 @@ class TenableCollector(CollectorBase):
         node = Collector.objects.filter(entity_id=self.config.collector_entity_id).first()
         return bool(node and node.reconcile_authority)
 
-    def _collect(self, credential: Credential, tag: str, armed: bool) -> _Instance:
-        try:
-            applied = scope_module.build(credential.scope)
-        except scope_module.ScopeError as exc:
-            raise _InstanceSkipped(f"{credential.qualified}: {exc}; nothing was read or written") from None
+    def _collect(self, ctx: CollectionContext, credential: Credential, applied: scope_module.Scope, tag: str, armed: bool) -> _Instance:
         instance_key = credential.instance_key
-        run_id = uuid.uuid4().hex
+        # The run node's id within the console is the collection job's, so a reader reaches the job, its report
+        # and its configuration from the node without an edge (req-tenable-run-report-3).
+        run_id = str(self.config.collection_job_entity_id)
         started = datetime.now(UTC)
         out = _Instance()
         warnings: list[str] = []
@@ -169,32 +234,39 @@ class TenableCollector(CollectorBase):
         read: list[str] = []
         not_read: list[dict[str, str]] = []
         center_ref, run_ref = f"{tag}:center", f"{tag}:run"
+        # A run reads one console, so its scope needs no identifier. The URL and the envelope key are both string
+        # values of an envelope, which core's sanitizer masks wherever they appear (req-tap-cares-run-report-6).
+        console = Scope(CONSOLE, CONSOLE_KEY)
         client = SecurityCenterClient(credential, transport=self.TRANSPORT)
         admin = SecurityCenterClient(credential, role=ADMIN, transport=self.TRANSPORT) if credential.admin is not None else None
         try:
             try:
                 probed = _bounded(lambda: probe_module.run(client, credential, now=time.time()), "probe")
             except probe_module.ProbeError as exc:
+                ctx.report.declare_scopes([console])
+                ctx.report.scope_done(console, "failed", reason="probe_failed")
                 raise _InstanceSkipped(f"{credential.qualified}: {exc}; nothing was written") from None
             except (CeilingExceeded, TransportError) as exc:
+                ctx.report.declare_scopes([console])
+                ctx.report.scope_done(console, "failed", reason="probe_failed")
                 raise _InstanceSkipped(f"{credential.qualified}: the probe did not complete ({type(exc).__name__}); nothing was written") from None
+            scoped = set(applied.options.get("repository_ids") or ())
+            in_scope = [r for r in probed.repositories if not scoped or r.id in scoped]
+            ctx.report.declare_scopes([console, *(Scope(REPOSITORY, r.id) for r in in_scope)])
             warnings.extend(probed.warnings)
             for name, reason in probed.not_read.items():
                 not_read.append({"scope": f"probe:{name}", "reason": reason})
             view = _credential(probed)
             visible = sorted(r.id for r in probed.repositories)
-            read.extend(f"repository:{ident}" for ident in visible)
-            previous = store.previous_run(instance_key)
+            previous = store.previous_run(instance_key, self.config)
             if previous is not None and previous.credential is not None:
-                # Only the bare "repository:<id>" entries name the visible set; view reads add ":<view>".
-                before = sorted(s.split(":", 1)[1] for s in previous.scopes_read or [] if s.startswith("repository:") and s.count(":") == 1)
-                if previous.credential != view or before != visible:
+                if previous.credential != view or sorted(previous.repositories_visible or []) != visible:
                     warnings.append("CREDENTIAL_VIEW_CHANGED")
             unknown = sum(1 for r in probed.repositories if r.treatment == "unknown_format")
             if unknown:
                 counters["unknown_format"] = unknown
             for entry in inventory.entries():
-                self._inventory(entry, credential, client, admin, probed, instance_key, center_ref, tag, out, read, not_read, warnings, counters)
+                self._inventory(ctx, entry, credential, client, admin, probed, instance_key, center_ref, tag, out, read, not_read, warnings, counters)
             self._results(credential, client, probed, applied, instance_key, tag, out, read, not_read, warnings, counters, view_changed="CREDENTIAL_VIEW_CHANGED" in warnings)
         finally:
             client.close()
@@ -202,12 +274,13 @@ class TenableCollector(CollectorBase):
                 admin.close()
 
         _drop_dangling(out, not_read)
+        _report_scopes(ctx, console, in_scope, read, not_read)
         dims = _dimensions(TenableSecurityCenter, instance_key)
         out.nodes.insert(0, inventory.envelope(center_ref, TenableSecurityCenter.ENTITY_TYPE, instance_key, {"instance_key": instance_key, "platform": "security_center", "reported_version": probed.version, "network_name": credential.network_name}, dims))
-        unique_warnings = sorted(set(warnings) | ({"RECONCILE_NOT_ARMED"} if not armed else set()))
-        for code in unique_warnings:
-            if code != "RECONCILE_NOT_ARMED":
-                self.record_warn(_SITE_WARNING, code, f"{credential.qualified}: {code}", message_data={"credential": credential.qualified})
+        for code in sorted(set(warnings)):
+            ctx.report.warn(_SITE_WARNING, code, f"{credential.qualified}: {code}", message_data={"credential": credential.qualified})
+        for name, value in sorted(counters.items()):
+            ctx.report.count(name, value)
         run_fields = {
             "instance_key": instance_key,
             "run_id": run_id,
@@ -217,22 +290,19 @@ class TenableCollector(CollectorBase):
             # The model spells the verdict with an underscore (documented_only); compat uses a hyphen.
             "version_verdict": probed.verdict.replace("-", "_"),
             "credential": view,
+            "repositories_visible": visible,
             "feed": {"entries": probed.feed, "stale": probed.feed_stale},
             "applied_filter": applied.record(),
             "incremental": applied.incremental,
             "reconcile_armed": armed,
-            "scopes_read": read,
-            "scopes_not_read": not_read,
-            "warnings": [{"code": code} for code in unique_warnings],
-            "counters": counters,
         }
         out.nodes.insert(1, inventory.envelope(run_ref, TenableScanRun.ENTITY_TYPE, f"run {run_id}", run_fields, _dimensions(TenableScanRun, instance_key)))
-        out.edges.append(inventory.edge_between(f"{run_ref}:of", "RUN_OF_SECURITY_CENTER__tenable", run_ref, center_ref))
-        out.summary = f"{credential.qualified}: {len(read)} read, {len(not_read)} not read, {len(out.nodes) - 2} inventory node(s)"
+        out.summary = f"{credential.qualified}: {len(read)} read, {len(not_read)} not read, {len(out.nodes) - 2} node(s)"
         return out
 
     def _inventory(
         self,
+        ctx: CollectionContext,
         entry: inventory.Entry,
         credential: Credential,
         client: SecurityCenterClient,
@@ -263,7 +333,7 @@ class TenableCollector(CollectorBase):
                 not_read.append({"scope": f"inventory:{entry.id}", "reason": reason})
                 if entry.read_by == "admin_or_main":
                     warnings.append("INVENTORY_NOT_VISIBLE")
-                self.record_warn(_SITE_NOT_READ, "INVENTORY_NOT_READ", f"{credential.qualified}: {entry.id} was not read ({reason}); nothing of it was withdrawn.")
+                ctx.report.warn(_SITE_NOT_READ, "INVENTORY_NOT_READ", f"{credential.qualified}: {entry.id} was not read ({reason}); nothing of it was withdrawn.")
                 return
             records = inventory.records_of(reply.response)
             if records is None:
@@ -285,9 +355,6 @@ class TenableCollector(CollectorBase):
                     out.nodes.append(inventory.withdrawn_node(entry, row, f"{tag}:{entry.id}:w{number}", dims))
         if entry.id == "scan_results":
             self._scanners_of_results(staged, client, instance_key, center_ref, tag, out, not_read)
-        for entity_type, key, ref in staged.observed:
-            out.edges.append(inventory.edge_between(f"{ref}:seen", RUN_EDGE, ref, f"{tag}:run"))
-            out.claims.append({"edge_type": RUN_EDGE, "anchor": {"entity_type": entity_type, "key": key}, "direction": "outbound", "read": "complete"})
 
     def _scanners_of_results(self, staged: inventory.Staged, client: SecurityCenterClient, instance_key: str, center_ref: str, tag: str, out: _Instance, not_read: list[dict[str, str]]) -> None:
         """Link each scan result to every scanner its detail record names (req-tenable-scan-result-4).
@@ -318,8 +385,6 @@ class TenableCollector(CollectorBase):
                     fields = {**key_of, "name": inventory.as_returned(scanner.get("name")), "state": inventory.CURRENT}
                     out.nodes.append(inventory.envelope(scanner_ref, scanner_type, fields["name"] or f"scanner {scanner_id}", fields, {**_model(scanner_type).DEFAULT_DIMENSIONS, "tenable.instance": instance_key}))
                     out.edges.append(inventory.edge_between(f"{scanner_ref}:managed", "MANAGED_BY_SECURITY_CENTER__tenable", scanner_ref, center_ref))
-                    out.edges.append(inventory.edge_between(f"{scanner_ref}:seen", RUN_EDGE, scanner_ref, f"{tag}:run"))
-                    out.claims.append({"edge_type": RUN_EDGE, "anchor": {"entity_type": scanner_type, "key": key_of}, "direction": "outbound", "read": "complete"})
                     known.add(scanner_id)
                 out.edges.append(inventory.edge_to_key(f"{ref}:ran:{number}", "RUN_BY_SCANNER__tenable", ref, scanner_type, key_of))
         if failed:
@@ -458,9 +523,8 @@ class TenableCollector(CollectorBase):
                     hosts[fields["host_key"]] = host_ref
                     out.nodes.append(inventory.envelope(host_ref, results.HOST, neutral.label(fields), keyed.host_fields, host_dims))
                     out.edges.append(inventory.edge_to_key(f"{host_ref}:repo", "RECORDED_IN_REPOSITORY__tenable", host_ref, "tenable__tenable_repository", {"instance_key": instance_key, "repository_id": repository.id}))
-                    self._seen(out, results.HOST, {"instance_key": instance_key, "host_key": fields["host_key"]}, host_ref, tag)
         current: list[tuple[str, dict[str, Any], list[dict[str, str]]]] = []
-        for number, ((entity_type, key), fields) in enumerate(seen.items()):
+        for number, ((entity_type, _key), fields) in enumerate(seen.items()):
             fields.pop("_view")
             kind = "finding" if entity_type == results.FINDING else "compliance"
             ref = f"{tag}:{kind}:{repository.id}:{number}"
@@ -474,7 +538,6 @@ class TenableCollector(CollectorBase):
             if plugin is not None:
                 out.edges.append(inventory.edge_between(f"{ref}:plugin", "ABOUT_PLUGIN__tenable", ref, plugin.ref))
             out.edges.append(inventory.edge_between(f"{ref}:host", "ABOUT_HOST__tenable", ref, hosts[fields["host_key"]]))
-            self._seen(out, entity_type, {"instance_key": instance_key, "assertion_key": key}, ref, tag)
             if entity_type == results.FINDING and fields["state"] == "current":
                 current.append((ref, fields, linked))
         if unkeyable:
@@ -548,7 +611,6 @@ class TenableCollector(CollectorBase):
             name = f"{service.service_name} on {neutral.label(fields)}:{fields['port']}/{fields['protocol']}"
             out.nodes.append(inventory.envelope(program_ref, results.PROGRAM, name, program, _dimensions(_model(results.PROGRAM), instance_key)))
             out.edges.append(inventory.edge_between(f"{program_ref}:hosted", "HOSTS_PROGRAM__tenable", hosts[fields["host_key"]], program_ref))
-            self._seen(out, results.PROGRAM, program_key, program_ref, tag)
         return linked
 
     def _resolve_neutral(
@@ -580,11 +642,6 @@ class TenableCollector(CollectorBase):
         neutral.emit(out, instance_key, tag, repository_id, open_, resolved, hosts)
 
     @staticmethod
-    def _seen(out: _Instance, entity_type: str, key: dict[str, str], ref: str, tag: str) -> None:
-        out.edges.append(inventory.edge_between(f"{ref}:seen", RUN_EDGE, ref, f"{tag}:run"))
-        out.claims.append({"edge_type": RUN_EDGE, "anchor": {"entity_type": entity_type, "key": key}, "direction": "outbound", "read": "complete"})
-
-    @staticmethod
     def _set_repository_uniqueness(out: _Instance, repository_id: str, uniqueness: str) -> None:
         for node in out.nodes:
             if node["entity"]["entity_type"] == "tenable__tenable_repository" and node["node"].get("repository_id") == repository_id:
@@ -610,7 +667,41 @@ class TenableCollector(CollectorBase):
         }
         if claims:
             container["edge_cases"] = {"authority": claims}
-        return {"metadata": {"grift_version": "0"}, "_reserved": {}, "batches": [container]}
+        from tap_grid.grift.upgrade import build_header
+
+        document: dict[str, Any] = {"_reserved": {}, "batches": [container]}
+        # GRIFT format 1: the header states the spine and every type's version on this grid (req-grift-header-versions).
+        return {"metadata": build_header(document), **document}
+
+
+def _report_scopes(ctx: CollectionContext, console: Scope, in_scope: list[probe_module.Repository], read: list[str], not_read: list[dict[str, str]]) -> None:
+    """End each declared scope from what the run read (req-tenable-run-report-1, -2).
+
+    The console is complete when every inventory list and probe read succeeded, and partial otherwise. A
+    repository is complete when both views were read whole, partial when one was, failed when neither was, and
+    not attempted when its format is not one the plugin reads.
+    """
+    # A list read whole through the main credential's narrowed view (no administrator envelope) is complete for what
+    # that credential is allowed to see: it withdraws nothing and warns INVENTORY_NOT_VISIBLE, and a warning alone
+    # never makes a run partial (req-tap-cares-run-conclusion-6). A read that failed is a gap.
+    console_gaps = [n for n in not_read if n["scope"].startswith(("inventory:", "probe:")) and not n["scope"].endswith(":complete")]
+    if console_gaps:
+        ctx.report.scope_done(console, "partial", reason="inventory_not_read", message=f"{len(console_gaps)} inventory or probe read(s) not complete")
+    else:
+        ctx.report.scope_done(console, "complete")
+    done = set(read)
+    for repository in in_scope:
+        scope = Scope(REPOSITORY, repository.id)
+        if repository.treatment != "read":
+            ctx.report.scope_done(scope, "not_attempted", reason=repository.treatment or "not_read", message=repository.reason or "")
+            continue
+        views = [f"repository:{repository.id}:{view}" for view in (results.CUMULATIVE, results.PATCHED)]
+        whole = [v for v in views if v in done]
+        if len(whole) == len(views):
+            ctx.report.scope_done(scope, "complete")
+        else:
+            reasons = "; ".join(n["reason"] for n in not_read if n["scope"] in views)
+            ctx.report.scope_done(scope, "partial" if whole else "failed", reason="view_not_read", message=reasons)
 
 
 def _drop_dangling(out: _Instance, not_read: list[dict[str, str]]) -> None:

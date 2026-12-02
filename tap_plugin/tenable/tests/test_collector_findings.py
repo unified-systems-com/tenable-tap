@@ -7,19 +7,16 @@ documented vulndetails examples, not recorded from an instance.
 import functools
 import json
 import socket
-import types
-import uuid
 
 import pytest
 import tap_plugin.tenable.models  # noqa: F401 — trigger model registration
 
-from tap_cares.collectors import CollectorConfig
 from tap_grid.models import Edge
 from tap_plugin.tenable.collectors.tenable_collector import collector as collector_module
 from tap_plugin.tenable.collectors.tenable_collector import results as results_module
 from tap_plugin.tenable.collectors.tenable_collector.collector import TenableCollector
 from tap_plugin.tenable.models import TenableFinding, TenableObservedHost, TenablePlugin, TenableRepository, TenableScanRun
-from tap_plugin.tenable.tests.fakes import FakeAdapter, envelope_payload, no_sleep, ok, raw, write_envelope
+from tap_plugin.tenable.tests.fakes import FakeAdapter, envelope_payload, install_secrets, no_sleep, ok, raw, run_collector, sealed, write_envelope
 from tap_plugin.tenable.transport import SecurityCenterClient
 
 NOW = 1_800_000_000
@@ -35,6 +32,19 @@ def record(plugin="19506", ip="10.0.0.5", port="443", uniqueness="repositoryID,i
     }
     base.update(over)
     return base
+
+
+#: The inventory lists the manifest reads, each answered empty (the asset and scan-result lists are {usable: []}).
+INVENTORY_PATHS = {
+    "/rest/pluginFamily": [],
+    "/rest/scanner": [],
+    "/rest/passivescanner": [],
+    "/rest/zone": [],
+    "/rest/scanResult": {"usable": []},
+    "/rest/acceptRiskRule": [],
+    "/rest/recastRiskRule": [],
+    "/rest/asset": {"usable": [], "manageable": []},
+}
 
 
 class Console:
@@ -69,6 +79,9 @@ class Console:
             ("GET", "/rest/feed"): [ok({"active": {"updateTime": str(NOW)}, "passive": {"updateTime": str(NOW)}})],
             ("GET", "/rest/repository"): lambda sent: ok(self.repositories),
             ("POST", "/rest/analysis"): analysis,
+            # Every inventory list answers, empty, so the console's scope ends complete (req-tenable-run-report-1)
+            # and a run of tap's real path reaches reconcile.
+            **{("GET", path): [ok(empty)] for path, empty in INVENTORY_PATHS.items()},
         }
         adapter = FakeAdapter(routes=routes)
         for pid in ("19506", "10863", "1", "2"):
@@ -89,7 +102,7 @@ def no_sockets(monkeypatch):
 @pytest.fixture
 def secrets(tmp_path, monkeypatch):
     write_envelope(tmp_path, envelope_payload("sc-one"))
-    monkeypatch.setattr(collector_module, "secrets_root", types.SimpleNamespace(resolve=lambda: tmp_path))
+    install_secrets(monkeypatch, tmp_path, collector_module)
     return tmp_path
 
 
@@ -97,9 +110,27 @@ def run(monkeypatch, console):
     monkeypatch.setattr(collector_module, "SecurityCenterClient", functools.partial(SecurityCenterClient, sleep=no_sleep()))
     monkeypatch.setattr(TenableCollector, "TRANSPORT", console.adapter())
     monkeypatch.setattr(TenableCollector, "_armed", lambda self: True)
-    collector = TenableCollector(CollectorConfig(collector_entity_id=uuid.uuid4(), collection_job_entity_id=uuid.uuid4()))
-    collector.run()
-    return TenableScanRun.objects.order_by("-finished_at").first()
+    return RunView(run_collector(TenableCollector))
+
+
+class RunView:
+    """A run's scan-run node, with how the run went read from the report core would store (req-tenable-run-report).
+
+    ``counters`` are the report's component counts, ``warnings`` its warning codes and ``scopes`` its scopes by
+    (kind, key); any other attribute is the node's.
+    """
+
+    def __init__(self, collector):
+        self.collector = collector
+        self.node = TenableScanRun.objects.get(run_id=str(collector.config.collection_job_entity_id))
+        done = sealed(collector)
+        self.conclusion = done.conclusion
+        self.counters = done.report["counts"]["component"]
+        self.warnings = [{"code": code} for code in done.report["counts"]["diagnostics"]["warn"]["by_code"]]
+        self.scopes = {(s["kind"], s["key"]): s for s in done.report["scopes"]}
+
+    def __getattr__(self, name):
+        return getattr(self.node, name)
 
 
 def finding(**filters):
@@ -225,13 +256,14 @@ class TestResolution:
         console.failing = {"patched"}
         last = run(monkeypatch, console)
         assert finding().state == "current"
-        assert any(s["scope"] == "repository:1:patched" for s in last.scopes_not_read)
+        repository = last.scopes[("repository", "1")]
+        assert (repository["status"], repository["reason"]) == ("partial", "view_not_read") and last.conclusion == "partial"
 
     @pytest.mark.spec("req-tenable-mitigation-5")
     @pytest.mark.spec("req-tenable-scope-3")
     def test_a_filtered_run_honours_tenable_mitigated_and_resolves_nothing_by_absence(self, tmp_path, monkeypatch):
         write_envelope(tmp_path, envelope_payload("sc-one", scope={"min_severity": 2}))
-        monkeypatch.setattr(collector_module, "secrets_root", types.SimpleNamespace(resolve=lambda: tmp_path))
+        install_secrets(monkeypatch, tmp_path, collector_module)
         console = Console()
         console.views["cumulative"] = [record(), record(ip="10.0.0.6", dnsName="b.corp.example")]
         run(monkeypatch, console)
@@ -264,7 +296,8 @@ class TestContractAndPaging:
         console.invalid = {"cumulative"}
         last = run(monkeypatch, console)
         assert finding().state == "current"
-        assert any(s["scope"] == "repository:1:cumulative" and "contract" in s["reason"] for s in last.scopes_not_read)
+        repository = last.scopes[("repository", "1")]
+        assert repository["status"] == "partial" and "contract" in repository["message"]
 
     @pytest.mark.spec("req-tenable-response-contract-3")
     def test_the_walk_ends_on_a_short_page_not_on_the_total(self, secrets, monkeypatch):
@@ -277,7 +310,7 @@ class TestContractAndPaging:
     @pytest.mark.spec("req-tenable-scope-6")
     def test_the_record_ceiling_is_a_recorded_stop_that_resolves_nothing(self, tmp_path, monkeypatch):
         write_envelope(tmp_path, envelope_payload("sc-one", scope={"max_records": 2}))
-        monkeypatch.setattr(collector_module, "secrets_root", types.SimpleNamespace(resolve=lambda: tmp_path))
+        install_secrets(monkeypatch, tmp_path, collector_module)
         console = Console()
         console.views["cumulative"] = [record(ip=f"10.0.0.{i}", dnsName=f"h{i}.corp.example") for i in range(4)]
         last = run(monkeypatch, console)
