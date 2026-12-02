@@ -17,7 +17,7 @@ permissions:
   contents: read
 jobs:
   nightly:
-    uses: unified-systems-com/tap/.github/workflows/plugin-nightly.yml@2fa0cdbdceb500519edc9253ceb55e8171ec3860
+    uses: unified-systems-com/tap/.github/workflows/plugin-nightly.yml@85577c0c3b2414da843ea72e54834b2ba097ef45  # tap v0.6.4: the run report (run(self, ctx)) and CollectionJob on RunMixin
     # REQUIRED on this job. GitHub checks every job of a called workflow, and of the workflows
     # IT calls, against this grant BEFORE starting anything, so a scope missing here fails the
     # whole run at startup with zero jobs and no log. `security-events: write` is plugin-ci's
