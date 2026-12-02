@@ -131,8 +131,13 @@ def pairs(rows: list[dict[str, Any]], cves_of: dict[str, list[str]]) -> dict[tup
     return {(row["host_key"], cve): label(row) for row in rows for cve in cves_of.get(row["plugin_id"], []) if usable(cve)}
 
 
-def emit(out: Any, instance_key: str, tag: str, repository_id: str, open_: dict[tuple[str, str], Exposure], resolved: dict[tuple[str, str], str], host_refs: dict[str, str]) -> None:
-    """Write the open and resolved neutral findings of one repository, with their edges and carrier claims."""
+def emit(out: Any, instance_key: str, tag: str, repository_id: str, open_: dict[tuple[str, str], Exposure], resolved: dict[tuple[str, str], str], host_refs: dict[str, str], *, claims: bool) -> None:
+    """Write the open and resolved neutral findings of one repository, with their edges and, when ``claims``, carrier claims.
+
+    A carrier claim says the carriers written are all of them. Only a resolving run reads every finding that could
+    name a (host, CVE) pair; an incremental or view-changed run may miss another plugin's package link for the same
+    pair, so it claims nothing and retires no carrier (AI review on tenable-tap#25).
+    """
     from tap_grid.registry import get_model_class
 
     dims = dict(get_model_class(NEUTRAL).DEFAULT_DIMENSIONS)
@@ -151,7 +156,8 @@ def emit(out: Any, instance_key: str, tag: str, repository_id: str, open_: dict[
                 out.edges.append(inventory.edge_from_key(f"{ref}:carrier:{index}", CARRIES, PACKAGE, dict(package), ref))
         else:
             out.edges.append(inventory.edge_between(f"{ref}:carrier", CARRIES, host_refs[exposure.host_key], ref))
-        out.claims.append({"edge_type": CARRIES, "anchor": {"entity_type": NEUTRAL, "key": key}, "direction": "inbound", "read": "complete"})
+        if claims:
+            out.claims.append({"edge_type": CARRIES, "anchor": {"entity_type": NEUTRAL, "key": key}, "direction": "inbound", "read": "complete"})
         out.edges.append(inventory.edge_to_key(f"{ref}:concerns", CONCERNS, ref, VULNERABILITY, {"vuln_id": exposure.cve}))
     for number, ((host, cve), name) in enumerate(sorted(resolved.items())):
         key = {"source": SOURCE, "source_key": neutral_key(instance_key, host, cve)}

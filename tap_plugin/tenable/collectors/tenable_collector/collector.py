@@ -562,7 +562,7 @@ class TenableCollector(CollectorBase):
             if cumulative.complete and patched.complete:
                 why = "incremental filter" if applied.incremental else "the credential's view changed" if view_changed else "the host uniqueness list changed" if uniqueness_changed else "entries could not be stored"
                 not_read.append({"scope": f"resolution:repository:{repository.id}", "reason": f"nothing resolved by absence: {why}"})
-            neutral.emit(out, instance_key, tag, repository.id, open_, {}, hosts)
+            neutral.emit(out, instance_key, tag, repository.id, open_, {}, hosts, claims=False)
             return
         now = results.now()
         stored_findings: list[dict[str, Any]] = []
@@ -649,7 +649,7 @@ class TenableCollector(CollectorBase):
         resolved = {pair: name for pair, name in candidates.items() if pair not in still_open}
         held = store.neutral_keys(neutral.SOURCE, {neutral_key(instance_key, host, cve) for host, cve in resolved})
         resolved = {(host, cve): name for (host, cve), name in resolved.items() if neutral_key(instance_key, host, cve) in held}
-        neutral.emit(out, instance_key, tag, repository_id, open_, resolved, hosts)
+        neutral.emit(out, instance_key, tag, repository_id, open_, resolved, hosts, claims=True)
 
     @staticmethod
     def _set_repository_uniqueness(out: _Instance, repository_id: str, uniqueness: str) -> None:

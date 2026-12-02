@@ -296,3 +296,27 @@ class TestComplianceResults:
         run(monkeypatch, console)
         row = TenableComplianceResult.objects.get(plugin_id="1000002")
         assert (row.state, row.resolution_source) == ("resolved", "not_reported")
+
+
+@pytest.mark.django_db
+@pytest.mark.spec("req-tenable-neutral-3")
+def test_a_run_that_is_not_resolving_sends_no_carrier_claim(tmp_path, monkeypatch):
+    """An incremental run may miss another plugin's package link for the same (host, CVE) pair, so it claims nothing
+    (AI review on tenable-tap#25); the neutral finding and its carrier edge are still written."""
+    from tap_plugin.tenable.collectors.tenable_collector import collector as collector_module, neutral as neutral_module
+
+    sent = []
+    real = neutral_module.emit
+
+    def spy(*args, claims, **kwargs):
+        sent.append(claims)
+        return real(*args, claims=claims, **kwargs)
+
+    monkeypatch.setattr(neutral_module, "emit", spy)
+    write_envelope(tmp_path, envelope_payload("sc-one", scope={"min_severity": 2}))
+    install_secrets(monkeypatch, tmp_path, collector_module)
+    console = Console()
+    console.views["cumulative"] = [record(cve=CVE)]
+    run(monkeypatch, console)
+    assert sent == [False] and neutral_rows().get().status == "open"
+    assert live("CARRIES_COMPLIANCE_FINDING__compliance_core").count() == 1

@@ -45,6 +45,7 @@ class TenableFinding(TenableResult):
         {"nodes": [{"type": "computing_core__port"}], "edges": [{"type": "ABOUT_PORT__tenable"}]},
         {"nodes": [{"type": "computing_core__ip_address"}], "edges": [{"type": "ABOUT_ADDRESS__tenable"}]},
         {"nodes": [{"type": "computing_core__package"}], "edges": [{"type": "FOUND_IN_PACKAGE__tenable"}]},
+        {"nodes": [{"type": "compliance_core__compliance_finding"}], "edges": [{"type": "DETAILS_COMPLIANCE_FINDING__tenable"}]},
     ]
     INBOUND_EDGES: ClassVar[list[dict[str, Any]]] = []
 

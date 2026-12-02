@@ -5200,6 +5200,18 @@
               {
                 "edges": [
                   {
+                    "type": "DETAILS_COMPLIANCE_FINDING__tenable"
+                  }
+                ],
+                "nodes": [
+                  {
+                    "type": "compliance_core__compliance_finding"
+                  }
+                ]
+              },
+              {
+                "edges": [
+                  {
                     "type": "FOUND_IN_PACKAGE__tenable"
                   }
                 ],
@@ -5998,7 +6010,7 @@
             }
           }
         },
-        "fingerprint": "5883a3b669f79a1139b92790aa8e3ba2f47031caddf42b42f050a185ba400a0a",
+        "fingerprint": "ff9e5269cbae48f3ac808435a297e3cc433a8212087ce164102e2609282c28bf",
         "version": 2
       }
     ],
