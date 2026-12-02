@@ -664,7 +664,8 @@ def _observe(ctx: Context) -> None:
 
 
 def _settings_file(path: Path) -> Path | None:
-    """The settings file the operator named, resolved; None when it is a link, missing, or not a regular file.
+    """The settings file the operator named, resolved; None when it is a link, missing, not a regular file, or
+    outside the operator's home directory and the current directory.
 
     The path is the operator's own argument, read only as JSON settings, but it is still checked like the
     recordings root: the name given is not followed through a link, and only a regular file is read.
@@ -672,6 +673,10 @@ def _settings_file(path: Path) -> Path | None:
     if path.is_symlink():
         return None
     resolved = Path(os.path.realpath(path))
+    # Only under the operator's own places: the home directory or where the command was run (Sonar S8707 on #25).
+    bases = [Path(os.path.realpath(Path.home())), Path(os.path.realpath(Path.cwd()))]
+    if not any(resolved.is_relative_to(base) for base in bases):
+        return None
     return resolved if resolved.is_file() else None
 
 
@@ -709,7 +714,7 @@ def main(argv: list[str] | None = None, *, stdout: TextIO | None = None, out_roo
         return 2
     settings_path = _settings_file(args.settings)
     if settings_path is None:
-        stdout.write("refused: --settings must name a regular file, not a link or a directory; nothing was sent\n")
+        stdout.write("refused: --settings must name a regular file under your home or the current directory, not a link; nothing was sent\n")
         return 2
     try:
         settings = settings_from(json.loads(settings_path.read_text(encoding="utf-8")))

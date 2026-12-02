@@ -87,6 +87,18 @@ class TestNeutralFinding:
         assert neutral_rows().get().status == "open"
 
     @pytest.mark.spec("req-tenable-neutral-2")
+    def test_a_plugin_whose_cve_changed_resolves_the_old_neutral_finding(self, secrets, monkeypatch):
+        """The finding is the same assertion; only its plugin's CVE moved (AI review on #25)."""
+        other = "CVE-2026-0002"
+        console = Console()
+        console.views["cumulative"] = [record(cve=CVE)]
+        run(monkeypatch, console)
+        console.views["cumulative"] = [record(cve=other)]
+        run(monkeypatch, console)
+        statuses = {row.name.split(" ")[0]: row.status for row in neutral_rows()}
+        assert statuses == {CVE: "resolved", other: "open"}
+
+    @pytest.mark.spec("req-tenable-neutral-2")
     def test_an_unread_repository_changes_no_status(self, secrets, monkeypatch):
         console = Console()
         run(monkeypatch, console)

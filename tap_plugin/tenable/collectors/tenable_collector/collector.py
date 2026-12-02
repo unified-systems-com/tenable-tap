@@ -321,6 +321,7 @@ class TenableCollector(CollectorBase):
         # A read is complete only when the credential can see the whole list; the main credential's view of
         # scanners and zones is an organisation's narrowed view, so it adds and updates but withdraws nothing.
         complete = entry.read_by != "admin_or_main" or admin is not None
+        malformed = 0
         if entry.read_by == "probe":
             records: list[dict[str, Any]] | None = [r.fields for r in probed.repositories]
         else:
@@ -336,7 +337,11 @@ class TenableCollector(CollectorBase):
                     warnings.append("INVENTORY_NOT_VISIBLE")
                 ctx.report.warn(_SITE_NOT_READ, "INVENTORY_NOT_READ", f"{credential.qualified}: {entry.id} was not read ({reason}); nothing of it was withdrawn.")
                 return
-            records = inventory.records_of(reply.response)
+            records, malformed = inventory.records_of_counted(reply.response)
+            if malformed:
+                # An entry that is not an object, or has no id, cannot be staged; it also cannot be told apart from a
+                # record that is gone, so it blocks withdrawal like an unkeyed one (AI review on #25).
+                counters["entries_not_stored"] = counters.get("entries_not_stored", 0) + malformed
             if records is None:
                 not_read.append({"scope": f"inventory:{entry.id}", "reason": "the response was not a list"})
                 return
@@ -350,7 +355,7 @@ class TenableCollector(CollectorBase):
         out.nodes.extend(staged.nodes)
         out.edges.extend(staged.edges)
         read.append(f"inventory:{entry.id}")
-        if entry.withdrawable and complete and not staged.unkeyed:
+        if entry.withdrawable and complete and not staged.unkeyed and not malformed:
             for number, row in enumerate(store.current_rows(entry.entity_type, instance_key, entry.constants)):
                 if str(row[entry.key_field]) not in staged.ids:
                     out.nodes.append(inventory.withdrawn_node(entry, row, f"{tag}:{entry.id}:w{number}", dims))
@@ -631,12 +636,16 @@ class TenableCollector(CollectorBase):
 
         A stored finding outside the scope filters was not read, so it stays current and keeps its pairs open.
         """
-        missing = {row["plugin_id"] for row in stored if row["plugin_id"] not in cves_of}
-        cves_of = {**cves_of, **{pid: results.cve_ids(cve) for pid, cve in store.plugin_cves(instance_key, missing).items()}}
-        unread = [row for row in stored if (results.FINDING, row["assertion_key"]) not in seen and not applied.covers(row)]
+        # The CVEs each plugin carried before this run: the grid still holds them, since this run's plugin nodes are
+        # written in the same batch. A plugin whose CVE list changed leaves a neutral finding for a CVE it no longer
+        # names, which must be a candidate too, or it would stay open forever (AI review on #25).
         mitigated = [fields for (entity_type, _key), fields in seen.items() if entity_type == results.FINDING and fields["state"] == "resolved"]
-        candidates = {**neutral.pairs(stored, cves_of), **neutral.pairs(mitigated, cves_of)}
-        still_open = set(open_) | set(neutral.pairs(unread, cves_of))
+        held_cves = {pid: results.cve_ids(cve) for pid, cve in store.plugin_cves(instance_key, {row["plugin_id"] for row in [*stored, *mitigated]}).items()}
+        cves_of = {**held_cves, **cves_of}
+        unread = [row for row in stored if (results.FINDING, row["assertion_key"]) not in seen and not applied.covers(row)]
+        candidates = {**neutral.pairs(stored, held_cves), **neutral.pairs(mitigated, held_cves), **neutral.pairs(stored, cves_of), **neutral.pairs(mitigated, cves_of)}
+        # A finding not read keeps every pair it named, before and now.
+        still_open = set(open_) | set(neutral.pairs(unread, cves_of)) | set(neutral.pairs(unread, held_cves))
         resolved = {pair: name for pair, name in candidates.items() if pair not in still_open}
         held = store.neutral_keys(neutral.SOURCE, {neutral_key(instance_key, host, cve) for host, cve in resolved})
         resolved = {(host, cve): name for (host, cve), name in resolved.items() if neutral_key(instance_key, host, cve) in held}

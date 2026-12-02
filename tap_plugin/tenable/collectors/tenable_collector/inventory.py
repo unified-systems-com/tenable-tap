@@ -116,23 +116,36 @@ def records_of(response: Any) -> list[dict[str, Any]] | None:
 
     The two halves of that form overlap, so each id is kept once. None when the response has neither shape.
     """
+    return records_of_counted(response)[0]
+
+
+def records_of_counted(response: Any) -> tuple[list[dict[str, Any]] | None, int]:
+    """:func:`records_of`, and how many entries were dropped as malformed (not an object, or no id).
+
+    A repeated id across the two halves is not malformed and is not counted.
+    """
     if isinstance(response, list):
         items = response
     elif isinstance(response, dict) and any(k in response for k in ("usable", "manageable")):
         items = [*(response.get("usable") or []), *(response.get("manageable") or [])]
     else:
-        return None
+        return None, 0
     seen: set[str] = set()
     out = []
+    malformed = 0
     for item in items:
         if not isinstance(item, dict):
+            malformed += 1
             continue
         ident = as_returned(item.get("id"))
-        if ident is None or ident in seen:
+        if ident is None:
+            malformed += 1
+            continue
+        if ident in seen:
             continue
         seen.add(ident)
         out.append(item)
-    return out
+    return out, malformed
 
 
 def node_key(entry: Entry, instance_key: str, ident: str) -> dict[str, str]:

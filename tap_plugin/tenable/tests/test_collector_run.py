@@ -246,6 +246,16 @@ class TestNarrowedAndWithdrawn:
         assert TenableScanZone.objects.get(zone_id="5").state == "current"
 
     @pytest.mark.spec("req-tenable-states-7")
+    def test_a_malformed_entry_withdraws_nothing(self, secrets, monkeypatch):
+        """An entry that is not an object, or has no id, cannot be told apart from a record that is gone (AI review on #25)."""
+        instance = Instance()
+        run_against(monkeypatch, instance.adapter())
+        instance.zones = [instance.zones[0], {"id": None, "name": "garbled"}, "not an object"]
+        collector = run_against(monkeypatch, instance.adapter())
+        assert set(TenableScanZone.objects.values_list("state", flat=True)) == {"current"}
+        assert sealed(collector).report["counts"]["component"].get("entries_not_stored") == 2
+
+    @pytest.mark.spec("req-tenable-states-7")
     def test_a_failed_read_withdraws_nothing(self, secrets, monkeypatch):
         instance = Instance()
         run_against(monkeypatch, instance.adapter())

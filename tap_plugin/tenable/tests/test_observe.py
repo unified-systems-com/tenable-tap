@@ -1,5 +1,6 @@
 """The observation command: read one instance through the allowlist and record shapes, never values (req-tenable-observe-*)."""
 
+import contextlib
 import io
 import json
 import re
@@ -42,6 +43,9 @@ def observe_main(argv, **kwargs):
         path = Path(kwargs["secrets"]) / "settings.json"
         path.write_text(json.dumps(settings_for(argv[argv.index("--key") + 1])), encoding="utf-8")
         argv = [*argv, "--settings", str(path)]
+        # The settings file must sit under home or the current directory, so run from where it was written.
+        with contextlib.chdir(path.parent):
+            return observe.main(argv, **kwargs)
     return observe.main(argv, **kwargs)
 
 def finding(plugin="19506", **over):
@@ -166,12 +170,13 @@ def test_recordings_are_owner_only_and_never_inside_a_repository(secrets, home, 
         observe_main(["--key", "sc-one"], stdout=io.StringIO(), out_root=repo, secrets=secrets, transport=instance(), sleep=no_sleep())
 
 
-def test_the_settings_file_must_be_a_regular_file_and_not_a_link(secrets, home, tmp_path):
+def test_the_settings_file_must_be_a_regular_file_and_not_a_link(secrets, home, tmp_path, monkeypatch):
     real = tmp_path / "settings.json"
     real.write_text(json.dumps(settings_for("sc-one")), encoding="utf-8")
     link = tmp_path / "settings-link.json"
     link.symlink_to(real)
-    for bad in (link, tmp_path, tmp_path / "missing.json"):
+    monkeypatch.chdir(tmp_path)
+    for bad in (link, tmp_path, tmp_path / "missing.json", Path("/etc/hostname")):
         stdout = io.StringIO()
         code = observe.main(["--key", "sc-one", "--settings", str(bad)], stdout=stdout, out_root=home, secrets=secrets, transport=Refuses(), sleep=no_sleep())
         assert code == 2 and "regular file" in stdout.getvalue()
