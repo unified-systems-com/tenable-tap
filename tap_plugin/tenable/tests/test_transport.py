@@ -13,12 +13,15 @@ from tap_plugin.tenable import analysis
 from tap_plugin.tenable.tests.fakes import ACCESS, SECRET, FakeAdapter, credential, no_sleep, ok, raw
 from tap_plugin.tenable.transport import (
     ALLOWLIST,
+    ANALYSIS_FILTERS,
+    ANALYSIS_TOOLS,
     FORBIDDEN_FIELDS,
     OPERATIONS,
     GuardedSession,
     ReadFailed,
     Refused,
     SecurityCenterClient,
+    check_analysis_body,
     parse_json,
 )
 
@@ -298,6 +301,43 @@ def test_every_analysis_body_carries_accept_risk_status_all():
         session().post(ROOT + "/rest/analysis", json=without)
     built = analysis.body("vulndetails", "patched", start=0, end=1, filters=[analysis.flt("acceptRiskStatus", "accepted")])
     assert built["query"]["filters"] == [analysis.ACCEPT_ALL]
+
+
+@pytest.mark.spec("req-tenable-transport-11")
+class TestAnalysisAllowlist:
+    @pytest.mark.parametrize("tool", sorted(ANALYSIS_TOOLS))
+    def test_each_listed_tool_is_sent(self, tool):
+        check_analysis_body(json.dumps(analysis.body(tool, "cumulative", start=0, end=1)))
+
+    @pytest.mark.parametrize("tool", ["sumcve", "listvuln", "vulnipdetail", "", None])
+    def test_any_other_tool_is_refused_without_echoing_it(self, tool):
+        body = good_body()
+        body["query"]["tool"] = tool
+        with pytest.raises(Refused, match="tool is not one") as refused:
+            session().post(ROOT + "/rest/analysis", json=body)
+        if tool:
+            assert tool not in str(refused.value)
+
+    def test_each_listed_filter_is_sent(self):
+        filters = [analysis.flt(name, "1") for name in sorted(ANALYSIS_FILTERS - {"acceptRiskStatus", "wasVuln"})]
+        check_analysis_body(json.dumps(analysis.body("vulndetails", "cumulative", start=0, end=1, filters=filters, version="6.4.0")))
+
+    @pytest.mark.parametrize("name", ["severity", "pluginID", "ip", "dnsName", None])
+    def test_any_other_filter_is_refused_without_echoing_it(self, name):
+        body = good_body()
+        body["query"]["filters"] = [*body["query"]["filters"], {"filterName": name, "operator": "=", "value": "1"}]
+        with pytest.raises(Refused, match="filter is not one") as refused:
+            session().post(ROOT + "/rest/analysis", json=body)
+        if name:
+            assert name not in str(refused.value)
+
+    def test_the_spec_states_both_lists(self):
+        text = (Path(__file__).resolve().parents[3] / "specs" / "spec-tenable-v0.md")
+        if not text.exists():
+            pytest.skip("the spec ships beside the package, not in the wheel")
+        row = next(line for line in text.read_text().splitlines() if line.startswith("| req-tenable-transport-11 "))
+        for name in ANALYSIS_TOOLS | ANALYSIS_FILTERS:
+            assert f"`{name}`" in row
 
 
 @pytest.mark.spec("req-tenable-transport-10")

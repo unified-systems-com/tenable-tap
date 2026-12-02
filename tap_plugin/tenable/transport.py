@@ -56,6 +56,17 @@ TOTAL_BUDGET_SECONDS = 300.0
 #: The analysis source types the plugin reads (req-tenable-mitigation, req-tenable-scan-result).
 SOURCE_TYPES = frozenset({"cumulative", "patched", "individual"})
 
+#: The analysis tools the plugin sends (req-tenable-transport-11): the finding detail and plugin
+#: ranking the collector and the observation command read, and the four tools whose field names the
+#: observation command records. Any other tool is refused before it is sent.
+ANALYSIS_TOOLS = frozenset({"vulndetails", "sumid", "sumip", "listservices", "listos", "listsoftware"})
+
+#: The filter names the plugin sends (req-tenable-transport-11). ``tapProbeUnknownFilter`` is the
+#: deliberately unknown name the observation command sends so the instance answers with its list
+#: of valid filter names (req-tenable-observe). A slice that maps more of the envelope's scope
+#: adds its filter names here and to the spec in the same change.
+ANALYSIS_FILTERS = frozenset({"acceptRiskStatus", "wasVuln", "repositoryIDs", "lastSeen", "tapProbeUnknownFilter"})
+
 #: The filter every analysis body carries (req-tenable-transport-9).
 ACCEPT_ALL = {"filterName": "acceptRiskStatus", "operator": "=", "value": "all"}
 
@@ -326,7 +337,7 @@ def check_params(op: Operation, query: str) -> None:
 
 
 def check_analysis_body(body: bytes | str | None) -> dict[str, Any]:
-    """Refuse an analysis body that is not a vuln query carrying ``acceptRiskStatus=all``."""
+    """Refuse an analysis body that is not a vuln query on a listed tool, with listed filters and ``acceptRiskStatus=all``."""
     if body is None:
         raise Refused("analysis: the body is empty")
     try:
@@ -340,9 +351,14 @@ def check_analysis_body(body: bytes | str | None) -> dict[str, Any]:
     query = data.get("query")
     if not isinstance(query, dict) or query.get("type") != "vuln":
         raise Refused("analysis: the query must be a vuln query")
+    if query.get("tool") not in ANALYSIS_TOOLS:
+        # The tool is not echoed: the refusal names the rule, not what the caller sent.
+        raise Refused("analysis: the query tool is not one the plugin reads")
     filters = query.get("filters")
     if not isinstance(filters, list) or not all(isinstance(f, dict) for f in filters):
         raise Refused("analysis: the query filters must be a list of filter objects")
+    if any(f.get("filterName") not in ANALYSIS_FILTERS for f in filters):
+        raise Refused("analysis: a query filter is not one the plugin sends")
     # Exactly one acceptRiskStatus filter, and it is ``all``: a second, contradicting one could hide
     # accepted findings whatever Security Center does with duplicates (req-tenable-transport-9).
     accept = [f for f in filters if f.get("filterName") == "acceptRiskStatus"]
