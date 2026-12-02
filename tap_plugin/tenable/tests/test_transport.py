@@ -58,6 +58,16 @@ class TestAllowlist:
             s.request(method, ROOT + path)
         assert s.get_adapter(ROOT).sent == []
 
+    def test_a_refusal_never_echoes_the_path_or_a_parameter_name(self):
+        """A malformed request may carry a key in its path or a parameter name (AI review on PR 7, round 4)."""
+        s = session()
+        with pytest.raises(Refused) as off_list:
+            s.get(ROOT + "/rest/" + SECRET)
+        with pytest.raises(Refused) as bad_param:
+            s.get(ROOT + "/rest/status", params={ACCESS: "1"})
+        for refused in (off_list, bad_param):
+            assert SECRET not in str(refused.value) and ACCESS not in str(refused.value)
+
     def test_an_aliased_lower_case_method_is_refused(self):
         s = session()
         request = requests.Request("get", ROOT + "/rest/status").prepare()

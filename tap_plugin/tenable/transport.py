@@ -330,7 +330,8 @@ def check_params(op: Operation, query: str) -> None:
             if not re.fullmatch(r"[0-9]{1,20}", value):
                 raise Refused(f"{op.name}: {name} must be digits")
         else:
-            raise Refused(f"{op.name}: parameter {name} is not permitted")
+            # The name is not echoed: it is caller text, and could carry a key (AI review on PR 7, round 4).
+            raise Refused(f"{op.name}: a query parameter is not permitted")
     missing = [name for name in op.pinned if name not in params]
     if missing:
         raise Refused(f"{op.name}: {', '.join(missing)} must be sent")
@@ -412,7 +413,8 @@ class GuardedSession(requests.Session):
             raise Refused("a method must be sent in upper case")
         op = match(method, path)
         if op is None:
-            raise Refused(f"{method} {path} is not on the allowlist")
+            # Neither is echoed: a malformed request could carry a key in its path (AI review on PR 7, round 4).
+            raise Refused("this method and path are not on the allowlist")
         unauthenticated_version_check = op.name == "system" and "X-APIKey" not in request.headers
         if self._role not in op.roles and not unauthenticated_version_check:
             raise Refused(f"{op.name} may not be sent by the {self._role} client")
