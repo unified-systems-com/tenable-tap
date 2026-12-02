@@ -1,6 +1,6 @@
 manifest_version = "0"
 plugin_version = "0.1.3" # x-release-please-version
-requires_tap = ">=0.6.1"  # 0001_baseline depends on tap_grid 0001_baseline (core v0.6.0 migration reset); GRIFT at the 0.6.0 record floors (spine 2, batch 2)
+requires_tap = ">=0.6.4"  # run(self, ctx), the run report and CollectionJob on RunMixin (tap#1459, core v0.6.4); 0001_baseline on the v0.6.0 reset; GRIFT at the 0.6.0 record floors
 slug = "tenable"
 name = "TAP Tenable"
 description = "Tenable Security Center's results, plugins, observed hosts and services, consoles, scanners, zones, repositories, scans, asset lists and risk rules, read from its REST API and held on the grid as Tenable returns them."
