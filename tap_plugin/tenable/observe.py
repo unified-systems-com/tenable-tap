@@ -185,7 +185,12 @@ def _inside_repository(path: Path) -> bool:
 
 def _out_dir(credential: Credential, root: Path | None) -> Path:
     """An owner-only directory for this run, refused inside any git repository (req-tenable-observe-2, -7)."""
-    base = (root or Path.home()) / RECORDINGS_DIRNAME
+    home = root or Path.home()
+    # The root the operator names is not followed through a link either (AI review on PR 7); a link
+    # further up is followed, and the resolved path is what is checked against every repository.
+    if root is not None and root.is_symlink():
+        raise SystemExit(f"refusing to record through a symbolic link: {root}")
+    base = home / RECORDINGS_DIRNAME
     stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     slug = re.sub(r"[^a-z0-9]+", "-", credential.key.lower()).strip("-")[:40] or "instance"
     # A symlinked base would be checked where it points from, not where it writes: refuse it, and
@@ -249,6 +254,15 @@ def fetch(ctx: Context, step: str, operation: str, *, client: SecurityCenterClie
     return reply
 
 
+def unapplied_scope(credential: Credential) -> list[str]:
+    """The envelope's narrowing scope options this command does not apply: those with no Security Center filter.
+
+    The collector applies them to what it reads (``exclude_plugin_ids``); this command cannot, so a
+    saved body could hold what they exclude. ``max_records`` is a safety bound, not a narrowing.
+    """
+    return sorted(k for k in credential.scope if k in scope_module.BY_NAME and scope_module.BY_NAME[k].filter_name is None and scope_module.BY_NAME[k].kind != scope_module.SAFETY)
+
+
 def scoped_repository_ids(ctx: Context) -> list[str] | None:
     """The envelope's ``repository_ids`` scope, or None when it names none."""
     ids = ctx.credential.scope.get("repository_ids")
@@ -263,6 +277,15 @@ def query(ctx: Context, step: str, body: dict[str, Any]) -> tuple[Reply | None, 
     repository, a probe of the lastSeen form) is left as the step wrote it.
     """
     filters = body["query"]["filters"]
+    ids = scoped_repository_ids(ctx)
+    if ids is not None:
+        named = [f for f in filters if f.get("filterName") == "repositoryIDs"]
+        outside = sorted({v for f in named for v in str(f.get("value", "")).split(",") if v and v not in ids})
+        if outside:
+            # A caller's own repository filter is checked, not trusted (AI review on PR 7).
+            exc = ReadFailed(f"{step}: names a repository outside the envelope's repository_ids scope")
+            ctx.lines.append(Line(step, "analysis", "not read", note="outside the envelope's repository_ids scope"))
+            return None, exc
     present = {f.get("filterName") for f in filters}
     filters[0:0] = [f for f in ctx.scope.filters if f["filterName"] not in present]
     try:
@@ -660,6 +683,14 @@ def main(argv: list[str] | None = None, *, stdout: TextIO | None = None, out_roo
     if args.dry_run:
         plan(chosen[0], stdout)
         return 0
+    unapplied = unapplied_scope(chosen[0])
+    if unapplied:
+        # Said before any request: these options narrow what the collector keeps, not what this command reads.
+        stdout.write(f"WARNING scope options not applied by this command: {', '.join(unapplied)}\n")
+        if args.record_bodies:
+            # A saved body could hold findings the envelope's scope excludes (AI review on PR 7).
+            stdout.write("refused: --record-bodies needs every narrowing scope option applied as a filter; observe without it\n")
+            return 2
     run(chosen[0], record_bodies=args.record_bodies, out_root=out_root, transport=transport, sleep=sleep, stdout=stdout)
     return 0
 

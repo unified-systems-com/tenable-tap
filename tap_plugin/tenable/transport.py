@@ -56,6 +56,35 @@ TOTAL_BUDGET_SECONDS = 300.0
 #: The analysis source types the plugin reads (req-tenable-mitigation, req-tenable-scan-result).
 SOURCE_TYPES = frozenset({"cumulative", "patched", "individual"})
 
+#: The analysis tools the plugin sends (req-tenable-transport-11): the finding detail and plugin
+#: ranking the collector and the observation command read, and the four tools whose field names the
+#: observation command records. Any other tool is refused before it is sent.
+ANALYSIS_TOOLS = frozenset({"vulndetails", "sumid", "sumip", "listservices", "listos", "listsoftware"})
+
+#: The filter names the plugin sends (req-tenable-transport-11). ``tapProbeUnknownFilter`` is the
+#: deliberately unknown name the observation command sends so the instance answers with its list
+#: of valid filter names (req-tenable-observe). A scope option that gains a filter adds its name
+#: here and to the spec in the same change; a test holds scope.OPTIONS to this list.
+ANALYSIS_FILTERS = frozenset(
+    {
+        "acceptRiskStatus",
+        "wasVuln",
+        "tapProbeUnknownFilter",
+        # The envelope's scope options as filters (req-tenable-scope, scope.OPTIONS).
+        "repositoryIDs",
+        "pluginID",
+        "port",
+        "protocol",
+        "asset",
+        "severity",
+        "familyID",
+        "exploitAvailable",
+        "cveID",
+        "recastRiskStatus",
+        "lastSeen",
+    }
+)
+
 #: The filter every analysis body carries (req-tenable-transport-9).
 ACCEPT_ALL = {"filterName": "acceptRiskStatus", "operator": "=", "value": "all"}
 
@@ -326,7 +355,7 @@ def check_params(op: Operation, query: str) -> None:
 
 
 def check_analysis_body(body: bytes | str | None) -> dict[str, Any]:
-    """Refuse an analysis body that is not a vuln query carrying ``acceptRiskStatus=all``."""
+    """Refuse an analysis body that is not a vuln query on a listed tool, with listed filters and ``acceptRiskStatus=all``."""
     if body is None:
         raise Refused("analysis: the body is empty")
     try:
@@ -340,9 +369,14 @@ def check_analysis_body(body: bytes | str | None) -> dict[str, Any]:
     query = data.get("query")
     if not isinstance(query, dict) or query.get("type") != "vuln":
         raise Refused("analysis: the query must be a vuln query")
+    if query.get("tool") not in ANALYSIS_TOOLS:
+        # The tool is not echoed: the refusal names the rule, not what the caller sent.
+        raise Refused("analysis: the query tool is not one the plugin reads")
     filters = query.get("filters")
     if not isinstance(filters, list) or not all(isinstance(f, dict) for f in filters):
         raise Refused("analysis: the query filters must be a list of filter objects")
+    if any(f.get("filterName") not in ANALYSIS_FILTERS for f in filters):
+        raise Refused("analysis: a query filter is not one the plugin sends")
     # Exactly one acceptRiskStatus filter, and it is ``all``: a second, contradicting one could hide
     # accepted findings whatever Security Center does with duplicates (req-tenable-transport-9).
     accept = [f for f in filters if f.get("filterName") == "acceptRiskStatus"]
@@ -544,6 +578,20 @@ def _guarded_sc_class() -> type:
         _error_map: dict[int, Any] = {}
 
     return _GuardedSC
+
+
+def _safe_code(code: Any) -> int | str:
+    """Security Center's ``error_code`` as a number, or a fixed word when it is anything else.
+
+    The code is documented as numeric and goes into exception text, which is not redacted the way
+    ``error_msg`` is. A server that echoes something else there (a key included) never reaches a
+    message: only a whole number, or digits up to ten characters, is kept (AI review on PR 7).
+    """
+    if isinstance(code, int) and not isinstance(code, bool):
+        return code
+    if isinstance(code, str) and code.isdigit() and len(code) <= 10:
+        return code
+    return "non-numeric"
 
 
 class SecurityCenterClient:
@@ -755,7 +803,7 @@ class SecurityCenterClient:
             message = message[:MAX_ERROR_MSG]
         else:
             message = None
-        return data["error_code"], message
+        return _safe_code(data["error_code"]), message
 
     @staticmethod
     def _delay(retry_after: str | None, attempt: int) -> float:
