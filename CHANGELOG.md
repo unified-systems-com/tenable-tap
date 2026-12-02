@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.2.0](https://github.com/unified-systems-com/tenable-tap/compare/v0.1.3...v0.2.0) (2026-12-02)
+
+
+### ⚠ BREAKING CHANGES
+
+* a database from before the tap 0.6.0 reset is refused at boot and must be reloaded; the plugin no longer loads on tap below 0.6.1.
+
+### Features
+
+* reset to one 0001_baseline on the tap 0.6.1 floor ([732225f](https://github.com/unified-systems-com/tenable-tap/commit/732225f5f6a1460f1e8184022b56a76ba607f14f))
+
 ## [0.1.3](https://github.com/unified-systems-com/tenable-tap/compare/v0.1.2...v0.1.3) (2026-11-25)
 
 
