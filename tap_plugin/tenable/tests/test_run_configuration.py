@@ -14,7 +14,7 @@ def test_the_collector_passes_core_s_declaration_check():
 
     declaration = check_declaration(TenableCollector)
     assert declaration.configurability == "configurable" and declaration.schema_version == 1
-    assert (declaration.overlap_within_configuration, declaration.overlap_across_configurations) == (False, True)
+    assert (declaration.overlap_within_configuration, declaration.overlap_across_configurations) == (False, False)
     assert set(declaration.secret_kinds) == {"tenable_sc_credential"}
 
 

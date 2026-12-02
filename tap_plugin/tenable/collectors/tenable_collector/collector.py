@@ -165,9 +165,10 @@ class TenableCollector(CollectorBase):
     CONFIG_SCHEMA_VERSION: ClassVar[int] = 1
     # Two runs of one configuration read and write the same console's nodes; the second waits.
     OVERLAP_WITHIN_CONFIGURATION: ClassVar[bool] = False
-    # Different configurations name different envelopes, and two envelopes for one instance are refused
-    # (req-tenable-connection-6), so different configurations read different consoles.
-    OVERLAP_ACROSS_CONFIGURATIONS: ClassVar[bool] = True
+    # Two configurations may name the same envelope (core does not keep secret_ref unique), and two runs of one
+    # console would write the same natural keys at once. So runs of this collector never overlap, whichever
+    # configuration they belong to (AI review on #25).
+    OVERLAP_ACROSS_CONFIGURATIONS: ClassVar[bool] = False
     SECRET_KINDS: ClassVar[dict[str, Any]] = {KIND: credential_schema()}
 
     @classmethod

@@ -663,6 +663,18 @@ def _observe(ctx: Context) -> None:
             ctx.admin.close()
 
 
+def _settings_file(path: Path) -> Path | None:
+    """The settings file the operator named, resolved; None when it is a link, missing, or not a regular file.
+
+    The path is the operator's own argument, read only as JSON settings, but it is still checked like the
+    recordings root: the name given is not followed through a link, and only a regular file is read.
+    """
+    if path.is_symlink():
+        return None
+    resolved = Path(os.path.realpath(path))
+    return resolved if resolved.is_file() else None
+
+
 def main(argv: list[str] | None = None, *, stdout: TextIO | None = None, out_root: Path | None = None, secrets: Path | None = None, transport: BaseAdapter | None = None, sleep: Callable[[float], None] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m tap_plugin.tenable.observe", description=__doc__.split("\n\n")[0] if __doc__ else None)
     parser.add_argument("--list", action="store_true", help="list the envelopes in scope tenable and exit; sends nothing")
@@ -695,8 +707,12 @@ def main(argv: list[str] | None = None, *, stdout: TextIO | None = None, out_roo
         # Nothing is assumed: what to read is stated, as a run configuration states it (req-tenable-run-configuration).
         stdout.write("refused: --settings names the run configuration's settings for this instance; nothing was sent\n")
         return 2
+    settings_path = _settings_file(args.settings)
+    if settings_path is None:
+        stdout.write("refused: --settings must name a regular file, not a link or a directory; nothing was sent\n")
+        return 2
     try:
-        settings = settings_from(json.loads(args.settings.read_text(encoding="utf-8")))
+        settings = settings_from(json.loads(settings_path.read_text(encoding="utf-8")))
     except (OSError, ValueError, SettingsError) as exc:
         # The settings carry no secret, but the message still names only where they failed.
         stdout.write(f"refused: the settings file cannot be used ({type(exc).__name__}: {safe(exc) if isinstance(exc, SettingsError) else 'unreadable or not JSON'}); nothing was sent\n")

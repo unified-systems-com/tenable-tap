@@ -166,6 +166,17 @@ def test_recordings_are_owner_only_and_never_inside_a_repository(secrets, home, 
         observe_main(["--key", "sc-one"], stdout=io.StringIO(), out_root=repo, secrets=secrets, transport=instance(), sleep=no_sleep())
 
 
+def test_the_settings_file_must_be_a_regular_file_and_not_a_link(secrets, home, tmp_path):
+    real = tmp_path / "settings.json"
+    real.write_text(json.dumps(settings_for("sc-one")), encoding="utf-8")
+    link = tmp_path / "settings-link.json"
+    link.symlink_to(real)
+    for bad in (link, tmp_path, tmp_path / "missing.json"):
+        stdout = io.StringIO()
+        code = observe.main(["--key", "sc-one", "--settings", str(bad)], stdout=stdout, out_root=home, secrets=secrets, transport=Refuses(), sleep=no_sleep())
+        assert code == 2 and "regular file" in stdout.getvalue()
+
+
 def test_a_bare_repository_is_refused_too(secrets, tmp_path):
     """A bare repository has no .git entry; it is still a repository (AI review on PR 7, round 4)."""
     import subprocess

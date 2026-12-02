@@ -33,6 +33,7 @@ from tap_plugin.tenable.identity import FREE_TEXT_CEILING_BYTES, UnkeyableError,
 from tap_plugin.tenable.models.compliance_result import CM_COLUMNS
 from tap_plugin.tenable.parsers import compliance as compliance_parser
 from tap_plugin.tenable.scope import Scope
+from tap_cares.collectors import CeilingExceeded
 from tap_plugin.tenable.transport import ReadFailed, SecurityCenterClient
 
 PAGE_SIZE = 1000
@@ -120,7 +121,9 @@ def walk(client: SecurityCenterClient, repository_id: str, view: str, applied: S
         body = analysis.body("vulndetails", view, start=start, end=end, filters=filters, version=version)
         try:
             reply = bounded(lambda b=body: client.analysis(b), f"analysis-{view}")
-        except (ReadFailed, Exception) as exc:  # a ceiling or a transport failure: this view is not read
+        except (ReadFailed, CeilingExceeded) as exc:  # a failed read or a ceiling: this view is not read
+            # Only what the instance or the network did. Any other exception is a defect in this plugin, and it
+            # propagates and fails the run rather than reading as a gap in Security Center (AI review on #25).
             out.reason = "refused (not visible to this credential)" if isinstance(exc, ReadFailed) and exc.refused else str(exc).split(": ", 1)[-1] or type(exc).__name__
             return out
         problem = contract.validate("analysis", reply.response)

@@ -315,3 +315,15 @@ class TestContractAndPaging:
         console.views["cumulative"] = [record(ip=f"10.0.0.{i}", dnsName=f"h{i}.corp.example") for i in range(4)]
         last = run(monkeypatch, console)
         assert TenableFinding.objects.count() == 2 and last.counters["possibly_truncated"] == 1
+
+
+def test_a_defect_in_the_read_fails_the_run_instead_of_reading_as_a_gap():
+    """Only a failed read or a ceiling marks a view not read; any other exception propagates (AI review on #25)."""
+    from tap_plugin.tenable import scope as scope_module
+
+    class Broken:
+        def analysis(self, body):
+            raise RuntimeError("a bug in this plugin")
+
+    with pytest.raises(RuntimeError, match="a bug"):
+        results_module.walk(Broken(), "1", results_module.CUMULATIVE, scope_module.build({}), "6.4.0", lambda call, what: call())
