@@ -192,6 +192,17 @@ class TestFirstRun:
         assert TenableScanner.objects.get(scanner_kind="active", scanner_id="8").name == "nessus-new"
 
     @pytest.mark.spec("req-tenable-scan-result-4")
+    @pytest.mark.spec("req-tenable-scanners-zones-5")
+    def test_a_scanner_or_zone_named_twice_is_one_edge(self, secrets, monkeypatch):
+        # A repeated id would be the same relationship twice, which GRIFT refuses for the whole batch.
+        instance = Instance()
+        instance.scanners[0]["zones"] = [{"id": "4"}, {"id": "4"}]
+        adapter = instance.adapter()
+        adapter.routes[("GET", "/rest/scanResult/55")] = lambda sent: ok({"id": "55", "progress": {"scanners": [{"id": "1"}, {"id": "1"}, {"id": "8", "name": "nessus-new"}]}})
+        run_against(monkeypatch, adapter)
+        assert len(edges("RUN_BY_SCANNER__tenable")) == 2 and len(edges("IN_SCAN_ZONE__tenable")) == 3
+
+    @pytest.mark.spec("req-tenable-scan-result-4")
     def test_a_failed_detail_read_leaves_no_scanner_edge_and_is_counted(self, secrets, monkeypatch):
         adapter = Instance().adapter()
         adapter.routes[("GET", "/rest/scanResult/55")] = [raw(500, '{"error_code": 1, "error_msg": "x"}')]

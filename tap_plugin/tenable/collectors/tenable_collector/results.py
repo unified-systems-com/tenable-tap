@@ -224,10 +224,14 @@ def plugin_fields(response: Any, instance_key: str, plugin_id: str, cve: str | N
 
 
 def cve_ids(cve: str | None) -> list[str]:
-    """A plugin's CVE string split exactly on the comma, nothing else normalised (req-tenable-vulnerability-link-3)."""
+    """A plugin's CVE string split exactly on the comma, each id once in first-seen order, nothing else normalised.
+
+    An id the string repeats is one CVE: two edges to it would be one relationship twice, which GRIFT refuses for
+    the whole batch (req-tenable-vulnerability-link-2, -3).
+    """
     if not cve:
         return []
-    return [part.strip() for part in cve.split(",") if part.strip()]
+    return list(dict.fromkeys(part.strip() for part in cve.split(",") if part.strip()))
 
 
 def now() -> float:

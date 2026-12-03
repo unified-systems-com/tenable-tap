@@ -124,6 +124,13 @@ class TestPackageLink:
         assert not live("FOUND_IN_PACKAGE__tenable").exists() and last.counters["fields_truncated"] == 1
 
     @pytest.mark.spec("req-tenable-package-link-1")
+    def test_output_naming_one_package_twice_links_it_once(self, secrets, monkeypatch):
+        twice = DEB_OUTPUT.replace("</plugin_output>", "  - Installed package : openssl_1.1.1f-1ubuntu2.16\n  - Fixed package     : openssl_1.1.1f-1ubuntu2.17\n</plugin_output>")
+        last = run(monkeypatch, package_console(text=twice))
+        assert last.conclusion != "failed" and len(TenableFinding.objects.get().package_observations) == 2
+        assert live("FOUND_IN_PACKAGE__tenable").count() == 1
+
+    @pytest.mark.spec("req-tenable-package-link-1")
     def test_a_package_the_grid_lacks_is_created_with_its_key_fields_only(self, secrets, monkeypatch):
         console = package_console()
         run(monkeypatch, console)
