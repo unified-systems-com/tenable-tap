@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.2.0](https://github.com/unified-systems-com/tenable-tap/compare/v0.1.3...v0.2.0) (2026-12-03)
+
+
+### ⚠ BREAKING CHANGES
+
+* the collector runs on tap's run configuration and run report; no run edges
+* a database from before the tap 0.6.0 reset is refused at boot and must be reloaded; the plugin no longer loads on tap below 0.6.1.
+
+### Features
+
+* **collector:** guarded client, probe and observation command ([66845a2](https://github.com/unified-systems-com/tenable-tap/commit/66845a2feea6389c3376a86a3dfafba518d3c214))
+* reset to one 0001_baseline on the tap 0.6.1 floor ([732225f](https://github.com/unified-systems-com/tenable-tap/commit/732225f5f6a1460f1e8184022b56a76ba607f14f))
+* the collector runs on tap's run configuration and run report; no run edges ([07c2965](https://github.com/unified-systems-com/tenable-tap/commit/07c29654a89f6cb16092d83a104130757afb04c4))
+
+
+### Bug Fixes
+
+* **collector,observe:** a malformed inventory entry withdraws nothing; a moved CVE resolves its neutral finding ([37d3a1a](https://github.com/unified-systems-com/tenable-tap/commit/37d3a1a94aaed5b98f30897c709d048bac0d4efd))
+* **collector,observe:** defects fail the run; runs never overlap; the settings path is checked ([be8e6df](https://github.com/unified-systems-com/tenable-tap/commit/be8e6df01a23a1cdb5779f5e610a4e0425eb9edd))
+* **collector:** mixed host lists, CVE disagreement and cut output all fail closed ([5f2bc11](https://github.com/unified-systems-com/tenable-tap/commit/5f2bc11513ab6a7b8680f37361e562ce4c9a920b))
+* **models,collector:** the finding declares its neutral-finding edge; only a resolving run claims carriers ([af5a614](https://github.com/unified-systems-com/tenable-tap/commit/af5a6141fc16f9daf2de317e32881ce0fc4a2ef1))
+* **observe,transport:** a bare repository is a repository; refusals echo no request text ([575a49f](https://github.com/unified-systems-com/tenable-tap/commit/575a49f5310bbc0f2592de1eaaaf2ec5d253fff8))
+* **transport:** send only the listed analysis tools and filter names ([7af88f1](https://github.com/unified-systems-com/tenable-tap/commit/7af88f15b6c4410fed63eb7f8c6d3dcf45e4ba72))
+
 ## [0.1.3](https://github.com/unified-systems-com/tenable-tap/compare/v0.1.2...v0.1.3) (2026-11-25)
 
 
