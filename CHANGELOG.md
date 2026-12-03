@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.1](https://github.com/unified-systems-com/tenable-tap/compare/v0.3.0...v0.3.1) (2026-12-03)
+
+
+### Bug Fixes
+
+* **collector:** a stall carries into later detail reads until a client frees ([733123c](https://github.com/unified-systems-com/tenable-tap/commit/733123cb08680a5cdb53b300af7e3519f73f5adb))
+
 ## [0.3.0](https://github.com/unified-systems-com/tenable-tap/compare/v0.2.2...v0.3.0) (2026-12-03)
 
 
