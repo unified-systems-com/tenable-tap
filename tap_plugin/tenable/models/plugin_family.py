@@ -20,6 +20,8 @@ class TenablePluginFamily(TenableNode):
     """
 
     ENTITY_TYPE: ClassVar[str] = "tenable__tenable_plugin_family"
+    # 2: no edge joins a run to its console or what it read (owner ruling 2026-11-25); see model_links.
+    MODEL_VERSION: ClassVar[int] = 2
     ENTITY_NAME: ClassVar[str] = "Tenable Plugin Family"
     ENTITY_DESCRIPTION: ClassVar[str] = "A Tenable plugin family (for example \"Ubuntu Local Security Checks\") as one Security Center reports it."
     ENTITY_ICON: ClassVar[str] = "tenable-plugin-family"
@@ -27,9 +29,7 @@ class TenablePluginFamily(TenableNode):
     NATURAL_KEY: ClassVar[tuple[str, ...]] = ("instance_key", "family_id")
     EVENT_TIME = NO_EVENT_TIME
 
-    OUTBOUND_EDGES: ClassVar[list[dict[str, Any]]] = [
-        {"nodes": [{"type": "tenable__tenable_scan_run"}], "edges": [{"type": "LAST_SEEN_IN_RUN__tenable"}]},
-    ]
+    OUTBOUND_EDGES: ClassVar[list[dict[str, Any]]] = []
     INBOUND_EDGES: ClassVar[list[dict[str, Any]]] = [
         {"nodes": [{"type": "tenable__tenable_plugin"}], "edges": [{"type": "IN_PLUGIN_FAMILY__tenable"}]},
     ]

@@ -27,6 +27,8 @@ class TenableObservedHost(TenableNode):
     """
 
     ENTITY_TYPE: ClassVar[str] = "tenable__tenable_observed_host"
+    # 2: no edge joins a run to its console or what it read (owner ruling 2026-11-25); see model_links.
+    MODEL_VERSION: ClassVar[int] = 2
     ENTITY_NAME: ClassVar[str] = "Tenable Observed Host"
     ENTITY_DESCRIPTION: ClassVar[str] = (
         "A host as one Tenable Security Center repository tells it apart: the identifiers it reported "
@@ -42,7 +44,6 @@ class TenableObservedHost(TenableNode):
         {"nodes": [{"type": "tenable__tenable_observed_program"}], "edges": [{"type": "HOSTS_PROGRAM__tenable"}]},
         {"nodes": [{"type": "computing_core__ip_address"}], "edges": [{"type": "OBSERVED_AT_ADDRESS__tenable"}]},
         {"nodes": [{"type": "computing_core__network_interface"}], "edges": [{"type": "REPORTS_INTERFACE__tenable"}]},
-        {"nodes": [{"type": "tenable__tenable_scan_run"}], "edges": [{"type": "LAST_SEEN_IN_RUN__tenable"}]},
     ]
     INBOUND_EDGES: ClassVar[list[dict[str, Any]]] = [
         {

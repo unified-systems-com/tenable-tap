@@ -22,6 +22,8 @@ class TenableObservedProgram(TenableNode):
     """
 
     ENTITY_TYPE: ClassVar[str] = "tenable__tenable_observed_program"
+    # 2: no edge joins a run to its console or what it read (owner ruling 2026-11-25); see model_links.
+    MODEL_VERSION: ClassVar[int] = 2
     ENTITY_NAME: ClassVar[str] = "Tenable Observed Program"
     ENTITY_DESCRIPTION: ClassVar[str] = (
         "A service Tenable detected listening on one port of one observed host, with the plugin output "
@@ -34,7 +36,6 @@ class TenableObservedProgram(TenableNode):
 
     OUTBOUND_EDGES: ClassVar[list[dict[str, Any]]] = [
         {"nodes": [{"type": "computing_core__port"}], "edges": [{"type": "OBSERVED_ON_PORT__tenable"}]},
-        {"nodes": [{"type": "tenable__tenable_scan_run"}], "edges": [{"type": "LAST_SEEN_IN_RUN__tenable"}]},
     ]
     INBOUND_EDGES: ClassVar[list[dict[str, Any]]] = [
         {"nodes": [{"type": "tenable__tenable_observed_host"}], "edges": [{"type": "HOSTS_PROGRAM__tenable"}]},

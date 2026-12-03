@@ -1,0 +1,773 @@
+"""The Tenable collector: one run reads one configured Security Center and submits one GRIFT batch.
+
+A run configuration names one Security Center by its envelope (``secret_ref``) and says what to read in its
+settings (req-tenable-run-configuration); the administrator envelope whose ``for_key`` names that envelope,
+if any, serves the inventory reads. The run applies the scope (refusing before any read when it cannot),
+probes the instance, reads the inventory the manifest lists, and writes the console, the run and the
+inventory nodes and their edges. An optional inventory read that fails or is narrowed is recorded and
+withdraws nothing.
+
+Each readable repository is then read in both views: findings, compliance results and their observed
+hosts, the plugins behind them, resolution, and compliance_core's neutral finding per host and CVE with
+the vulnerability records their CVEs name. Every finding is parsed by its plugin's registered parser,
+which may link it to a computing_core package and name the program on its port.
+
+The run reports through core's context (req-tap-cares-run-report): one scope for the console's inventory
+and one per repository in scope, each ending with its own status, so a repository not read whole makes the
+run ``partial`` (req-tenable-run-report). Warnings are diagnostics and the spec's counters are component
+counts; the scan-run node keeps only what a later run or a reader joins on.
+
+Not here yet: computing_core facts (addresses, ports, DNS names, interfaces).
+
+Spec: specs/spec-tenable-v0.md (req-tenable-run-configuration, -run-report, -scanner-run, -scanners-zones,
+-repository, -plugin-family, -scan-result, -risk-rules, -asset-lists, -scope, -states, -findings,
+-plugin, -observed-host, -observed-program, -mitigation, -compliance-results, -neutral,
+-vulnerability-link, -parsers, -package-link).
+"""
+
+from __future__ import annotations
+
+import time
+import uuid
+from collections import Counter
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from typing import Any, ClassVar
+
+from requests.adapters import BaseAdapter
+
+from tap_cares.collectors import CeilingExceeded, CollectorBase, CollectorConfig, run_with_ceiling
+from tap_cares.collectors.readiness import CollectorReadinessStatus, CollectorSelfTestResult, check_fail, check_pass
+from tap_cares.run_context import CollectionContext
+from tap_cares.run_report import Scope
+from tap_cares.exceptions import InvalidSecretRegistryKeyError, SecretNotFoundError
+from tap_cares.secrets.models import SecretRef
+from tap_cares.secrets.registry import resolve_secret, secret_registry
+from tap_plugin.tenable import contract, parsers
+from tap_plugin.tenable import probe as probe_module
+from tap_plugin.tenable import scope as scope_module
+from tap_plugin.tenable.collectors.tenable_collector import inventory, neutral, results, store
+from tap_plugin.tenable.credential import (
+    ADMIN_KIND,
+    KIND,
+    SCOPE,
+    AdminCredential,
+    Credential,
+    CredentialError,
+    SettingsError,
+    admin_from_envelope,
+    credential_from_envelope,
+    credential_schema,
+    pair_one,
+    settings_from,
+    settings_schema,
+)
+from tap_plugin.tenable.identity import UnkeyableError, neutral_key, uniqueness_names
+from tap_plugin.tenable.models import TenableScanRun, TenableSecurityCenter
+from tap_plugin.tenable.models.scan_run import COUNTER_NAMES, WARNING_CODES
+from tap_plugin.tenable.transport import ADMIN, ReadFailed, SecurityCenterClient, TransportError
+
+# Report call-site tokens, minted with scripts/log-site-id.
+_SITE_RUN_STARTED = "e712"
+_SITE_NO_CREDENTIAL = "dcfd"
+_SITE_CREDENTIAL_REFUSED = "86be"
+_SITE_INSTANCE_SKIPPED = "d0a6"
+_SITE_WARNING = "2dab"
+_SITE_NOT_READ = "54a6"
+_SITE_NOTHING_WRITTEN = "8022"
+_SITE_RUN_FINISHED = "47ef"
+_SITE_NOT_ARMED = "8206"
+
+#: The client's own budget ends a read first; the ceiling catches what it cannot (DNS, a stalled thread).
+READ_CEILING_SECONDS = 300 + 30
+
+#: The spec's one counter table, as the scan-run model declares it (req-tenable-scanner-run-4).
+WARNINGS = frozenset(WARNING_CODES)
+COUNTERS = frozenset(COUNTER_NAMES)
+
+#: Report scope kinds (req-tenable-run-report): the console's inventory, and each repository in scope.
+CONSOLE, REPOSITORY = "console", "repository"
+CONSOLE_KEY = "inventory"
+
+
+class TenableCollectorError(Exception):
+    """The run wrote nothing."""
+
+
+class _InstanceSkipped(Exception):
+    """The console could not be read; nothing was written for it."""
+
+
+@dataclass
+class _Instance:
+    nodes: list[dict[str, Any]] = field(default_factory=list)
+    edges: list[dict[str, Any]] = field(default_factory=list)
+    claims: list[dict[str, Any]] = field(default_factory=list)
+    #: Package keys this run links, each with whether the grid already held it.
+    packages: dict[tuple[tuple[str, str], ...], bool] = field(default_factory=dict)
+    summary: str = ""
+
+
+def _bounded(call: Any, what: str) -> Any:
+    return run_with_ceiling(call, READ_CEILING_SECONDS, name=f"tenable-{what}")
+
+
+def _dimensions(model: Any, instance_key: str) -> dict[str, str]:
+    """A node's default dimensions plus the console it came from (tenable.instance)."""
+    return {**model.DEFAULT_DIMENSIONS, "tenable.instance": instance_key}
+
+
+def _envelope_of(secret: Any) -> Any:
+    """Core's resolved Secret in the shape the credential module validates (scope, key, kind, data)."""
+    from tap.runtime_secrets import SecretEnvelope
+
+    return SecretEnvelope(scope=secret.ref.scope, key=secret.ref.key, kind=secret.kind, description=secret.description, data=secret.data, metadata=secret.metadata, source_path=secret.source_path)
+
+
+def resolve_credential(config: CollectorConfig) -> tuple[Credential, list[CredentialError]]:
+    """The configuration's Security Center: its envelope, the administrator envelope paired with it, and its settings.
+
+    Raises CredentialError or SettingsError, each naming where and never a value. The returned errors are
+    administrator envelopes that name this envelope but cannot serve it; the run records them and goes on.
+    """
+    settings = settings_from(config.settings)
+    if not config.secret_ref or ":" not in config.secret_ref:
+        raise CredentialError(SCOPE, "the run configuration names no tenable_sc_credential envelope")
+    scope_part, key = config.secret_ref.split(":", 1)
+    try:
+        secret = resolve_secret(SecretRef(scope=scope_part, key=key))
+    except (LookupError, SecretNotFoundError, InvalidSecretRegistryKeyError):
+        raise CredentialError(config.secret_ref, "the envelope is not loaded") from None
+    main = credential_from_envelope(_envelope_of(secret))
+    admins: list[AdminCredential] = []
+    errors: list[CredentialError] = []
+    for other in secret_registry.all().get(SCOPE, {}).values():
+        if other.kind != ADMIN_KIND:
+            continue
+        try:
+            admins.append(admin_from_envelope(_envelope_of(other)))
+        except CredentialError as exc:
+            errors.append(exc)
+    paired, pair_errors = pair_one(main, admins)
+    return paired.with_settings(settings), [e for e in errors if e.qualified != main.qualified] + pair_errors
+
+
+class TenableCollector(CollectorBase):
+    """Collect from the one Tenable Security Center a run configuration names."""
+
+    #: Inventory reads are a handful per console; the falsifier budget is not used by this plugin.
+    RECONCILE_BUDGET_DEFAULT: ClassVar[int] = 0
+    #: A transport adapter for tests; None in production, where the client mounts a real one.
+    TRANSPORT: ClassVar[BaseAdapter | None] = None
+
+    # The run configuration (req-tenable-run-configuration, req-tap-cares-runconfig-schema-1).
+    CONFIG_SCHEMA: ClassVar[dict[str, Any]] = settings_schema()
+    CONFIG_SCHEMA_VERSION: ClassVar[int] = 1
+    # Two runs of one configuration read and write the same console's nodes; the second waits.
+    OVERLAP_WITHIN_CONFIGURATION: ClassVar[bool] = False
+    # Two configurations may name the same envelope (core does not keep secret_ref unique), and two runs of one
+    # console would write the same natural keys at once. So runs of this collector never overlap, whichever
+    # configuration they belong to (AI review on #25).
+    OVERLAP_ACROSS_CONFIGURATIONS: ClassVar[bool] = False
+    SECRET_KINDS: ClassVar[dict[str, Any]] = {KIND: credential_schema()}
+
+    @classmethod
+    def self_test(cls, config: CollectorConfig) -> CollectorSelfTestResult:
+        """Whether this configuration's envelope is loaded and valid and its settings usable. Reads no instance."""
+        context = {"credential": config.secret_ref}
+        try:
+            credential, refused = resolve_credential(config)
+            scope_module.build(credential.scope)
+        except (CredentialError, SettingsError, scope_module.ScopeError) as exc:
+            return CollectorSelfTestResult.from_checks(
+                [check_fail("NOT_CONFIGURED", str(exc), readiness_status=CollectorReadinessStatus.UNCONFIGURED, context=context)],
+                summary="The configuration cannot be used.",
+            )
+        return CollectorSelfTestResult.from_checks(
+            [check_pass("CONFIGURED", f"{credential.qualified} is valid; administrator envelope: {'yes' if credential.admin else 'no'}; {len(refused)} refused.", context={**context, "refused": [e.qualified for e in refused]})],
+            summary="The configuration is usable.",
+        )
+
+    def run(self, ctx: CollectionContext) -> None:
+        """One Security Center: its inventory and each repository in scope are the run's scopes."""
+        ctx.report.info(_SITE_RUN_STARTED, "RUN_STARTED", "Tenable collection started.")
+        # Declared so the run reaches its reconcile phase, where edge authority retires a finding's moved package
+        # or neutral-carrier edge (req-tenable-package-link, req-tenable-neutral).
+        ctx.declare_no_surfaces()
+        try:
+            credential, refused = resolve_credential(self.config)
+            applied = scope_module.build(credential.scope)
+        except (CredentialError, SettingsError, scope_module.ScopeError) as exc:
+            ctx.report.declare_no_scopes()  # no console is known to declare
+            ctx.report.error(_SITE_NO_CREDENTIAL, "NOT_CONFIGURED", f"{exc}; nothing was read or written.", message_data={"credential": self.config.secret_ref})
+            raise TenableCollectorError(str(exc)) from None
+        for error in refused:
+            ctx.report.warn(_SITE_CREDENTIAL_REFUSED, "CREDENTIAL_REFUSED", str(error), message_data={"credential": error.qualified})
+        armed = self._armed()
+        if not armed:
+            ctx.report.warn(_SITE_NOT_ARMED, "RECONCILE_NOT_ARMED", "This collector's reconcile authority is off, so a package or neutral-carrier edge a finding no longer claims stays beside its replacement until an armed run retires it.")
+        try:
+            instance = self._collect(ctx, credential, applied, "i0", armed)
+        except _InstanceSkipped as exc:
+            ctx.report.error(_SITE_INSTANCE_SKIPPED, "INSTANCE_SKIPPED", str(exc), message_data={"credential": credential.qualified})
+            ctx.report.set_summary(f"{credential.qualified}: nothing was written.")
+            raise TenableCollectorError(str(exc)) from None
+        ctx.submit_grift(self._document(instance.nodes, instance.edges, instance.claims, [instance.summary]))
+        ctx.report.set_summary(instance.summary)
+        ctx.report.info(_SITE_RUN_FINISHED, "RUN_FINISHED", instance.summary)
+
+    def _armed(self) -> bool:
+        """Whether an operator armed this collector's reconcile authority. Read only to report it; never set here."""
+        from tap_cares.models import Collector
+
+        node = Collector.objects.filter(entity_id=self.config.collector_entity_id).first()
+        return bool(node and node.reconcile_authority)
+
+    def _collect(self, ctx: CollectionContext, credential: Credential, applied: scope_module.Scope, tag: str, armed: bool) -> _Instance:
+        instance_key = credential.instance_key
+        # The run node's id within the console is the collection job's, so a reader reaches the job, its report
+        # and its configuration from the node without an edge (req-tenable-run-report-3).
+        run_id = str(self.config.collection_job_entity_id)
+        started = datetime.now(UTC)
+        out = _Instance()
+        warnings: list[str] = []
+        counters: dict[str, int] = {}
+        read: list[str] = []
+        not_read: list[dict[str, str]] = []
+        center_ref, run_ref = f"{tag}:center", f"{tag}:run"
+        # A run reads one console, so its scope needs no identifier. The URL and the envelope key are both string
+        # values of an envelope, which core's sanitizer masks wherever they appear (req-tap-cares-run-report-6).
+        console = Scope(CONSOLE, CONSOLE_KEY)
+        client = SecurityCenterClient(credential, transport=self.TRANSPORT)
+        admin = SecurityCenterClient(credential, role=ADMIN, transport=self.TRANSPORT) if credential.admin is not None else None
+        try:
+            try:
+                probed = _bounded(lambda: probe_module.run(client, credential, now=time.time()), "probe")
+            except probe_module.ProbeError as exc:
+                ctx.report.declare_scopes([console])
+                ctx.report.scope_done(console, "failed", reason="probe_failed")
+                raise _InstanceSkipped(f"{credential.qualified}: {exc}; nothing was written") from None
+            except (CeilingExceeded, TransportError) as exc:
+                ctx.report.declare_scopes([console])
+                ctx.report.scope_done(console, "failed", reason="probe_failed")
+                raise _InstanceSkipped(f"{credential.qualified}: the probe did not complete ({type(exc).__name__}); nothing was written") from None
+            scoped = set(applied.options.get("repository_ids") or ())
+            in_scope = [r for r in probed.repositories if not scoped or r.id in scoped]
+            ctx.report.declare_scopes([console, *(Scope(REPOSITORY, r.id) for r in in_scope)])
+            warnings.extend(probed.warnings)
+            for name, reason in probed.not_read.items():
+                not_read.append({"scope": f"probe:{name}", "reason": reason})
+            view = _credential(probed)
+            visible = sorted(r.id for r in probed.repositories)
+            previous = store.previous_run(instance_key, self.config)
+            if previous is not None and previous.credential is not None:
+                if previous.credential != view or sorted(previous.repositories_visible or []) != visible:
+                    warnings.append("CREDENTIAL_VIEW_CHANGED")
+            unknown = sum(1 for r in probed.repositories if r.treatment == "unknown_format")
+            if unknown:
+                counters["unknown_format"] = unknown
+            for entry in inventory.entries():
+                self._inventory(ctx, entry, credential, client, admin, probed, instance_key, center_ref, tag, out, read, not_read, warnings, counters)
+            self._results(credential, client, probed, applied, instance_key, tag, out, read, not_read, warnings, counters, view_changed="CREDENTIAL_VIEW_CHANGED" in warnings)
+        finally:
+            client.close()
+            if admin is not None:
+                admin.close()
+
+        _drop_dangling(out, not_read)
+        _report_scopes(ctx, console, in_scope, read, not_read)
+        dims = _dimensions(TenableSecurityCenter, instance_key)
+        out.nodes.insert(0, inventory.envelope(center_ref, TenableSecurityCenter.ENTITY_TYPE, instance_key, {"instance_key": instance_key, "platform": "security_center", "reported_version": probed.version, "network_name": credential.network_name}, dims))
+        for code in sorted(set(warnings)):
+            ctx.report.warn(_SITE_WARNING, code, f"{credential.qualified}: {code}", message_data={"credential": credential.qualified})
+        for name, value in sorted(counters.items()):
+            ctx.report.count(name, value)
+        run_fields = {
+            "instance_key": instance_key,
+            "run_id": run_id,
+            "started_at": started.isoformat(),
+            "finished_at": datetime.now(UTC).isoformat(),
+            "reported_version": probed.version,
+            # The model spells the verdict with an underscore (documented_only); compat uses a hyphen.
+            "version_verdict": probed.verdict.replace("-", "_"),
+            "credential": view,
+            "repositories_visible": visible,
+            "feed": {"entries": probed.feed, "stale": probed.feed_stale},
+            "applied_filter": applied.record(),
+            "incremental": applied.incremental,
+            "reconcile_armed": armed,
+        }
+        out.nodes.insert(1, inventory.envelope(run_ref, TenableScanRun.ENTITY_TYPE, f"run {run_id}", run_fields, _dimensions(TenableScanRun, instance_key)))
+        out.summary = f"{credential.qualified}: {len(read)} read, {len(not_read)} not read, {len(out.nodes) - 2} node(s)"
+        return out
+
+    def _inventory(
+        self,
+        ctx: CollectionContext,
+        entry: inventory.Entry,
+        credential: Credential,
+        client: SecurityCenterClient,
+        admin: SecurityCenterClient | None,
+        probed: probe_module.Probe,
+        instance_key: str,
+        center_ref: str,
+        tag: str,
+        out: _Instance,
+        read: list[str],
+        not_read: list[dict[str, str]],
+        warnings: list[str],
+        counters: dict[str, int],
+    ) -> None:
+        # A read is complete only when the credential can see the whole list; the main credential's view of
+        # scanners and zones is an organisation's narrowed view, so it adds and updates but withdraws nothing.
+        complete = entry.read_by != "admin_or_main" or admin is not None
+        malformed = 0
+        if entry.read_by == "probe":
+            records: list[dict[str, Any]] | None = [r.fields for r in probed.repositories]
+        else:
+            reader = admin if (entry.read_by == "admin_or_main" and admin is not None) else client
+            params = self._window(credential) if entry.window else None
+            try:
+                reply = _bounded(lambda: reader.get(entry.operation, params=params), entry.id)
+            except (ReadFailed, CeilingExceeded) as exc:
+                refused = isinstance(exc, ReadFailed) and exc.refused
+                reason = "refused (not visible to this credential)" if refused else str(exc).split(": ", 1)[-1]
+                not_read.append({"scope": f"inventory:{entry.id}", "reason": reason})
+                if entry.read_by == "admin_or_main":
+                    warnings.append("INVENTORY_NOT_VISIBLE")
+                ctx.report.warn(_SITE_NOT_READ, "INVENTORY_NOT_READ", f"{credential.qualified}: {entry.id} was not read ({reason}); nothing of it was withdrawn.")
+                return
+            records, malformed = inventory.records_of_counted(reply.response)
+            if malformed:
+                # An entry that is not an object, or has no id, cannot be staged; it also cannot be told apart from a
+                # record that is gone, so it blocks withdrawal like an unkeyed one (AI review on #25).
+                counters["entries_not_stored"] = counters.get("entries_not_stored", 0) + malformed
+            if records is None:
+                not_read.append({"scope": f"inventory:{entry.id}", "reason": "the response was not a list"})
+                return
+        if not complete:
+            warnings.append("INVENTORY_NOT_VISIBLE")
+            not_read.append({"scope": f"inventory:{entry.id}:complete", "reason": "read with the main credential's narrowed view; nothing was withdrawn"})
+        dims = _dimensions(_model(entry.entity_type), instance_key)
+        staged = inventory.stage(entry, records, instance_key=instance_key, center_ref=center_ref, dimensions=dims, tag=tag)
+        if staged.unkeyed:
+            counters["entries_not_stored"] = counters.get("entries_not_stored", 0) + staged.unkeyed
+        out.nodes.extend(staged.nodes)
+        out.edges.extend(staged.edges)
+        read.append(f"inventory:{entry.id}")
+        if entry.withdrawable and complete and not staged.unkeyed and not malformed:
+            for number, row in enumerate(store.current_rows(entry.entity_type, instance_key, entry.constants)):
+                if str(row[entry.key_field]) not in staged.ids:
+                    out.nodes.append(inventory.withdrawn_node(entry, row, f"{tag}:{entry.id}:w{number}", dims))
+        if entry.id == "scan_results":
+            self._scanners_of_results(staged, client, instance_key, center_ref, tag, out, not_read)
+
+    def _scanners_of_results(self, staged: inventory.Staged, client: SecurityCenterClient, instance_key: str, center_ref: str, tag: str, out: _Instance, not_read: list[dict[str, str]]) -> None:
+        """Link each scan result to every scanner its detail record names (req-tenable-scan-result-4).
+
+        A scanner the inventory did not return is written from the fields the detail carries; a detail read
+        that fails leaves the result without scanner edges and is counted.
+        """
+        scanner_type = "tenable__tenable_scanner"
+        known = {n["node"]["scanner_id"] for n in out.nodes if n["entity"]["entity_type"] == scanner_type and n["node"].get("scanner_kind") == "active"}
+        failed = 0
+        for _entity_type, key, ref in list(staged.observed):
+            result_id = key["scan_result_id"]
+            try:
+                # Bound now: the ceiling may abandon this call while the loop moves on.
+                reply = _bounded(lambda rid=result_id: client.get("scan_result", path_id=rid), "scan-result-detail")
+            except (ReadFailed, CeilingExceeded):
+                failed += 1
+                continue
+            progress = reply.response.get("progress") if isinstance(reply.response, dict) else None
+            scanners = progress.get("scanners") if isinstance(progress, dict) else None
+            for number, scanner in enumerate(s for s in (scanners if isinstance(scanners, list) else []) if isinstance(s, dict)):
+                scanner_id = inventory.as_returned(scanner.get("id"))
+                if not scanner_id or not scanner_id.isdigit():
+                    continue
+                key_of = {"instance_key": instance_key, "scanner_kind": "active", "scanner_id": scanner_id}
+                if scanner_id not in known and not store.exists(scanner_type, key_of):
+                    scanner_ref = f"{ref}:scanner:{number}"
+                    fields = {**key_of, "name": inventory.as_returned(scanner.get("name")), "state": inventory.CURRENT}
+                    out.nodes.append(inventory.envelope(scanner_ref, scanner_type, fields["name"] or f"scanner {scanner_id}", fields, {**_model(scanner_type).DEFAULT_DIMENSIONS, "tenable.instance": instance_key}))
+                    out.edges.append(inventory.edge_between(f"{scanner_ref}:managed", "MANAGED_BY_SECURITY_CENTER__tenable", scanner_ref, center_ref))
+                    known.add(scanner_id)
+                out.edges.append(inventory.edge_to_key(f"{ref}:ran:{number}", "RUN_BY_SCANNER__tenable", ref, scanner_type, key_of))
+        if failed:
+            not_read.append({"scope": "inventory:scan_results:detail", "reason": f"{failed} scan result detail read(s) failed; those results have no scanner edges"})
+
+    def _results(
+        self,
+        credential: Credential,
+        client: SecurityCenterClient,
+        probed: probe_module.Probe,
+        applied: scope_module.Scope,
+        instance_key: str,
+        tag: str,
+        out: _Instance,
+        read: list[str],
+        not_read: list[dict[str, str]],
+        warnings: list[str],
+        counters: dict[str, int],
+        *,
+        view_changed: bool,
+    ) -> None:
+        """Findings, observed hosts and plugins from both views of each readable repository, then resolution."""
+        scoped = set(applied.options.get("repository_ids") or ())
+        repositories = [r for r in probed.repositories if r.treatment == "read" and (not scoped or r.id in scoped)]
+        walks: dict[tuple[str, str], results.Walk] = {}
+        for repository in repositories:
+            for view in (results.CUMULATIVE, results.PATCHED):
+                done = results.walk(client, repository.id, view, applied, probed.version, _bounded)
+                walks[(repository.id, view)] = done
+                scope_name = f"repository:{repository.id}:{view}"
+                if done.complete:
+                    read.append(scope_name)
+                else:
+                    not_read.append({"scope": scope_name, "reason": done.reason or "not read"})
+                if done.truncated:
+                    counters["possibly_truncated"] = counters.get("possibly_truncated", 0) + 1
+        every = [r for w in walks.values() for r in w.records]
+        plugins = self._plugins(client, every, instance_key, tag, out, counters)
+        hosts: dict[str, str] = {}
+        for repository in repositories:
+            self._repository(repository, walks, plugins, hosts, applied, instance_key, tag, out, not_read, warnings, counters, view_changed=view_changed)
+
+    def _plugins(self, client: SecurityCenterClient, records: list[dict[str, Any]], instance_key: str, tag: str, out: _Instance, counters: dict[str, int]) -> dict[str, results.PluginSeen]:
+        """One plugin node per distinct plugin id the run saw, and the vulnerability records their CVEs name (req-tenable-plugin, req-tenable-neutral-4, -5)."""
+        cves = results.distinct_cves(records)
+        names = {inventory.as_returned(r.get("pluginID")): inventory.as_returned(r.get("pluginName")) for r in records}
+        out_map: dict[str, results.PluginSeen] = {}
+        scores: dict[str, dict[str, Any] | None] = {}
+        dims = _dimensions(_model(results.PLUGIN), instance_key)
+        for number, plugin_id in enumerate(sorted((p for p in names if p and p.isdigit()), key=int)):
+            try:
+                reply = _bounded(lambda pid=plugin_id: client.get("plugin", path_id=pid), "plugin")
+                response = reply.response if contract.validate("plugin", reply.response) is None else None
+            except (ReadFailed, CeilingExceeded):
+                response = None
+            if response is None:
+                counters["plugins_not_read"] = counters.get("plugins_not_read", 0) + 1
+            seen = cves.get(plugin_id, Counter())
+            disagreed = len(seen) > 1
+            if disagreed:
+                counters["cve_disagreements"] = counters.get("cve_disagreements", 0) + 1
+            # Every variant's CVEs, not the majority's: a host-specific CVE set must not vanish (AI review on #25).
+            cve = results.cve_union(seen)
+            fields = results.plugin_fields(response, instance_key, plugin_id, cve, names.get(plugin_id))
+            ref = f"{tag}:plugin:{number}"
+            out.nodes.append(inventory.envelope(ref, results.PLUGIN, fields.get("name") or f"plugin {plugin_id}", fields, dims))
+            family = inventory.as_returned(inventory.lookup(response, "family.id")) if isinstance(response, dict) else None
+            if family and family.isdigit():
+                out.edges.append(inventory.edge_to_key(f"{ref}:family", "IN_PLUGIN_FAMILY__tenable", ref, "tenable__tenable_plugin_family", {"instance_key": instance_key, "family_id": family}))
+            ids = tuple(results.cve_ids(cve))
+            for index, cve_id in enumerate(c for c in ids if neutral.usable(c)):
+                out.edges.append(inventory.edge_to_key(f"{ref}:cve:{index}", "ABOUT_VULNERABILITY__tenable", ref, neutral.VULNERABILITY, {"vuln_id": cve_id}))
+                # The lowest plugin id with a score scores the record, so the choice does not depend on read order.
+                if scores.get(cve_id) is None:
+                    scores[cve_id] = neutral.score(fields)
+            family_name = inventory.as_returned(inventory.lookup(response, "family.name")) if isinstance(response, dict) else None
+            out_map[plugin_id] = results.PluginSeen(ref, fields.get("plugin_type"), ids, fields.get("cpe"), family_name, disagreed)
+        out.nodes.extend(neutral.vulnerability_nodes(scores, store.vulnerabilities(set(scores)), tag))
+        return out_map
+
+    def _repository(
+        self,
+        repository: probe_module.Repository,
+        walks: dict[tuple[str, str], results.Walk],
+        plugins: dict[str, results.PluginSeen],
+        hosts: dict[str, str],
+        applied: scope_module.Scope,
+        instance_key: str,
+        tag: str,
+        out: _Instance,
+        not_read: list[dict[str, str]],
+        warnings: list[str],
+        counters: dict[str, int],
+        *,
+        view_changed: bool,
+    ) -> None:
+        """Findings and compliance results of one repository, their hosts, resolution and the neutral findings."""
+        cumulative, patched = walks[(repository.id, results.CUMULATIVE)], walks[(repository.id, results.PATCHED)]
+        host_dims = _dimensions(_model(results.HOST), instance_key)
+        seen: dict[tuple[str, str], dict[str, Any]] = {}
+        lists: Counter[str] = Counter()
+        unkeyable = 0
+        repo_fields = {"active_vulns_lifetime": inventory.as_returned(repository.fields.get("activeVulnsLifetime")), "passive_vulns_lifetime": inventory.as_returned(repository.fields.get("passiveVulnsLifetime"))}
+        for view, done in ((results.CUMULATIVE, cumulative), (results.PATCHED, patched)):
+            for record in done.records:
+                try:
+                    keyed = results.key_record(record, instance_key)
+                except UnkeyableError:
+                    unkeyable += 1
+                    continue
+                fields = keyed.fields
+                if fields["plugin_id"] in applied.exclude_plugin_ids:
+                    continue
+                plugin = plugins.get(fields["plugin_id"])
+                entity_type = results.COMPLIANCE if results.is_compliance(record, plugin.plugin_type if plugin else None) else results.FINDING
+                key = (entity_type, fields["assertion_key"])
+                if key in seen:
+                    # Twice in one view is a duplicate (req-tenable-scanner-run-5); in both views the current
+                    # read wins, because it was seen first (req-tenable-mitigation-3).
+                    if seen[key]["_view"] == view:
+                        counters["duplicate_assertions"] = counters.get("duplicate_assertions", 0) + 1
+                    continue
+                lists[keyed.uniqueness] += 1
+                if entity_type == results.COMPLIANCE:
+                    results.as_compliance(fields)
+                if results.cut_text(fields):
+                    counters["fields_truncated"] = counters.get("fields_truncated", 0) + 1
+                fields["observation_path"] = results.observation_path(plugin.plugin_type if plugin else None, repository.data_format)
+                if view == results.CUMULATIVE:
+                    fields.update(state="current", resolution_source=None)
+                else:
+                    # Tenable's positive statement, honoured in any run, filtered or not (req-tenable-mitigation-2, -5).
+                    fields.update(state="resolved", resolution_source="tenable_mitigated")
+                fields["_view"] = view
+                seen[key] = fields
+                if fields["host_key"] not in hosts:
+                    host_ref = f"{tag}:host:{len(hosts)}"
+                    hosts[fields["host_key"]] = host_ref
+                    out.nodes.append(inventory.envelope(host_ref, results.HOST, neutral.label(fields), keyed.host_fields, host_dims))
+                    out.edges.append(inventory.edge_to_key(f"{host_ref}:repo", "RECORDED_IN_REPOSITORY__tenable", host_ref, "tenable__tenable_repository", {"instance_key": instance_key, "repository_id": repository.id}))
+        current: list[tuple[str, dict[str, Any], list[dict[str, str]]]] = []
+        for number, ((entity_type, _key), fields) in enumerate(seen.items()):
+            fields.pop("_view")
+            kind = "finding" if entity_type == results.FINDING else "compliance"
+            ref = f"{tag}:{kind}:{repository.id}:{number}"
+            linked: list[dict[str, str]] = []
+            if entity_type == results.FINDING:
+                linked = self._parse(fields, plugins.get(fields["plugin_id"]), ref, hosts, instance_key, tag, out)
+            counters[fields["parse_state"]] = counters.get(fields["parse_state"], 0) + 1
+            name = f"{fields['plugin_id']} on {neutral.label(fields)}:{fields['port']}"
+            out.nodes.append(inventory.envelope(ref, entity_type, name, fields, _dimensions(_model(entity_type), instance_key)))
+            plugin = plugins.get(fields["plugin_id"])
+            if plugin is not None:
+                out.edges.append(inventory.edge_between(f"{ref}:plugin", "ABOUT_PLUGIN__tenable", ref, plugin.ref))
+            out.edges.append(inventory.edge_between(f"{ref}:host", "ABOUT_HOST__tenable", ref, hosts[fields["host_key"]]))
+            if entity_type == results.FINDING and fields["state"] == "current":
+                current.append((ref, fields, linked))
+        if unkeyable:
+            counters["entries_not_stored"] = counters.get("entries_not_stored", 0) + unkeyable
+        # One list is the repository's list. Several in one read mean identity is changing under this run: nothing is
+        # resolved by absence and the stored list is kept, so the next run compares against it (AI review on #25).
+        # Lists are compared as the sets of names they hold, so a reordered or repeated list is the same list (-12).
+        mixed = len({tuple(uniqueness_names(text)) for text in lists}) > 1
+        current_list = lists.most_common(1)[0][0] if lists and not mixed else None
+        if current_list is not None:
+            self._set_repository_uniqueness(out, repository.id, current_list)
+        before = store.repository_uniqueness(instance_key, repository.id)
+        uniqueness_changed = mixed or (before is not None and current_list is not None and before != current_list)
+        if uniqueness_changed:
+            warnings.append("HOST_UNIQUENESS_CHANGED")
+        # A plugin whose findings disagree on their CVEs leaves which host has which CVE unknown (req-tenable-plugin-7).
+        disagreement = any(plugins[f["plugin_id"]].disagreed for (_t, _k), f in seen.items() if f["plugin_id"] in plugins)
+        cves_of = {pid: list(p.cves) for pid, p in plugins.items()}
+        open_ = neutral.exposures(current, cves_of)
+        resolving = cumulative.complete and patched.complete and not unkeyable and not applied.incremental and not view_changed and not uniqueness_changed and not disagreement
+        if not resolving:
+            if cumulative.complete and patched.complete:
+                why = (
+                    "incremental filter" if applied.incremental
+                    else "the credential's view changed" if view_changed
+                    else "the read mixed host uniqueness lists" if mixed
+                    else "the host uniqueness list changed" if uniqueness_changed
+                    else "a plugin's findings disagree on their CVEs" if disagreement
+                    else "entries could not be stored"
+                )
+                not_read.append({"scope": f"resolution:repository:{repository.id}", "reason": f"nothing resolved by absence: {why}"})
+            neutral.emit(out, instance_key, tag, repository.id, open_, {}, hosts, claims=False)
+            return
+        now = results.now()
+        stored_findings: list[dict[str, Any]] = []
+        for entity_type in (results.FINDING, results.COMPLIANCE):
+            dims = _dimensions(_model(entity_type), instance_key)
+            for number, row in enumerate(store.current_findings(instance_key, repository.id, entity_type)):
+                if entity_type == results.FINDING:
+                    stored_findings.append(row)
+                if (entity_type, row["assertion_key"]) in seen or not applied.covers(row):
+                    continue
+                if current_list is not None and row["host_uniqueness"] != current_list:
+                    source = "identity_changed"
+                elif results.aged_out(row.get("last_seen"), results.lifetime_days(repo_fields, row.get("observation_path") or "network"), now):
+                    source = "aged_out"
+                else:
+                    source = "not_reported"
+                fields = {**row, "state": "resolved", "resolution_source": source}
+                out.nodes.append(inventory.envelope(f"{tag}:resolved:{entity_type}:{repository.id}:{number}", entity_type, f"{row['plugin_id']} resolved", fields, dims))
+        self._resolve_neutral(stored_findings, seen, open_, cves_of, applied, instance_key, tag, repository.id, out, hosts)
+
+    def _parse(self, fields: dict[str, Any], plugin: results.PluginSeen | None, ref: str, hosts: dict[str, str], instance_key: str, tag: str, out: _Instance) -> list[dict[str, str]]:
+        """Parse one finding, link the packages its parser vouches for, and write the program it names.
+
+        Returns the package keys this finding's FOUND_IN_PACKAGE edges reach. A package the grid does not hold
+        is created with its key fields only (ruled 2026-11-19, Q62), once per run. A finding whose parser ran
+        claims its FOUND_IN_PACKAGE edges, so an armed run retires one to a version the output no longer names
+        (ruled 2026-11-19, Q63a); any other parse state claims nothing, and its last link stays.
+        """
+        if "plugin_text" in fields.get("truncated_fields", ()):
+            # A cut output is a prefix: nothing parsed from it is vouched for, so no package, program or claim (-10).
+            parsed = parsers.Parsed(parsers.PARSER_FAILED, None, [], None)
+        else:
+            parsed = parsers.parse(fields, plugin.cpe if plugin else None, plugin.family if plugin else None)
+        fields.update(parse_state=parsed.state, parser_version=parsed.version, package_observations=parsed.stored())
+        linked = []
+        for index, observation in enumerate(parsed.packages or []):
+            key = observation.package_key()
+            if key is None:
+                continue
+            ident = tuple(sorted(key.items()))
+            if ident not in out.packages:
+                out.packages[ident] = store.exists(neutral.PACKAGE, key)
+                if not out.packages[ident]:
+                    # The envelope name must be the package's own name field (GRIFT checks the projection).
+                    out.nodes.append(inventory.envelope(f"{tag}:package:{len(out.packages)}", neutral.PACKAGE, key["name"], dict(key), dict(_model(neutral.PACKAGE).DEFAULT_DIMENSIONS)))
+            out.edges.append(inventory.edge_to_key(f"{ref}:package:{index}", "FOUND_IN_PACKAGE__tenable", ref, neutral.PACKAGE, key))
+            linked.append(key)
+        if parsed.state == "parsed":
+            anchor = {"entity_type": results.FINDING, "key": {"instance_key": instance_key, "assertion_key": fields["assertion_key"]}}
+            out.claims.append({"edge_type": "FOUND_IN_PACKAGE__tenable", "anchor": anchor, "direction": "outbound", "read": "complete"})
+        if parsed.services and fields["state"] == "current":
+            service = parsed.services[0]
+            program_key = {"instance_key": instance_key, "host_key": fields["host_key"], "transport": fields["protocol"], "port_number": fields["port"]}
+            program_ref = f"{ref}:program"
+            program = {**program_key, "service_name": service.service_name[:255], "detecting_plugin_id": fields["plugin_id"], "evidence": service.evidence}
+            name = f"{service.service_name} on {neutral.label(fields)}:{fields['port']}/{fields['protocol']}"
+            out.nodes.append(inventory.envelope(program_ref, results.PROGRAM, name, program, _dimensions(_model(results.PROGRAM), instance_key)))
+            out.edges.append(inventory.edge_between(f"{program_ref}:hosted", "HOSTS_PROGRAM__tenable", hosts[fields["host_key"]], program_ref))
+        return linked
+
+    def _resolve_neutral(
+        self,
+        stored: list[dict[str, Any]],
+        seen: dict[tuple[str, str], dict[str, Any]],
+        open_: dict[tuple[str, str], neutral.Exposure],
+        cves_of: dict[str, list[str]],
+        applied: scope_module.Scope,
+        instance_key: str,
+        tag: str,
+        repository_id: str,
+        out: _Instance,
+        hosts: dict[str, str],
+    ) -> None:
+        """In a resolving run, a neutral finding no current Tenable finding names any more is resolved (req-tenable-neutral-2).
+
+        A stored finding outside the scope filters was not read, so it stays current and keeps its pairs open.
+        """
+        # The CVEs each plugin carried before this run: the grid still holds them, since this run's plugin nodes are
+        # written in the same batch. A plugin whose CVE list changed leaves a neutral finding for a CVE it no longer
+        # names, which must be a candidate too, or it would stay open forever (AI review on #25).
+        mitigated = [fields for (entity_type, _key), fields in seen.items() if entity_type == results.FINDING and fields["state"] == "resolved"]
+        held_cves = {pid: results.cve_ids(cve) for pid, cve in store.plugin_cves(instance_key, {row["plugin_id"] for row in [*stored, *mitigated]}).items()}
+        cves_of = {**held_cves, **cves_of}
+        unread = [row for row in stored if (results.FINDING, row["assertion_key"]) not in seen and not applied.covers(row)]
+        candidates = {**neutral.pairs(stored, held_cves), **neutral.pairs(mitigated, held_cves), **neutral.pairs(stored, cves_of), **neutral.pairs(mitigated, cves_of)}
+        # A finding not read keeps every pair it named, before and now.
+        still_open = set(open_) | set(neutral.pairs(unread, cves_of)) | set(neutral.pairs(unread, held_cves))
+        resolved = {pair: name for pair, name in candidates.items() if pair not in still_open}
+        held = store.neutral_keys(neutral.SOURCE, {neutral_key(instance_key, host, cve) for host, cve in resolved})
+        resolved = {(host, cve): name for (host, cve), name in resolved.items() if neutral_key(instance_key, host, cve) in held}
+        neutral.emit(out, instance_key, tag, repository_id, open_, resolved, hosts, claims=True)
+
+    @staticmethod
+    def _set_repository_uniqueness(out: _Instance, repository_id: str, uniqueness: str) -> None:
+        for node in out.nodes:
+            if node["entity"]["entity_type"] == "tenable__tenable_repository" and node["node"].get("repository_id") == repository_id:
+                node["node"]["host_uniqueness"] = uniqueness
+
+    @staticmethod
+    def _window(credential: Credential) -> dict[str, str]:
+        now = int(time.time())
+        return {"startTime": str(now - credential.scan_result_window_days * 86400), "endTime": str(now)}
+
+    @staticmethod
+    def _document(nodes: list[dict[str, Any]], edges: list[dict[str, Any]], claims: list[dict[str, Any]], written: list[str]) -> dict[str, Any]:
+        container: dict[str, Any] = {
+            "batch_entity": {"entity_id": str(uuid.uuid4()), "entity_type": "batch", "name": "Tenable collection", "dimensions": {}},
+            "batch_node": {
+                "source": "tap_plugin.tenable.collectors.tenable_collector",
+                "name": "Tenable collection",
+                "description": "One run of the Tenable collector.",
+                "description_json": {"format": "tap.tenable.collection-v0", "data": {"instances": written}},
+            },
+            "nodes": nodes,
+            "edges": edges,
+        }
+        if claims:
+            container["edge_cases"] = {"authority": claims}
+        from tap_grid.grift.upgrade import build_header
+
+        document: dict[str, Any] = {"_reserved": {}, "batches": [container]}
+        # GRIFT format 1: the header states the spine and every type's version on this grid (req-grift-header-versions).
+        return {"metadata": build_header(document), **document}
+
+
+def _report_scopes(ctx: CollectionContext, console: Scope, in_scope: list[probe_module.Repository], read: list[str], not_read: list[dict[str, str]]) -> None:
+    """End each declared scope from what the run read (req-tenable-run-report-1, -2).
+
+    The console is complete when every inventory list and probe read succeeded, and partial otherwise. A
+    repository is complete when both views were read whole, partial when one was, failed when neither was, and
+    not attempted when its format is not one the plugin reads.
+    """
+    # A list read whole through the main credential's narrowed view (no administrator envelope) is complete for what
+    # that credential is allowed to see: it withdraws nothing and warns INVENTORY_NOT_VISIBLE, and a warning alone
+    # never makes a run partial (req-tap-cares-run-conclusion-6). A read that failed is a gap.
+    console_gaps = [n for n in not_read if n["scope"].startswith(("inventory:", "probe:")) and not n["scope"].endswith(":complete")]
+    if console_gaps:
+        ctx.report.scope_done(console, "partial", reason="inventory_not_read", message=f"{len(console_gaps)} inventory or probe read(s) not complete")
+    else:
+        ctx.report.scope_done(console, "complete")
+    done = set(read)
+    for repository in in_scope:
+        scope = Scope(REPOSITORY, repository.id)
+        if repository.treatment != "read":
+            ctx.report.scope_done(scope, "not_attempted", reason=repository.treatment or "not_read", message=repository.reason or "")
+            continue
+        views = [f"repository:{repository.id}:{view}" for view in (results.CUMULATIVE, results.PATCHED)]
+        whole = [v for v in views if v in done]
+        if len(whole) == len(views):
+            ctx.report.scope_done(scope, "complete")
+        else:
+            reasons = "; ".join(n["reason"] for n in not_read if n["scope"] in views)
+            ctx.report.scope_done(scope, "partial" if whole else "failed", reason="view_not_read", message=reasons)
+
+
+def _drop_dangling(out: _Instance, not_read: list[dict[str, str]]) -> None:
+    """Keep an edge to a node by key only when that node is in this batch or already on the grid.
+
+    GRIFT refuses a whole batch for one dangling endpoint, so an edge whose target this run did not read
+    (a rule's plugin before plugins are collected, an asset list not visible) is left unwritten and
+    counted on the run, by edge type (req-tenable-risk-rules-4).
+    """
+    staged = {(n["entity"]["entity_type"], tuple(sorted((k, str(n["node"].get(k))) for k in _key_fields(n["entity"]["entity_type"])))) for n in out.nodes}
+    kept, dropped = [], {}
+    for edge in out.edges:
+        target = edge["edge"].get("to_key")
+        if target is not None:
+            ident = (target["entity_type"], tuple(sorted((k, str(v)) for k, v in target["key"].items())))
+            if ident not in staged and not store.exists(target["entity_type"], target["key"]):
+                dropped[edge["edge"]["edge_type"]] = dropped.get(edge["edge"]["edge_type"], 0) + 1
+                continue
+        kept.append(edge)
+    out.edges = kept
+    for edge_type, count in sorted(dropped.items()):
+        not_read.append({"scope": f"edge:{edge_type}", "reason": f"{count} edge(s) left unwritten: the target was not read in this run and is not on the grid"})
+
+
+def _key_fields(entity_type: str) -> tuple[str, ...]:
+    return tuple(_model(entity_type).NATURAL_KEY)
+
+
+def _credential(probed: probe_module.Probe) -> dict[str, str | None]:
+    """The credential's identity as the run records it: ids only, never a name (req-tenable-probe-4)."""
+    return {"user_id": probed.user_id, "role": probed.role_id, "organization": probed.organization_id, "group": probed.group_id}
+
+
+def _model(entity_type: str) -> Any:
+    from tap_grid.registry import get_model_class
+
+    return get_model_class(entity_type)
+
+
+__all__ = ["TenableCollector", "TenableCollectorError"]

@@ -15,7 +15,7 @@ from urllib.parse import parse_qsl, urlsplit
 import requests
 from requests.adapters import BaseAdapter
 
-from tap_plugin.tenable.credential import Credential, credential_from_envelope
+from tap_plugin.tenable.credential import Credential, credential_from_envelope, settings_from
 
 ACCESS = "accessKEY0123456789abcdef"
 SECRET = "secretKEY0123456789abcdef"
@@ -96,10 +96,125 @@ class FakeAdapter(BaseAdapter):
         return [f"{s.method} {s.path}" for s in self.sent]
 
 
+#: What a run reads lives in its run configuration's settings, not the envelope (req-tenable-run-configuration).
+#: Tests still describe an instance in one dict; ``envelope_payload`` splits it, keeping these here by key.
+SETTINGS_FIELDS = ("network_name", "scope", "scan_result_window_days", "feed_stale_days")
+DEFAULT_SETTINGS: dict[str, Any] = {"network_name": "corp", "scope": {}, "scan_result_window_days": 30, "feed_stale_days": 7}
+_SETTINGS: dict[str, dict[str, Any]] = {}
+
+
 def envelope_payload(key: str = "sc-one", **data: Any) -> dict[str, Any]:
-    base = {"base_url": BASE, "access_key": ACCESS, "secret_key": SECRET, "network_name": "corp"}
-    base.update(data)
+    """The envelope of one instance; any settings among ``data`` are kept for :func:`settings_for` ``key``."""
+    settings = {**DEFAULT_SETTINGS, **{k: v for k, v in data.items() if k in SETTINGS_FIELDS}}
+    _SETTINGS[key] = settings
+    base = {"base_url": BASE, "access_key": ACCESS, "secret_key": SECRET}
+    base.update({k: v for k, v in data.items() if k not in SETTINGS_FIELDS})
     return {"scope": "tenable", "key": key, "kind": "tenable_sc_credential", "description": "test envelope", "data": {k: v for k, v in base.items() if v is not None}}
+
+
+def settings_for(key: str = "sc-one") -> dict[str, Any]:
+    """The settings of the run configuration that names envelope ``key``."""
+    return json.loads(json.dumps(_SETTINGS.get(key, DEFAULT_SETTINGS)))
+
+
+def run_config(key: str = "sc-one", *, settings: dict[str, Any] | None = None) -> Any:
+    """The CollectorConfig a run of the configuration naming ``tenable:<key>`` receives."""
+    import uuid
+
+    from tap_cares.collectors import CollectorConfig
+
+    return CollectorConfig(
+        collector_entity_id=uuid.uuid4(),
+        collection_job_entity_id=uuid.uuid4(),
+        run_configuration_entity_id=uuid.uuid4(),
+        run_configuration_history_id=1,
+        run_configuration_version=1,
+        settings=settings_for(key) if settings is None else settings,
+        secret_ref=f"tenable:{key}",
+    )
+
+
+def run_collector(cls: Any, key: str = "sc-one", *, settings: dict[str, Any] | None = None) -> Any:
+    """Run ``cls`` against core's own collection context, as a job would, importing its batch directly.
+
+    The collector is returned with ``ctx`` set, so a test reads the report afterwards; a run that raises
+    leaves it in ``LAST``. The runs of one test are one observation series: core's previous good run of
+    the series is the last run here that concluded ``complete`` (req-tap-cares-runconfig-series).
+    """
+    from unittest import mock
+
+    from tap_cares.run_context import CollectionContext
+    from tap_grid.grift import grift_import
+
+    config = run_config(key, settings=settings)
+    collector = cls(config)
+    collector.ctx = CollectionContext(config, collector_class=cls, registry_key="tenable:tenable")
+
+    def submit(document: Any, **_: Any) -> Any:
+        imported = grift_import(document)
+        assert not imported.errors, imported.errors
+        return imported
+
+    collector.ctx.submit_grift = submit
+    LAST[0] = collector
+    previous = next((job for k, job in reversed(SERIES) if k == key), None)
+    with mock.patch("tap_cares.run_record.previous_series_job", lambda *_: SimpleNamespace(entity_id=previous) if previous else None):
+        cls.run(collector, collector.ctx)
+    if sealed(collector).conclusion == "complete":
+        SERIES.append((key, config.collection_job_entity_id))
+    return collector
+
+
+#: (envelope key, collection job id) of each run in this test that concluded complete, oldest first.
+SERIES: list[tuple[str, Any]] = []
+
+LAST: list[Any] = [None]
+
+
+def codes(collector: Any, level: str = "warn") -> set[str]:
+    """The message codes a run reported at ``level``."""
+    return {e["message_code"] for e in collector.ctx.report.entries(level)}
+
+
+def sealed(collector: Any, *, raised: bool = False) -> Any:
+    """The report core would store for this run: its conclusion, scopes, counts and diagnostics (core's own seal)."""
+    from tap_cares.run_report import seal
+
+    return seal(collector.ctx.report, raised=raised)
+
+
+def scopes(collector: Any, *, raised: bool = False) -> dict[tuple[str, str], tuple[str, str]]:
+    """Each declared scope's (status, reason) in the sealed report."""
+    return {(s["kind"], s["key"]): (s["status"], s.get("reason", "")) for s in sealed(collector, raised=raised).report["scopes"]}
+
+
+def install_secrets(monkeypatch: Any, root: Path, module: Any = None) -> None:
+    """Load the envelopes written under ``root`` into core's secret registry, as core's loader would at boot.
+
+    The registry is restored when the test ends. ``module`` is accepted for older call sites and unused.
+    """
+    from tap.runtime_secrets import load_secret_envelope
+    from tap.secret_naming import SECRET_SUFFIX
+    from tap_cares.secrets.models import Secret, SecretRef
+    from tap_cares.secrets.registry import secret_registry
+
+    loaded: dict[str, Any] = {}
+    for path in sorted(root.glob(f"*{SECRET_SUFFIX}")):
+        env = load_secret_envelope(path)
+        loaded[env.key] = Secret(ref=SecretRef(scope=env.scope, key=env.key), kind=env.kind, description=env.description, data=env.data, metadata=env.metadata, source_path=path)
+    monkeypatch.setattr(secret_registry, "_data", {**{s: dict(d) for s, d in secret_registry._data.items()}, "tenable": loaded})
+
+
+def stored_configuration(key: str = "sc-one") -> Any:
+    """The run configuration on the grid that names ``tenable:<key>``, created on first use, for tap's real
+    collection path (req-tap-cares-runconfig-series: one configuration is one series)."""
+    from tap_cares.models import RunConfiguration
+    from tap_cares.services.run_configuration import create_run_configuration
+
+    existing = RunConfiguration.objects.filter(name=f"tenable {key}").first()
+    if existing is not None:
+        return existing
+    return create_run_configuration(component="tenable:tenable", name=f"tenable {key}", settings=settings_for(key), secret_ref=f"tenable:{key}")
 
 
 def admin_payload(key: str = "sc-one-admin", for_key: str = "sc-one", **data: Any) -> dict[str, Any]:
@@ -119,7 +234,8 @@ def credential(**data: Any) -> Credential:
     from tap.runtime_secrets import parse_secret_envelope
 
     payload = envelope_payload(**data)
-    return credential_from_envelope(parse_secret_envelope(payload, Path(f"/nonexistent/{payload['key']}.secret.json")))
+    found = credential_from_envelope(parse_secret_envelope(payload, Path(f"/nonexistent/{payload['key']}.secret.json")))
+    return found.with_settings(settings_from(settings_for(payload["key"])))
 
 
 def no_sleep() -> Callable[[float], None]:

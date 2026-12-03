@@ -25,6 +25,8 @@ class TenableAssetList(TenableNode):
     """
 
     ENTITY_TYPE: ClassVar[str] = "tenable__tenable_asset_list"
+    # 2: no edge joins a run to its console or what it read (owner ruling 2026-11-25); see model_links.
+    MODEL_VERSION: ClassVar[int] = 2
     ENTITY_NAME: ClassVar[str] = "Tenable Asset List"
     ENTITY_DESCRIPTION: ClassVar[str] = "A Tenable Security Center asset list: a named host group, by its type and definition, as returned."
     ENTITY_ICON: ClassVar[str] = "tenable-asset-list"
@@ -32,9 +34,7 @@ class TenableAssetList(TenableNode):
     NATURAL_KEY: ClassVar[tuple[str, ...]] = ("instance_key", "asset_id")
     EVENT_TIME = Interval(start="created_time", kind="created", reader=TENABLE_EPOCH)
 
-    OUTBOUND_EDGES: ClassVar[list[dict[str, Any]]] = [
-        {"nodes": [{"type": "tenable__tenable_scan_run"}], "edges": [{"type": "LAST_SEEN_IN_RUN__tenable"}]},
-    ]
+    OUTBOUND_EDGES: ClassVar[list[dict[str, Any]]] = []
     INBOUND_EDGES: ClassVar[list[dict[str, Any]]] = [
         {
             "nodes": [{"type": "tenable__tenable_accept_risk_rule"}, {"type": "tenable__tenable_recast_risk_rule"}],

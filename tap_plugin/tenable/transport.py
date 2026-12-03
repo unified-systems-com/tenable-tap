@@ -63,9 +63,27 @@ ANALYSIS_TOOLS = frozenset({"vulndetails", "sumid", "sumip", "listservices", "li
 
 #: The filter names the plugin sends (req-tenable-transport-11). ``tapProbeUnknownFilter`` is the
 #: deliberately unknown name the observation command sends so the instance answers with its list
-#: of valid filter names (req-tenable-observe). A slice that maps more of the envelope's scope
-#: adds its filter names here and to the spec in the same change.
-ANALYSIS_FILTERS = frozenset({"acceptRiskStatus", "wasVuln", "repositoryIDs", "lastSeen", "tapProbeUnknownFilter"})
+#: of valid filter names (req-tenable-observe). A scope option that gains a filter adds its name
+#: here and to the spec in the same change; a test holds scope.OPTIONS to this list.
+ANALYSIS_FILTERS = frozenset(
+    {
+        "acceptRiskStatus",
+        "wasVuln",
+        "tapProbeUnknownFilter",
+        # The envelope's scope options as filters (req-tenable-scope, scope.OPTIONS).
+        "repositoryIDs",
+        "pluginID",
+        "port",
+        "protocol",
+        "asset",
+        "severity",
+        "familyID",
+        "exploitAvailable",
+        "cveID",
+        "recastRiskStatus",
+        "lastSeen",
+    }
+)
 
 #: The filter every analysis body carries (req-tenable-transport-9).
 ACCEPT_ALL = {"filterName": "acceptRiskStatus", "operator": "=", "value": "all"}

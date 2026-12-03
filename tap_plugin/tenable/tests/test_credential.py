@@ -21,8 +21,12 @@ def envelope(payload=None, **data):
 class TestStrictSchema:
     def test_a_valid_envelope_loads(self):
         c = cred.credential_from_envelope(envelope())
-        assert c.instance_key == "https://sc.example:443" and c.network_name == "corp"
-        assert c.scan_result_window_days == 30 and c.feed_stale_days == 7 and c.scope == {}
+        assert c.instance_key == "https://sc.example:443" and c.settings is None
+        # What to read is never inferred from an envelope: it is the run configuration's (req-tenable-run-configuration).
+        with pytest.raises(cred.SettingsError):
+            c.network_name  # noqa: B018
+        c = c.with_settings(cred.settings_from({"network_name": "corp", "scope": {}, "scan_result_window_days": 30, "feed_stale_days": 7}))
+        assert c.network_name == "corp" and c.scan_result_window_days == 30 and c.feed_stale_days == 7 and c.scope == {}
 
     def test_templates_validate_against_their_schemas(self):
         for path in sorted(EXAMPLES.glob("*.secret.example.json")):
@@ -41,10 +45,6 @@ class TestStrictSchema:
             {"secret_key": "has space"},
             {"access_key": "semi;colon=injection"},
             {"ca_bundle": "relative/path.pem"},
-            {"scope": {"query_id": "1"}},
-            {"scope": {"min_severity": 5}},
-            {"scope": {"repository_ids": ["1", "1"]}},
-            {"scope": {"risk_status": "accepted"}},
         ],
     )
     def test_invalid_data_is_refused_naming_the_envelope_never_a_value(self, change):
@@ -55,7 +55,7 @@ class TestStrictSchema:
         assert ACCESS not in message and SECRET not in message
 
     def test_every_schema_field_is_described(self):
-        for path in (cred.SCHEMA_PATH, cred.ADMIN_SCHEMA_PATH):
+        for path in (cred.SCHEMA_PATH, cred.ADMIN_SCHEMA_PATH, cred.SETTINGS_SCHEMA_PATH):
             schema = json.loads(path.read_text())
             assert schema["description"] and schema["additionalProperties"] is False
 
@@ -85,11 +85,43 @@ class TestStrictSchema:
             cred.credential_from_envelope(envelope(payload))
 
 
+SETTINGS = {"network_name": "corp", "scope": {}, "scan_result_window_days": 30, "feed_stale_days": 7}
+
+
+@pytest.mark.spec("req-tenable-run-configuration-1")
+class TestSettings:
+    def test_the_example_validates(self):
+        cred.settings_from(json.loads((EXAMPLES / "tenable.settings.example.json").read_text()))
+
+    @pytest.mark.parametrize("missing", sorted(SETTINGS))
+    def test_every_setting_is_required(self, missing):
+        with pytest.raises(cred.SettingsError, match="required"):
+            cred.settings_from({k: v for k, v in SETTINGS.items() if k != missing})
+
+    @pytest.mark.parametrize(
+        "change",
+        [{"extra": "x"}, {"scope": {"query_id": "1"}}, {"scope": {"min_severity": 5}}, {"scope": {"repository_ids": ["1", "1"]}}, {"scope": {"risk_status": "accepted"}}, {"scan_result_window_days": 0}],
+    )
+    def test_invalid_settings_are_refused_naming_where_never_a_value(self, change):
+        with pytest.raises(cred.SettingsError) as raised:
+            cred.settings_from({**SETTINGS, **change})
+        assert "accepted" not in str(raised.value) and "query_id" not in str(raised.value).split(" at ")[0]
+
+    def test_the_envelope_holds_none_of_them(self):
+        envelope_schema = json.loads(cred.SCHEMA_PATH.read_text())
+        assert not set(SETTINGS) & set(envelope_schema["properties"])
+        with pytest.raises(cred.CredentialError, match="additionalProperties"):
+            payload = envelope_payload()
+            payload["data"]["network_name"] = "corp"
+            cred.credential_from_envelope(envelope(payload))
+
+
 @pytest.mark.spec("req-tenable-connection-10")
 def test_network_name_is_required_and_non_empty():
     for value in (None, ""):
-        with pytest.raises(cred.CredentialError, match="network_name|schema"):
-            cred.credential_from_envelope(envelope(network_name=value))
+        settings = {**SETTINGS, "network_name": value} if value is not None else {k: v for k, v in SETTINGS.items() if k != "network_name"}
+        with pytest.raises(cred.SettingsError, match="network_name|required"):
+            cred.settings_from(settings)
 
 
 @pytest.mark.spec("req-tenable-connection-5")
@@ -158,7 +190,7 @@ class TestDiscovery:
 
     def test_a_malformed_envelope_fails_only_itself(self, tmp_path):
         write_envelope(tmp_path, envelope_payload("a"))
-        write_envelope(tmp_path, envelope_payload("b", base_url="https://other.example", network_name=None))
+        write_envelope(tmp_path, envelope_payload("b", base_url="https://other.example", access_key=None))
         usable, errors = cred.discover(tmp_path)
         assert [c.key for c in usable] == ["a"] and [e.qualified for e in errors] == ["tenable:b"]
 

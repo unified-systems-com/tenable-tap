@@ -28,6 +28,8 @@ class TenableFinding(TenableResult):
     """
 
     ENTITY_TYPE: ClassVar[str] = "tenable__tenable_finding"
+    # 2: no edge joins a run to its console or what it read (owner ruling 2026-11-25); see model_links.
+    MODEL_VERSION: ClassVar[int] = 2
     ENTITY_NAME: ClassVar[str] = "Tenable Finding"
     ENTITY_DESCRIPTION: ClassVar[str] = (
         "One Tenable plugin result (vulnerability or informational) on one host, as Security Center "
@@ -43,7 +45,7 @@ class TenableFinding(TenableResult):
         {"nodes": [{"type": "computing_core__port"}], "edges": [{"type": "ABOUT_PORT__tenable"}]},
         {"nodes": [{"type": "computing_core__ip_address"}], "edges": [{"type": "ABOUT_ADDRESS__tenable"}]},
         {"nodes": [{"type": "computing_core__package"}], "edges": [{"type": "FOUND_IN_PACKAGE__tenable"}]},
-        {"nodes": [{"type": "tenable__tenable_scan_run"}], "edges": [{"type": "LAST_SEEN_IN_RUN__tenable"}]},
+        {"nodes": [{"type": "compliance_core__compliance_finding"}], "edges": [{"type": "DETAILS_COMPLIANCE_FINDING__tenable"}]},
     ]
     INBOUND_EDGES: ClassVar[list[dict[str, Any]]] = []
 

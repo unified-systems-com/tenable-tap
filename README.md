@@ -5,12 +5,15 @@ returns it: every plugin result (vulnerability, informational and configuration 
 families behind them, the hosts and services Tenable observed, its consoles, scanners, zones, repositories,
 scans, asset lists and risk rules, and per plugin whatever package information its output carries.
 
-**Status: node and edge types, the guarded transport, the probe and the observation command are built; no
-collector run yet; nothing run against a real Security Center.** The 15 Tenable-owned node types and 23 edge
-types exist, with their migration and tests. The transport, credential envelopes, probe and observation
-command are tested against fixtures only. Nothing has been observed against an instance: every field and
-behaviour in the spec is documented or designed, not observed, and no requirement reaches `Implemented`
-before a recorded response replaces its assumptions.
+**Status: the collector is built through findings, compliance results, the neutral finding and the parser
+registry; nothing has been run against a real Security Center.** The 15 Tenable-owned node types and 23 edge types exist, with their
+migration and tests. The transport, credential envelopes, probe, observation command and collector are tested
+against fixtures only: a run reads the console, its inventory, both views of every readable repository, and
+writes findings, compliance results, observed hosts and programs, plugins, resolution, `compliance_core`'s
+neutral finding and the vulnerability records its CVEs name. Every finding is parsed by its plugin's registered
+parser; the Debian/Ubuntu and RPM package parsers link findings to `computing_core` packages, created when
+absent, and `computing_core` network facts are not built yet. Every field and behaviour in the spec is documented or designed, not observed, and no
+requirement reaches `Implemented` before a recorded response replaces its assumptions.
 
 ## What it owns, and will own
 
@@ -18,7 +21,10 @@ before a recorded response replaces its assumptions.
   zones, scan runs, repositories, scan results, plugins and plugin families, findings and compliance results,
   observed hosts and programs, accept-risk and recast-risk rules, and asset lists. Linked to
   `compliance_core`'s vulnerability and `computing_core`'s package, address, port and interface only where
-  the link is exact.
+  the link is exact; a package a parser vouches for is created with its key fields when absent.
+- `compliance_core`'s neutral finding, one per observed host and CVE, beside Tenable's own results, so the
+  shared vulnerability page sees Tenable's exposure; the shared vulnerability record is created when absent
+  and given Tenable's CVSS score where it has none (`req-tenable-neutral`).
 - A read-only collector for Security Center's REST API, using pyTenable behind a guarded transport that
   permits an enumerated list of operations, pins the fields of every read, and never mutates Tenable
   (`req-tenable-transport`). It is meant to run with reconcile authority armed (`req-tenable-run-links`).
@@ -30,8 +36,8 @@ before a recorded response replaces its assumptions.
 ## What lives elsewhere
 
 - Mapping Tenable status onto VDR factors: the VDR plugins.
-- Reading Tenable beside other scanners (severity scales, house mappings): a later layer. This plugin writes
-  nothing to `compliance_core`.
+- Reading Tenable beside other scanners (severity scales, house mappings): a later layer. In `compliance_core`
+  this plugin writes only the neutral finding and the absent vulnerability record (`req-tenable-neutral`).
 - Joining Tenable's observed hosts to other sources' hosts: the reconciler (Backlog).
 - Asset-list membership, Tenable's console-wide host store, per-scan `.nessus` enrichment and the Tenable VM
   (cloud) transport: Backlog requirements in the spec.

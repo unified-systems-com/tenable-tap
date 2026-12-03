@@ -1,0 +1,308 @@
+{
+  "description": "The inventory the Tenable collector reads each run, as data: each entry names the allowlisted operation, the node type, how Security Center's fields map onto the model (ours: theirs, with a.b for a nested object's member), who reads it and which edges it writes. Read by collectors/tenable_collector/inventory.py; validated against inventory.schema.json at load. Findings, plugins and observed hosts are not inventory and are not listed here.",
+  "entries": [
+    {
+      "id": "repositories",
+      "description": "The repositories the credential can see, from the probe's own read (req-tenable-repository).",
+      "operation": "repository_list",
+      "entity_type": "tenable__tenable_repository",
+      "read_by": "probe",
+      "required": true,
+      "fields": {
+        "repository_id": "id",
+        "repository_uuid": "uuid",
+        "name": "name",
+        "description": "description",
+        "repository_type": "type",
+        "data_format": "dataFormat",
+        "vuln_count": "vulnCount",
+        "last_sync_time": "lastSyncTime",
+        "last_vuln_update": "lastVulnUpdate",
+        "active_vulns_lifetime": "activeVulnsLifetime",
+        "passive_vulns_lifetime": "passiveVulnsLifetime",
+        "compliance_vulns_lifetime": "complianceVulnsLifetime",
+        "mitigated_vulns_lifetime": "mitigatedVulnsLifetime"
+      },
+      "withdrawable": true,
+      "edges": [
+        {
+          "edge_type": "HELD_BY_SECURITY_CENTER__tenable",
+          "to": "security_center"
+        }
+      ]
+    },
+    {
+      "id": "plugin_families",
+      "description": "Plugin families (req-tenable-plugin-family).",
+      "operation": "plugin_family_list",
+      "entity_type": "tenable__tenable_plugin_family",
+      "read_by": "main",
+      "required": false,
+      "fields": {
+        "family_id": "id",
+        "name": "name",
+        "family_type": "type",
+        "plugin_count": "count"
+      },
+      "withdrawable": false,
+      "edges": []
+    },
+    {
+      "id": "active_scanners",
+      "description": "Active scanners; the administrator's view when an admin envelope is paired (req-tenable-scanners-zones).",
+      "operation": "scanner_list",
+      "entity_type": "tenable__tenable_scanner",
+      "read_by": "admin_or_main",
+      "required": false,
+      "constants": {
+        "scanner_kind": "active"
+      },
+      "fields": {
+        "scanner_id": "id",
+        "name": "name",
+        "description": "description",
+        "ip": "ip",
+        "port": "port",
+        "status": "status",
+        "enabled": "enabled",
+        "version": "version",
+        "scanner_type": "type",
+        "agent_capable": "agentCapable",
+        "loaded_plugin_set": "loadedPluginSet",
+        "num_scans": "numScans",
+        "num_hosts": "numHosts",
+        "server_uuid": "serverUUID"
+      },
+      "withdrawable": true,
+      "edges": [
+        {
+          "edge_type": "MANAGED_BY_SECURITY_CENTER__tenable",
+          "to": "security_center"
+        },
+        {
+          "edge_type": "IN_SCAN_ZONE__tenable",
+          "to": "zones"
+        }
+      ]
+    },
+    {
+      "id": "passive_scanners",
+      "description": "Passive scanners, numbered separately from active ones (req-tenable-scanners-zones-2).",
+      "operation": "passive_scanner_list",
+      "entity_type": "tenable__tenable_scanner",
+      "read_by": "admin_or_main",
+      "required": false,
+      "constants": {
+        "scanner_kind": "passive"
+      },
+      "fields": {
+        "scanner_id": "id",
+        "name": "name",
+        "description": "description",
+        "ip": "ip",
+        "port": "port",
+        "status": "status",
+        "enabled": "enabled",
+        "version": "version",
+        "loaded_plugin_set": "loadedPluginSet"
+      },
+      "withdrawable": true,
+      "edges": [
+        {
+          "edge_type": "MANAGED_BY_SECURITY_CENTER__tenable",
+          "to": "security_center"
+        },
+        {
+          "edge_type": "IN_SCAN_ZONE__tenable",
+          "to": "zones"
+        }
+      ]
+    },
+    {
+      "id": "zones",
+      "description": "Scan zones (req-tenable-scanners-zones).",
+      "operation": "zone_list",
+      "entity_type": "tenable__tenable_scan_zone",
+      "read_by": "admin_or_main",
+      "required": false,
+      "fields": {
+        "zone_id": "id",
+        "zone_uuid": "uuid",
+        "name": "name",
+        "description": "description",
+        "ip_list": "ipList",
+        "created_time": "createdTime",
+        "modified_time": "modifiedTime"
+      },
+      "withdrawable": true,
+      "edges": []
+    },
+    {
+      "id": "scan_results",
+      "description": "Scan results whose finish time falls in the window (req-tenable-scan-result-1).",
+      "operation": "scan_result_list",
+      "entity_type": "tenable__tenable_scan_result",
+      "read_by": "main",
+      "required": false,
+      "window": true,
+      "fields": {
+        "scan_result_id": "id",
+        "name": "name",
+        "description": "description",
+        "status": "status",
+        "initiator_id": "initiator.id",
+        "owner_id": "owner.id",
+        "scan_id": "scan.id",
+        "scan_name": "scan.name",
+        "import_status": "importStatus",
+        "import_start": "importStart",
+        "import_finish": "importFinish",
+        "data_format": "dataFormat",
+        "result_type": "resultType",
+        "result_source": "resultSource",
+        "running": "running",
+        "error_details": "errorDetails",
+        "import_error_details": "importErrorDetails",
+        "total_ips": "totalIPs",
+        "scanned_ips": "scannedIPs",
+        "completed_ips": "completedIPs",
+        "completed_checks": "completedChecks",
+        "total_checks": "totalChecks",
+        "start_time": "startTime",
+        "finish_time": "finishTime",
+        "scan_duration": "scanDuration",
+        "agent_scan_uuid": "agentScanUUID",
+        "details": "details",
+        "download_available": "downloadAvailable"
+      },
+      "withdrawable": false,
+      "edges": [
+        {
+          "edge_type": "RESULT_OF_SECURITY_CENTER__tenable",
+          "to": "security_center"
+        },
+        {
+          "edge_type": "IMPORTED_INTO_REPOSITORY__tenable",
+          "to": "repository",
+          "from_field": "repository.id"
+        }
+      ]
+    },
+    {
+      "id": "accept_risk_rules",
+      "description": "Accept-risk rules (req-tenable-risk-rules).",
+      "operation": "accept_risk_rule_list",
+      "entity_type": "tenable__tenable_accept_risk_rule",
+      "read_by": "main",
+      "required": false,
+      "fields": {
+        "rule_id": "id",
+        "repository_id": "repository.id",
+        "organization_id": "organization.id",
+        "user_id": "user.id",
+        "plugin_id": "plugin.id",
+        "host_type": "hostType",
+        "host_value": "hostValue",
+        "port": "port",
+        "protocol": "protocol",
+        "expires": "expires",
+        "status": "status",
+        "comments": "comments",
+        "created_time": "createdTime",
+        "modified_time": "modifiedTime"
+      },
+      "withdrawable": true,
+      "edges": [
+        {
+          "edge_type": "COVERS_PLUGIN__tenable",
+          "to": "plugin",
+          "from_field": "plugin.id"
+        },
+        {
+          "edge_type": "COVERS_REPOSITORY__tenable",
+          "to": "repository",
+          "from_field": "repository.id"
+        },
+        {
+          "edge_type": "COVERS_ASSET_LIST__tenable",
+          "to": "asset_list",
+          "from_field": "hostValue",
+          "when": {
+            "hostType": "asset"
+          }
+        }
+      ]
+    },
+    {
+      "id": "recast_risk_rules",
+      "description": "Recast-risk rules (req-tenable-risk-rules).",
+      "operation": "recast_risk_rule_list",
+      "entity_type": "tenable__tenable_recast_risk_rule",
+      "read_by": "main",
+      "required": false,
+      "fields": {
+        "rule_id": "id",
+        "repository_id": "repository.id",
+        "organization_id": "organization.id",
+        "user_id": "user.id",
+        "plugin_id": "plugin.id",
+        "host_type": "hostType",
+        "host_value": "hostValue",
+        "port": "port",
+        "protocol": "protocol",
+        "expires": "expires",
+        "status": "status",
+        "comments": "comments",
+        "created_time": "createdTime",
+        "modified_time": "modifiedTime",
+        "new_severity": "newSeverity",
+        "rule_order": "order"
+      },
+      "withdrawable": true,
+      "edges": [
+        {
+          "edge_type": "COVERS_PLUGIN__tenable",
+          "to": "plugin",
+          "from_field": "plugin.id"
+        },
+        {
+          "edge_type": "COVERS_REPOSITORY__tenable",
+          "to": "repository",
+          "from_field": "repository.id"
+        },
+        {
+          "edge_type": "COVERS_ASSET_LIST__tenable",
+          "to": "asset_list",
+          "from_field": "hostValue",
+          "when": {
+            "hostType": "asset"
+          }
+        }
+      ]
+    },
+    {
+      "id": "asset_lists",
+      "description": "Asset list definitions; membership is not read (req-tenable-asset-lists).",
+      "operation": "asset_list",
+      "entity_type": "tenable__tenable_asset_list",
+      "read_by": "main",
+      "required": false,
+      "fields": {
+        "asset_id": "id",
+        "asset_uuid": "uuid",
+        "name": "name",
+        "description": "description",
+        "asset_type": "type",
+        "defined_ips": "definedIPs",
+        "defined_dns_names": "definedDNSNames",
+        "rules": "rules",
+        "combinations": "combinations",
+        "tags": "tags",
+        "created_time": "createdTime",
+        "modified_time": "modifiedTime"
+      },
+      "withdrawable": true,
+      "edges": []
+    }
+  ]
+}

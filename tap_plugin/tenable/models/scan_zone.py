@@ -22,6 +22,8 @@ class TenableScanZone(TenableNode):
     """
 
     ENTITY_TYPE: ClassVar[str] = "tenable__tenable_scan_zone"
+    # 2: no edge joins a run to its console or what it read (owner ruling 2026-11-25); see model_links.
+    MODEL_VERSION: ClassVar[int] = 2
     ENTITY_NAME: ClassVar[str] = "Tenable Scan Zone"
     ENTITY_DESCRIPTION: ClassVar[str] = "A Security Center scan zone: a named group of scanners and the address ranges it covers."
     ENTITY_ICON: ClassVar[str] = "tenable-scan-zone"
@@ -29,9 +31,7 @@ class TenableScanZone(TenableNode):
     NATURAL_KEY: ClassVar[tuple[str, ...]] = ("instance_key", "zone_id")
     EVENT_TIME = Interval(start="created_time", kind="created", reader=TENABLE_EPOCH)
 
-    OUTBOUND_EDGES: ClassVar[list[dict[str, Any]]] = [
-        {"nodes": [{"type": "tenable__tenable_scan_run"}], "edges": [{"type": "LAST_SEEN_IN_RUN__tenable"}]},
-    ]
+    OUTBOUND_EDGES: ClassVar[list[dict[str, Any]]] = []
     INBOUND_EDGES: ClassVar[list[dict[str, Any]]] = [
         {"nodes": [{"type": "tenable__tenable_scanner"}], "edges": [{"type": "IN_SCAN_ZONE__tenable"}]},
     ]

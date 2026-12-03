@@ -2,11 +2,26 @@
 
 ``name`` is derived from this module's package path and ``label`` / ``verbose_name`` come
 from tap-plugin.toml (slug / name); nothing is authored here (req-tap-plugin-manifest-v0-scaffold).
-The collector registers in ``ready()`` once it exists (req-tenable-transport).
+The collector registers in ``ready()`` (req-tenable-scanner-run).
 """
 
 from tap_plugins.base import TapPluginConfig
 
 
 class TenableConfig(TapPluginConfig):
-    pass
+    def ready(self) -> None:
+        # Base ready() loads tap-plugin.toml and registers the plugin's models/edges.
+        super().ready()
+
+        # Inside ready(), not at module top, so loading the app stays light.
+        from tap_cares.registry import register_collector
+
+        from tap_plugin.tenable.collectors.tenable_collector.collector import TenableCollector
+
+        register_collector(
+            key="tenable",
+            cls=TenableCollector,
+            scope="tenable",
+            name="Tenable Security Center",
+            description="Reads every configured Tenable Security Center through an allowlist of read-only requests and holds what it returns as Tenable returns it. Meant to run with reconcile authority armed.",
+        )

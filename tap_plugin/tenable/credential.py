@@ -1,10 +1,11 @@
-"""The Tenable credential envelopes: validation, instance identity, discovery (req-tenable-connection).
+"""The Tenable credential envelopes and run settings: validation, instance identity, discovery.
 
 Each Security Center instance has one main envelope (scope ``tenable``, kind ``tenable_sc_credential``)
 and, optionally, one administrator envelope (kind ``tenable_sc_admin_credential``) used only for
-the inventory reads. This module is the consumer-side check the secrets spec leaves to the consumer
-(``req-tap-cares-secrets-validation``). It validates ``data`` against the plugin's own schemas,
-derives the instance key and finds every envelope in the scope.
+the inventory reads (req-tenable-connection). An envelope holds only what reaching the instance needs;
+what a run reads is its run configuration's settings (req-tenable-run-configuration), validated here
+by :func:`settings_from` and attached with :meth:`Credential.with_settings`. This module is the
+consumer-side check the secrets spec leaves to the consumer (``req-tap-cares-secrets-validation``).
 
 It imports no Django and no ``tap_*`` app beyond core's settings-free ``tap.runtime_secrets``, so
 the observation command can run from a bare checkout. The keys live only in :class:`Keys`, whose
@@ -14,7 +15,7 @@ the observation command can run from a bare checkout. The keys live only in :cla
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -30,14 +31,51 @@ ADMIN_KIND = "tenable_sc_admin_credential"
 SCHEMAS = Path(__file__).resolve().parent / "schemas"
 SCHEMA_PATH = SCHEMAS / f"{KIND}.schema.json"
 ADMIN_SCHEMA_PATH = SCHEMAS / f"{ADMIN_KIND}.schema.json"
-
-DEFAULT_SCAN_RESULT_WINDOW_DAYS = 30
-DEFAULT_FEED_STALE_DAYS = 7
+SETTINGS_SCHEMA_PATH = SCHEMAS / "tenable_settings.schema.json"
 
 # What replaces a key found in text an instance returned. The first candidate that contains no
 # form of a key is used, so a key can never survive inside its own marker.
 REDACTED = "[REDACTED:credential]"
 _MARKERS = (REDACTED, "[redacted]", "[#]", "#", "█", "")
+
+
+class SettingsError(Exception):
+    """A run configuration's settings cannot be used. The message names where, never a value."""
+
+
+@dataclass(frozen=True)
+class Settings:
+    """What one run configuration says a run reads (req-tenable-run-configuration)."""
+
+    network_name: str
+    scope: dict[str, Any]
+    scan_result_window_days: int
+    feed_stale_days: int
+
+
+def credential_schema() -> dict[str, Any]:
+    """The main envelope's data schema, which the collector declares for its configurations' secret_ref (SECRET_KINDS)."""
+    return _schema(SCHEMA_PATH)
+
+
+def settings_schema() -> dict[str, Any]:
+    """The run configuration's settings schema, as the collector declares it (CONFIG_SCHEMA)."""
+    return _schema(SETTINGS_SCHEMA_PATH)
+
+
+def settings_from(data: Any) -> Settings:
+    """Validate a configuration's settings and build :class:`Settings`; raises SettingsError."""
+    try:
+        jsonschema.validate(data, settings_schema())
+    except jsonschema.ValidationError as exc:
+        where = "/".join(str(p) for p in exc.absolute_path) or "(settings)"
+        raise SettingsError(f"the settings do not match the tenable settings schema at {where} ({exc.validator})") from None
+    return Settings(
+        network_name=data["network_name"],
+        scope=dict(data["scope"]),
+        scan_result_window_days=data["scan_result_window_days"],
+        feed_stale_days=data["feed_stale_days"],
+    )
 
 
 class CredentialError(Exception):
@@ -119,19 +157,38 @@ class AdminCredential:
 
 @dataclass(frozen=True)
 class Credential:
-    """One validated Security Center instance: where it is, how to reach it and what to read."""
+    """One validated Security Center instance: where it is and how to reach it, and once a run's
+    settings are attached (:meth:`with_settings`), what to read."""
 
     qualified: str
     key: str
     instance_key: str
     ssl_verify: bool
     ca_bundle: str | None
-    network_name: str
-    scope: dict[str, Any]
-    scan_result_window_days: int
-    feed_stale_days: int
     keys: Keys = field(repr=False)
     admin: AdminCredential | None = None
+    settings: Settings | None = None
+
+    def _settings(self) -> Settings:
+        if self.settings is None:
+            raise SettingsError(f"{self.qualified}: no run settings are attached")
+        return self.settings
+
+    @property
+    def network_name(self) -> str:
+        return self._settings().network_name
+
+    @property
+    def scope(self) -> dict[str, Any]:
+        return self._settings().scope
+
+    @property
+    def scan_result_window_days(self) -> int:
+        return self._settings().scan_result_window_days
+
+    @property
+    def feed_stale_days(self) -> int:
+        return self._settings().feed_stale_days
 
     @property
     def plaintext(self) -> bool:
@@ -168,19 +225,10 @@ class Credential:
         return data, count
 
     def with_admin(self, admin: AdminCredential | None) -> Credential:
-        return Credential(
-            qualified=self.qualified,
-            key=self.key,
-            instance_key=self.instance_key,
-            ssl_verify=self.ssl_verify,
-            ca_bundle=self.ca_bundle,
-            network_name=self.network_name,
-            scope=self.scope,
-            scan_result_window_days=self.scan_result_window_days,
-            feed_stale_days=self.feed_stale_days,
-            keys=self.keys,
-            admin=admin,
-        )
+        return replace(self, admin=admin)
+
+    def with_settings(self, settings: Settings) -> Credential:
+        return replace(self, settings=settings)
 
     def __repr__(self) -> str:
         return f"Credential(qualified={self.qualified!r}, instance_key={self.instance_key!r}, admin={self.admin is not None})"
@@ -229,10 +277,6 @@ def credential_from_envelope(envelope: SecretEnvelope) -> Credential:
         instance_key=instance_key,
         ssl_verify=data.get("ssl_verify", True),
         ca_bundle=data.get("ca_bundle"),
-        network_name=data["network_name"],
-        scope=dict(data.get("scope", {})),
-        scan_result_window_days=data.get("scan_result_window_days", DEFAULT_SCAN_RESULT_WINDOW_DAYS),
-        feed_stale_days=data.get("feed_stale_days", DEFAULT_FEED_STALE_DAYS),
         keys=Keys(data["access_key"], data["secret_key"]),
     )
 
@@ -274,6 +318,16 @@ def _pair(main: list[Credential], admins: list[AdminCredential], errors: list[Cr
         else:
             out.append(credential.with_admin(candidates[0] if candidates else None))
     return out
+
+
+def pair_one(main: Credential, admins: list[AdminCredential]) -> tuple[Credential, list[CredentialError]]:
+    """``main`` with the administrator envelope whose ``for_key`` names it, if exactly one fits.
+
+    An administrator envelope pointing elsewhere is not this configuration's concern and is ignored.
+    """
+    errors: list[CredentialError] = []
+    paired = _pair([main], [a for a in admins if a.for_key == main.key], errors)
+    return paired[0], errors
 
 
 def discover(root: Path) -> tuple[list[Credential], list[CredentialError]]:

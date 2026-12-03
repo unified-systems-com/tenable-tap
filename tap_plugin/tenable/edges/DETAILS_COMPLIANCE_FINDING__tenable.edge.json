@@ -1,0 +1,17 @@
+{
+  "slug": "DETAILS_COMPLIANCE_FINDING__tenable",
+  "name": "Details Compliance Finding",
+  "description": "A Tenable finding details compliance_core's neutral finding for its host and a CVE its plugin names: the one neutral finding per observed host and CVE (req-tenable-neutral), so several Tenable results naming one CVE on one host each point at the same neutral finding. Tenable's finding keeps everything Tenable returned; the neutral one is the shape every scanner shares. The target is closed to compliance_core's finding type, declared in depends_on as a vocabulary dependency.",
+  "sources": [
+    "tenable__tenable_finding"
+  ],
+  "targets": [
+    "compliance_core__compliance_finding"
+  ],
+  "identity": {
+    "discriminators": []
+  },
+  "default_dimensions": {
+    "tenable.area": "finding"
+  }
+}

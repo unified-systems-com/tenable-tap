@@ -23,6 +23,8 @@ class TenableSecurityCenter(TenableNode):
     """
 
     ENTITY_TYPE: ClassVar[str] = "tenable__tenable_security_center"
+    # 2: no edge joins a run to its console or what it read (owner ruling 2026-11-25); see model_links.
+    MODEL_VERSION: ClassVar[int] = 2
     ENTITY_NAME: ClassVar[str] = "Tenable Security Center"
     ENTITY_DESCRIPTION: ClassVar[str] = (
         "One Tenable Security Center console: the source every Tenable scan run, repository, scanner "
@@ -36,7 +38,6 @@ class TenableSecurityCenter(TenableNode):
     # The console is only ever the far end.
     OUTBOUND_EDGES: ClassVar[list[dict[str, Any]]] = []
     INBOUND_EDGES: ClassVar[list[dict[str, Any]]] = [
-        {"nodes": [{"type": "tenable__tenable_scan_run"}], "edges": [{"type": "RUN_OF_SECURITY_CENTER__tenable"}]},
         {"nodes": [{"type": "tenable__tenable_repository"}], "edges": [{"type": "HELD_BY_SECURITY_CENTER__tenable"}]},
         {"nodes": [{"type": "tenable__tenable_scan_result"}], "edges": [{"type": "RESULT_OF_SECURITY_CENTER__tenable"}]},
         {"nodes": [{"type": "tenable__tenable_scanner"}], "edges": [{"type": "MANAGED_BY_SECURITY_CENTER__tenable"}]},
@@ -66,7 +67,7 @@ class TenableSecurityCenter(TenableNode):
     )
     network_name = models.CharField(
         max_length=255,
-        help_text="The network this console's results come from, as declared in its credential envelope: a value of computing_core's tap.computing.network_name dimension.",
+        help_text="The network this console's results come from, as declared in its run configuration's settings: a value of computing_core's tap.computing.network_name dimension.",
     )
 
     class Meta(TenableNode.Meta):

@@ -1,0 +1,370 @@
+"""Findings, plugins and resolution end to end against a canned console (slice 2b).
+
+No socket is opened; the import is the real GRIFT importer. Records are shaped from Tenable's
+documented vulndetails examples, not recorded from an instance.
+"""
+
+import functools
+import json
+import socket
+
+import pytest
+import tap_plugin.tenable.models  # noqa: F401 — trigger model registration
+
+from tap_grid.models import Edge
+from tap_plugin.tenable.collectors.tenable_collector import collector as collector_module
+from tap_plugin.tenable.collectors.tenable_collector import results as results_module
+from tap_plugin.tenable.collectors.tenable_collector.collector import TenableCollector
+from tap_plugin.tenable.models import TenableFinding, TenableObservedHost, TenablePlugin, TenableRepository, TenableScanRun
+from tap_plugin.tenable.tests.fakes import FakeAdapter, envelope_payload, install_secrets, no_sleep, ok, raw, run_collector, sealed, write_envelope
+from tap_plugin.tenable.transport import SecurityCenterClient
+
+NOW = 1_800_000_000
+DAY = 86400
+
+
+def record(plugin="19506", ip="10.0.0.5", port="443", uniqueness="repositoryID,ip,dnsName", repo="1", **over):
+    base = {
+        "pluginID": plugin, "port": port, "protocol": "TCP", "ip": ip, "dnsName": "web01.corp.example", "hostUniqueness": uniqueness,
+        "hostUUID": "h-1", "repository": {"id": repo, "name": "main"}, "severity": {"id": "3", "name": "High"},
+        "firstSeen": str(NOW - 10 * DAY), "lastSeen": str(NOW - DAY), "pluginText": "<plugin_output>x</plugin_output>",
+        "cve": "CVE-2026-0001,CVE-2026-0002", "pluginName": "Name of " + plugin,
+    }
+    base.update(over)
+    return base
+
+
+#: The inventory lists the manifest reads, each answered empty (the asset and scan-result lists are {usable: []}).
+INVENTORY_PATHS = {
+    "/rest/pluginFamily": [],
+    "/rest/scanner": [],
+    "/rest/passivescanner": [],
+    "/rest/zone": [],
+    "/rest/scanResult": {"usable": []},
+    "/rest/acceptRiskRule": [],
+    "/rest/recastRiskRule": [],
+    "/rest/asset": {"usable": [], "manageable": []},
+}
+
+
+class Console:
+    """One console with repository 1 (IPv4); each view's records can be changed between runs."""
+
+    def __init__(self):
+        self.views = {"cumulative": [record()], "patched": []}
+        self.failing = set()
+        self.invalid = set()
+        self.plugins = {"19506": {"id": "19506", "name": "Nessus Scan Information", "type": "active", "family": {"id": "11"}, "cvssV3BaseScore": "7.5"}}
+        self.repositories = [{"id": "1", "name": "main", "dataFormat": "IPv4", "activeVulnsLifetime": "365"}]
+
+    def adapter(self):
+        def analysis(sent):
+            view = sent.body["sourceType"]
+            if view in self.failing:
+                return raw(500, json.dumps({"error_code": 1, "error_msg": "x"}))
+            if view in self.invalid:
+                return ok({"results": "not a list"})
+            start, end = sent.body["startOffset"], sent.body["endOffset"]
+            page = self.views[view][start:end]
+            return ok({"totalRecords": str(len(self.views[view])), "results": page})
+
+        def plugin(sent):
+            pid = sent.path.rsplit("/", 1)[-1]
+            return ok(self.plugins[pid]) if pid in self.plugins else raw(404, json.dumps({"error_code": 404, "error_msg": "no"}))
+
+        routes = {
+            ("GET", "/rest/status"): [ok({})],
+            ("GET", "/rest/currentUser"): [ok({"id": "7", "role": {"id": "3"}, "group": {"id": "2"}, "organization": {"id": "1"}})],
+            ("GET", "/rest/currentOrganization"): [ok({"id": "1", "zones": []})],
+            ("GET", "/rest/feed"): [ok({"active": {"updateTime": str(NOW)}, "passive": {"updateTime": str(NOW)}})],
+            ("GET", "/rest/repository"): lambda sent: ok(self.repositories),
+            ("POST", "/rest/analysis"): analysis,
+            # Every inventory list answers, empty, so the console's scope ends complete (req-tenable-run-report-1)
+            # and a run of tap's real path reaches reconcile.
+            **{("GET", path): [ok(empty)] for path, empty in INVENTORY_PATHS.items()},
+        }
+        adapter = FakeAdapter(routes=routes)
+        for pid in ("19506", "10863", "1", "2"):
+            adapter.routes[("GET", f"/rest/plugin/{pid}")] = plugin
+        return adapter
+
+
+@pytest.fixture(autouse=True)
+def no_sockets(monkeypatch):
+    def refuse(*a, **k):
+        raise AssertionError("these tests must not open a socket")
+
+    monkeypatch.setattr(socket.socket, "connect", refuse)
+    monkeypatch.setattr(socket, "create_connection", refuse)
+    monkeypatch.setattr(results_module, "now", lambda: NOW)
+
+
+@pytest.fixture
+def secrets(tmp_path, monkeypatch):
+    write_envelope(tmp_path, envelope_payload("sc-one"))
+    install_secrets(monkeypatch, tmp_path, collector_module)
+    return tmp_path
+
+
+def run(monkeypatch, console):
+    monkeypatch.setattr(collector_module, "SecurityCenterClient", functools.partial(SecurityCenterClient, sleep=no_sleep()))
+    monkeypatch.setattr(TenableCollector, "TRANSPORT", console.adapter())
+    monkeypatch.setattr(TenableCollector, "_armed", lambda self: True)
+    return RunView(run_collector(TenableCollector))
+
+
+class RunView:
+    """A run's scan-run node, with how the run went read from the report core would store (req-tenable-run-report).
+
+    ``counters`` are the report's component counts, ``warnings`` its warning codes and ``scopes`` its scopes by
+    (kind, key); any other attribute is the node's.
+    """
+
+    def __init__(self, collector):
+        self.collector = collector
+        self.node = TenableScanRun.objects.get(run_id=str(collector.config.collection_job_entity_id))
+        done = sealed(collector)
+        self.conclusion = done.conclusion
+        self.counters = done.report["counts"]["component"]
+        self.warnings = [{"code": code} for code in done.report["counts"]["diagnostics"]["warn"]["by_code"]]
+        self.scopes = {(s["kind"], s["key"]): s for s in done.report["scopes"]}
+
+    def __getattr__(self, name):
+        return getattr(self.node, name)
+
+
+def finding(**filters):
+    return TenableFinding.objects.get(**filters)
+
+
+def live(edge_type):
+    return Edge.objects.filter(edge_type=edge_type, entity__deleted_at__isnull=True)
+
+
+@pytest.mark.django_db
+class TestFindings:
+    @pytest.mark.spec("req-tenable-findings-1")
+    @pytest.mark.spec("req-tenable-observed-host-1")
+    def test_one_finding_per_assertion_across_runs_with_its_host(self, secrets, monkeypatch):
+        console = Console()
+        run(monkeypatch, console)
+        run(monkeypatch, console)
+        (row,) = TenableFinding.objects.all()
+        assert row.state == "current" and row.plugin_id == "19506" and row.port == "443" and row.protocol == "TCP"
+        assert TenableObservedHost.objects.get().host_key == row.host_key
+        assert live("ABOUT_HOST__tenable").count() == 1 and live("ABOUT_PLUGIN__tenable").count() == 1
+
+    @pytest.mark.spec("req-tenable-plugin-1")
+    @pytest.mark.spec("req-tenable-plugin-5")
+    def test_one_plugin_node_holds_the_cve_string_and_findings_hold_none(self, secrets, monkeypatch):
+        console = Console()
+        console.views["cumulative"] = [record(), record(ip="10.0.0.6", dnsName="web02.corp.example")]
+        run(monkeypatch, console)
+        plugin = TenablePlugin.objects.get()
+        assert plugin.cve == "CVE-2026-0001,CVE-2026-0002" and plugin.read_state == "read" and plugin.cvss_v3_base_score == "7.5"
+        assert TenableFinding.objects.count() == 2 and not hasattr(TenableFinding, "cve")
+
+    @pytest.mark.spec("req-tenable-plugin-4")
+    def test_an_unread_plugin_is_still_written_from_its_findings(self, secrets, monkeypatch):
+        console = Console()
+        console.views["cumulative"] = [record(plugin="10863")]
+        last = run(monkeypatch, console)
+        plugin = TenablePlugin.objects.get()
+        assert (plugin.read_state, plugin.name) == ("not_read", "Name of 10863") and last.counters["plugins_not_read"] == 1
+        assert TenableFinding.objects.count() == 1
+
+    @pytest.mark.spec("req-tenable-findings-3")
+    def test_an_unkeyable_entry_is_counted_and_blocks_resolution(self, secrets, monkeypatch):
+        console = Console()
+        run(monkeypatch, console)
+        console.views["cumulative"] = [record(dnsName=None)]
+        last = run(monkeypatch, console)
+        assert last.counters["entries_not_stored"] == 1 and finding().state == "current"
+
+    @pytest.mark.spec("req-tenable-scanner-run-5")
+    def test_a_repeated_assertion_is_stored_once_and_counted(self, secrets, monkeypatch):
+        console = Console()
+        console.views["cumulative"] = [record(), record()]
+        last = run(monkeypatch, console)
+        assert TenableFinding.objects.count() == 1 and last.counters["duplicate_assertions"] == 1
+
+    @pytest.mark.spec("req-tenable-repository-2")
+    def test_the_observation_path_follows_the_plugin_and_the_repository(self, secrets, monkeypatch):
+        console = Console()
+        console.plugins["10863"] = {"id": "10863", "type": "passive"}
+        console.views["cumulative"] = [record(), record(plugin="10863", port="80")]
+        run(monkeypatch, console)
+        assert {f.plugin_id: f.observation_path for f in TenableFinding.objects.all()} == {"19506": "network", "10863": "passive"}
+
+
+@pytest.mark.django_db
+class TestResolution:
+    @pytest.mark.spec("req-tenable-mitigation-2")
+    def test_a_patched_result_is_resolved_as_tenable_mitigated(self, secrets, monkeypatch):
+        console = Console()
+        console.views = {"cumulative": [], "patched": [record(lastMitigated=str(NOW - DAY), hasBeenMitigated="1")]}
+        run(monkeypatch, console)
+        row = finding()
+        assert (row.state, row.resolution_source, row.last_mitigated) == ("resolved", "tenable_mitigated", str(NOW - DAY))
+
+    @pytest.mark.spec("req-tenable-mitigation-3")
+    def test_a_result_in_both_views_is_current(self, secrets, monkeypatch):
+        console = Console()
+        console.views["patched"] = [record()]
+        run(monkeypatch, console)
+        assert finding().state == "current"
+
+    @pytest.mark.spec("req-tenable-states-3")
+    @pytest.mark.spec("req-tenable-states-5")
+    def test_a_result_no_longer_reported_resolves_and_a_returning_one_reopens(self, secrets, monkeypatch):
+        console = Console()
+        run(monkeypatch, console)
+        console.views["cumulative"] = []
+        run(monkeypatch, console)
+        row = finding()
+        assert (row.state, row.resolution_source, row.plugin_text) == ("resolved", "not_reported", "<plugin_output>x</plugin_output>")
+        console.views["cumulative"] = [record()]
+        run(monkeypatch, console)
+        assert (finding().state, finding().resolution_source) == ("current", None)
+
+    @pytest.mark.spec("req-tenable-probe-4")
+    def test_a_changed_credential_view_resolves_nothing_by_absence(self, secrets, monkeypatch):
+        console = Console()
+        run(monkeypatch, console)
+        console.views["cumulative"] = []
+        console.repositories.append({"id": "2", "name": "new", "dataFormat": "IPv4"})
+        changed = run(monkeypatch, console)
+        assert {"code": "CREDENTIAL_VIEW_CHANGED"} in changed.warnings and finding().state == "current"
+        unchanged = run(monkeypatch, console)
+        assert {"code": "CREDENTIAL_VIEW_CHANGED"} not in unchanged.warnings and finding().resolution_source == "not_reported"
+
+    @pytest.mark.spec("req-tenable-states-6")
+    def test_past_the_lifetime_is_aged_out_not_fixed(self, secrets, monkeypatch):
+        console = Console()
+        console.views["cumulative"] = [record(), record(ip="10.0.0.9", dnsName="old.corp.example", lastSeen=str(NOW - 366 * DAY))]
+        run(monkeypatch, console)
+        console.views["cumulative"] = []
+        run(monkeypatch, console)
+        assert {f.ip: f.resolution_source for f in TenableFinding.objects.all()} == {"10.0.0.5": "not_reported", "10.0.0.9": "aged_out"}
+
+    @pytest.mark.spec("req-tenable-mitigation-4")
+    @pytest.mark.spec("req-tenable-states-1")
+    def test_a_failed_patched_read_blocks_the_fallback(self, secrets, monkeypatch):
+        console = Console()
+        run(monkeypatch, console)
+        console.views["cumulative"] = []
+        console.failing = {"patched"}
+        last = run(monkeypatch, console)
+        assert finding().state == "current"
+        repository = last.scopes[("repository", "1")]
+        assert (repository["status"], repository["reason"]) == ("partial", "view_not_read") and last.conclusion == "partial"
+
+    @pytest.mark.spec("req-tenable-mitigation-5")
+    @pytest.mark.spec("req-tenable-scope-3")
+    def test_a_filtered_run_honours_tenable_mitigated_and_resolves_nothing_by_absence(self, tmp_path, monkeypatch):
+        write_envelope(tmp_path, envelope_payload("sc-one", scope={"min_severity": 2}))
+        install_secrets(monkeypatch, tmp_path, collector_module)
+        console = Console()
+        console.views["cumulative"] = [record(), record(ip="10.0.0.6", dnsName="b.corp.example")]
+        run(monkeypatch, console)
+        console.views = {"cumulative": [], "patched": [record(ip="10.0.0.6", dnsName="b.corp.example")]}
+        run(monkeypatch, console)
+        assert {f.ip: (f.state, f.resolution_source) for f in TenableFinding.objects.all()} == {"10.0.0.5": ("current", None), "10.0.0.6": ("resolved", "tenable_mitigated")}
+
+    @pytest.mark.spec("req-tenable-states-8")
+    @pytest.mark.spec("req-tenable-findings-12")
+    def test_a_host_uniqueness_change_resolves_nothing_then_resolves_the_old_keys_as_identity_changed(self, secrets, monkeypatch):
+        console = Console()
+        run(monkeypatch, console)
+        console.views["cumulative"] = [record(uniqueness="repositoryID,hostUUID")]
+        changed = run(monkeypatch, console)
+        assert {"code": "HOST_UNIQUENESS_CHANGED"} in changed.warnings
+        assert set(TenableFinding.objects.values_list("state", flat=True)) == {"current"}
+        run(monkeypatch, console)
+        old = TenableFinding.objects.get(host_uniqueness="repositoryID,ip,dnsName")
+        assert (old.state, old.resolution_source) == ("resolved", "identity_changed")
+        assert TenableRepository.objects.get().host_uniqueness == "repositoryID,hostUUID"
+
+    @pytest.mark.spec("req-tenable-findings-12")
+    def test_a_read_mixing_host_uniqueness_lists_resolves_nothing_and_keeps_the_stored_list(self, secrets, monkeypatch):
+        """The old list in the majority must not hide the new one (AI review on #25)."""
+        console = Console()
+        console.views["cumulative"] = [record(), record(ip="10.0.0.6", dnsName="b.corp.example")]
+        run(monkeypatch, console)
+        console.views["cumulative"] = [record(), record(ip="10.0.0.7", dnsName="c.corp.example"), record(ip="10.0.0.8", uniqueness="repositoryID,hostUUID", hostUUID="h-8")]
+        mixed = run(monkeypatch, console)
+        assert {"code": "HOST_UNIQUENESS_CHANGED"} in mixed.warnings
+        assert finding(ip="10.0.0.6").state == "current"
+        assert TenableRepository.objects.get().host_uniqueness == "repositoryID,ip,dnsName"
+
+    @pytest.mark.spec("req-tenable-findings-12")
+    def test_a_reordered_list_in_the_same_read_is_the_same_list(self, secrets, monkeypatch):
+        console = Console()
+        console.views["cumulative"] = [record(), record(ip="10.0.0.6", dnsName="b.corp.example")]
+        run(monkeypatch, console)
+        console.views["cumulative"] = [record(), record(ip="10.0.0.7", dnsName="c.corp.example"), record(ip="10.0.0.8", dnsName="d.corp.example", uniqueness="dnsName,ip,repositoryID")]
+        last = run(monkeypatch, console)
+        assert {"code": "HOST_UNIQUENESS_CHANGED"} not in last.warnings
+        assert (finding(ip="10.0.0.6").state, finding(ip="10.0.0.6").resolution_source) == ("resolved", "not_reported")
+
+    @pytest.mark.spec("req-tenable-plugin-7")
+    def test_a_cve_disagreement_keeps_every_cve_and_resolves_nothing(self, secrets, monkeypatch):
+        """A minority CVE string must not vanish, and absence proves nothing while it disagrees (AI review on #25)."""
+        from tap_plugin.compliance_core.models import ComplianceVulnerability
+
+        console = Console()
+        console.views["cumulative"] = [record(), record(ip="10.0.0.6", dnsName="b.corp.example")]
+        run(monkeypatch, console)
+        console.views["cumulative"] = [
+            record(cve="CVE-2026-0001"),
+            record(ip="10.0.0.7", dnsName="c.corp.example", cve="CVE-2026-0001"),
+            record(ip="10.0.0.8", dnsName="d.corp.example", cve="CVE-2026-0003"),
+        ]
+        last = run(monkeypatch, console)
+        assert last.counters["cve_disagreements"] == 1
+        assert TenablePlugin.objects.get().cve == "CVE-2026-0001, CVE-2026-0003"
+        assert "CVE-2026-0003" in set(ComplianceVulnerability.objects.values_list("vuln_id", flat=True))
+        assert finding(ip="10.0.0.6").state == "current"
+
+
+@pytest.mark.django_db
+class TestContractAndPaging:
+    @pytest.mark.spec("req-tenable-response-contract-1")
+    @pytest.mark.spec("req-tenable-states-4")
+    def test_a_page_that_fails_the_contract_is_not_read_and_resolves_nothing(self, secrets, monkeypatch):
+        console = Console()
+        run(monkeypatch, console)
+        console.invalid = {"cumulative"}
+        last = run(monkeypatch, console)
+        assert finding().state == "current"
+        repository = last.scopes[("repository", "1")]
+        assert repository["status"] == "partial" and "contract" in repository["message"]
+
+    @pytest.mark.spec("req-tenable-response-contract-3")
+    def test_the_walk_ends_on_a_short_page_not_on_the_total(self, secrets, monkeypatch):
+        monkeypatch.setattr(results_module, "PAGE_SIZE", 2)
+        console = Console()
+        console.views["cumulative"] = [record(ip=f"10.0.0.{i}", dnsName=f"h{i}.corp.example") for i in range(5)]
+        run(monkeypatch, console)
+        assert TenableFinding.objects.count() == 5
+
+    @pytest.mark.spec("req-tenable-scope-6")
+    def test_the_record_ceiling_is_a_recorded_stop_that_resolves_nothing(self, tmp_path, monkeypatch):
+        write_envelope(tmp_path, envelope_payload("sc-one", scope={"max_records": 2}))
+        install_secrets(monkeypatch, tmp_path, collector_module)
+        console = Console()
+        console.views["cumulative"] = [record(ip=f"10.0.0.{i}", dnsName=f"h{i}.corp.example") for i in range(4)]
+        last = run(monkeypatch, console)
+        assert TenableFinding.objects.count() == 2 and last.counters["possibly_truncated"] == 1
+
+
+def test_a_defect_in_the_read_fails_the_run_instead_of_reading_as_a_gap():
+    """Only a failed read or a ceiling marks a view not read; any other exception propagates (AI review on #25)."""
+    from tap_plugin.tenable import scope as scope_module
+
+    class Broken:
+        def analysis(self, body):
+            raise RuntimeError("a bug in this plugin")
+
+    with pytest.raises(RuntimeError, match="a bug"):
+        results_module.walk(Broken(), "1", results_module.CUMULATIVE, scope_module.build({}), "6.4.0", lambda call, what: call())

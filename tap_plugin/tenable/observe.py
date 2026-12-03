@@ -38,8 +38,9 @@ from typing import Any, TextIO, cast
 from requests.adapters import BaseAdapter
 
 from tap_plugin.tenable import analysis, compat
+from tap_plugin.tenable import scope as scope_module
 from tap_plugin.tenable import probe as probe_module
-from tap_plugin.tenable.credential import Credential, discover
+from tap_plugin.tenable.credential import Credential, SettingsError, discover, settings_from
 from tap_plugin.tenable.identity import HOST_UNIQUENESS_COLUMNS
 from tap_plugin.tenable.transport import ADMIN, ALLOWLIST, ReadFailed, Reply, SecurityCenterClient
 
@@ -80,6 +81,7 @@ class Context:
     redactions: int = 0
     counter: int = 0
     probe: probe_module.Probe | None = None
+    scope: scope_module.Scope = field(default_factory=lambda: scope_module.build({}))
 
 
 #: The run's key redaction, applied by ``safe`` before it truncates, so a key cut at the limit
@@ -259,8 +261,12 @@ def fetch(ctx: Context, step: str, operation: str, *, client: SecurityCenterClie
 
 
 def unapplied_scope(credential: Credential) -> list[str]:
-    """The envelope's scope options this command does not apply: every one but ``repository_ids``."""
-    return sorted(k for k in credential.scope if k != "repository_ids")
+    """The envelope's narrowing scope options this command does not apply: those with no Security Center filter.
+
+    The collector applies them to what it reads (``exclude_plugin_ids``); this command cannot, so a
+    saved body could hold what they exclude. ``max_records`` is a safety bound, not a narrowing.
+    """
+    return sorted(k for k in credential.scope if k in scope_module.BY_NAME and scope_module.BY_NAME[k].filter_name is None and scope_module.BY_NAME[k].kind != scope_module.SAFETY)
 
 
 def scoped_repository_ids(ctx: Context) -> list[str] | None:
@@ -272,11 +278,12 @@ def scoped_repository_ids(ctx: Context) -> list[str] | None:
 def query(ctx: Context, step: str, body: dict[str, Any]) -> tuple[Reply | None, ReadFailed | None]:
     """One analysis query; returns the reply or the failure, and records either.
 
-    Every query here is narrowed to the envelope's ``repository_ids`` when it names any: a query
-    that does not already filter on a repository gets the scope's, so no step reads past it.
+    Every query here carries the envelope's scope filters, the same ones the collector sends
+    (req-tenable-scope; ruled 2026-11-13, Q56b). A filter the step already sets for itself (one
+    repository, a probe of the lastSeen form) is left as the step wrote it.
     """
-    ids = scoped_repository_ids(ctx)
     filters = body["query"]["filters"]
+    ids = scoped_repository_ids(ctx)
     if ids is not None:
         named = [f for f in filters if f.get("filterName") == "repositoryIDs"]
         outside = sorted({v for f in named for v in str(f.get("value", "")).split(",") if v and v not in ids})
@@ -285,8 +292,8 @@ def query(ctx: Context, step: str, body: dict[str, Any]) -> tuple[Reply | None, 
             exc = ReadFailed(f"{step}: names a repository outside the envelope's repository_ids scope")
             ctx.lines.append(Line(step, "analysis", "not read", note="outside the envelope's repository_ids scope"))
             return None, exc
-        if not named:
-            filters.insert(0, repo_filter(",".join(ids)))
+    present = {f.get("filterName") for f in filters}
+    filters[0:0] = [f for f in ctx.scope.filters if f["filterName"] not in present]
     try:
         reply = ctx.client.analysis(body)
     except ReadFailed as exc:
@@ -555,11 +562,13 @@ def render(ctx: Context, ledger: list[dict[str, str]], stdout: TextIO) -> None:
         w(f"  WARNING {warning}\n")
     if ctx.probe is not None:
         w(f"  version {version_text(ctx.probe.version)} verdict {ctx.probe.verdict}; warnings: {', '.join(ctx.probe.warnings) or 'none'}\n")
-    scoped = scoped_repository_ids(ctx)
-    w(f"  scope: {'repository_ids ' + ', '.join(safe(i, 12) for i in scoped) if scoped else 'every repository the credential sees'}\n")
-    others = unapplied_scope(ctx.credential)
-    if others:
-        w(f"  WARNING scope options not applied by this command: {', '.join(others)}\n")
+    applied = sorted(name for name in ctx.scope.options if scope_module.BY_NAME[name].filter_name)
+    w(f"  scope: {', '.join(applied) if applied else 'none: every repository the credential sees'}\n")
+    client_side = sorted(name for name in ctx.scope.options if not scope_module.BY_NAME[name].filter_name)
+    if client_side:
+        w(f"  WARNING scope options applied by the collector, not by this command: {', '.join(client_side)}\n")
+    if ctx.scope.assumed:
+        w(f"  NOTE filter formats not yet observed (see each step's status): {', '.join(ctx.scope.assumed)}\n")
     w("\nSteps\n")
     for line in ctx.lines:
         extra = f" records={line.records}" if line.records is not None else ""
@@ -607,13 +616,18 @@ def run(
     stdout: TextIO | None = None,
 ) -> Context:
     stdout = stdout or sys.stdout
+    try:
+        applied_scope = scope_module.build(credential.scope)
+    except scope_module.ScopeError as exc:
+        # Before any client exists: a scope that cannot be applied never widens to everything.
+        raise SystemExit(f"refusing to observe {safe(credential.qualified)}: {safe(exc)}") from None
     kwargs: dict[str, Any] = {"transport": transport}
     if sleep is not None:
         kwargs["sleep"] = sleep
     client = SecurityCenterClient(credential, **kwargs)
     admin = SecurityCenterClient(credential, role=ADMIN, **kwargs) if credential.admin is not None else None
     out_dir = _out_dir(credential, out_root) if save else None
-    ctx = Context(credential, client, admin, out_dir, record_bodies)
+    ctx = Context(credential, client, admin, out_dir, record_bodies, scope=applied_scope)
     token = _redact.set(credential.redact)
     try:
         _observe(ctx)
@@ -649,12 +663,34 @@ def _observe(ctx: Context) -> None:
             ctx.admin.close()
 
 
+def _settings_file(path: Path) -> Path | None:
+    """The settings file the operator named, resolved; None when it is a link, missing, not a regular file, or
+    outside the operator's home directory and the current directory.
+
+    The path is the operator's own argument, read only as JSON settings, but it is still checked like the
+    recordings root: the name given is not followed through a link, and only a regular file is read.
+    """
+    if path.is_symlink():
+        return None
+    resolved = Path(os.path.realpath(path))
+    # Only under the operator's own places: the home directory or where the command was run (Sonar S8707 on #25).
+    bases = [Path(os.path.realpath(Path.home())), Path(os.path.realpath(Path.cwd()))]
+    if not any(resolved.is_relative_to(base) for base in bases):
+        return None
+    return resolved if resolved.is_file() else None
+
+
 def main(argv: list[str] | None = None, *, stdout: TextIO | None = None, out_root: Path | None = None, secrets: Path | None = None, transport: BaseAdapter | None = None, sleep: Callable[[float], None] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m tap_plugin.tenable.observe", description=__doc__.split("\n\n")[0] if __doc__ else None)
     parser.add_argument("--list", action="store_true", help="list the envelopes in scope tenable and exit; sends nothing")
     parser.add_argument("--key", help="the envelope key to observe")
     parser.add_argument("--dry-run", action="store_true", help="print the plan and send nothing")
     parser.add_argument("--record-bodies", action="store_true", help="also save raw bodies (keys replaced); they can hold credentials from plugin output")
+    parser.add_argument(
+        "--settings",
+        type=Path,
+        help="a JSON file holding the run configuration's settings for this instance (network_name, scope, the windows); required to observe, since the envelope holds none of them",
+    )
     args = parser.parse_args(argv)
     stdout = stdout or sys.stdout
     if secrets is None:
@@ -672,16 +708,31 @@ def main(argv: list[str] | None = None, *, stdout: TextIO | None = None, out_roo
     if not chosen:
         stdout.write("no usable envelope with that key (use --list)\n")
         return 2
+    if args.settings is None:
+        # Nothing is assumed: what to read is stated, as a run configuration states it (req-tenable-run-configuration).
+        stdout.write("refused: --settings names the run configuration's settings for this instance; nothing was sent\n")
+        return 2
+    settings_path = _settings_file(args.settings)
+    if settings_path is None:
+        stdout.write("refused: --settings must name a regular file under your home or the current directory, not a link; nothing was sent\n")
+        return 2
+    try:
+        settings = settings_from(json.loads(settings_path.read_text(encoding="utf-8")))
+    except (OSError, ValueError, SettingsError) as exc:
+        # The settings carry no secret, but the message still names only where they failed.
+        stdout.write(f"refused: the settings file cannot be used ({type(exc).__name__}: {safe(exc) if isinstance(exc, SettingsError) else 'unreadable or not JSON'}); nothing was sent\n")
+        return 2
+    chosen = [chosen[0].with_settings(settings)]
     if args.dry_run:
         plan(chosen[0], stdout)
         return 0
     unapplied = unapplied_scope(chosen[0])
     if unapplied:
-        # Said before any request: only repository_ids narrows what this command reads.
+        # Said before any request: these options narrow what the collector keeps, not what this command reads.
         stdout.write(f"WARNING scope options not applied by this command: {', '.join(unapplied)}\n")
         if args.record_bodies:
             # A saved body could hold findings the envelope's scope excludes (AI review on PR 7).
-            stdout.write("refused: --record-bodies needs every scope option applied; observe without it, or narrow by repository_ids only\n")
+            stdout.write("refused: --record-bodies needs every narrowing scope option applied as a filter; observe without it\n")
             return 2
     run(chosen[0], record_bodies=args.record_bodies, out_root=out_root, transport=transport, sleep=sleep, stdout=stdout)
     return 0

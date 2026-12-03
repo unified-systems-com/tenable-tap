@@ -332,7 +332,12 @@ class TestAnalysisAllowlist:
         filters = [analysis.flt(name, "1") for name in sorted(ANALYSIS_FILTERS - {"acceptRiskStatus", "wasVuln"})]
         check_analysis_body(json.dumps(analysis.body("vulndetails", "cumulative", start=0, end=1, filters=filters, version="6.4.0")))
 
-    @pytest.mark.parametrize("name", ["severity", "pluginID", "ip", "dnsName", None])
+    def test_every_scope_filter_is_listed(self):
+        from tap_plugin.tenable import scope
+
+        assert {o.filter_name for o in scope.OPTIONS if o.filter_name} <= ANALYSIS_FILTERS
+
+    @pytest.mark.parametrize("name", ["ip", "dnsName", "sumid", "uuid", None])
     def test_any_other_filter_is_refused_without_echoing_it(self, name):
         body = good_body()
         body["query"]["filters"] = [*body["query"]["filters"], {"filterName": name, "operator": "=", "value": "1"}]
