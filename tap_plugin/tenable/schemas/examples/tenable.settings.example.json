@@ -2,5 +2,6 @@
   "network_name": "REPLACE_WITH_NETWORK_NAME",
   "scope": {},
   "scan_result_window_days": 30,
-  "feed_stale_days": 7
+  "feed_stale_days": 7,
+  "detail_concurrency": 8
 }

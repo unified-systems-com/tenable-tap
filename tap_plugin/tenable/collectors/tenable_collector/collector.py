@@ -27,8 +27,12 @@ Spec: specs/spec-tenable-v0.md (req-tenable-run-configuration, -run-report, -sca
 
 from __future__ import annotations
 
+import queue
+import threading
 import time
 import uuid
+from collections.abc import Callable, Iterable
+from concurrent.futures import ThreadPoolExecutor
 from collections import Counter
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -112,6 +116,83 @@ def _bounded(call: Any, what: str) -> Any:
     return run_with_ceiling(call, READ_CEILING_SECONDS, name=f"tenable-{what}")
 
 
+class _DetailReader:
+    """Single-id detail reads sent up to ``concurrency`` at a time (req-tenable-run-configuration-5, tenable Q79).
+
+    Each worker holds its own client: a client keeps per-attempt state (the session's deadline, pyTenable's
+    timeout), so two reads must never share one. A client goes back to the pool only when its request has
+    really ended, even one the ceiling abandoned, so no more than ``concurrency`` requests are ever in flight.
+    A worker waits at most the ceiling for a free client; the first wait that runs out marks the pool stalled
+    and every read still queued in that call fails at once, so a stalled Security Center costs one ceiling,
+    not one per id. :meth:`close` closes idle clients now and a busy one when its request ends. Replies come
+    back in the order the ids were given, so what a run builds from them does not depend on the concurrency.
+    """
+
+    def __init__(self, make_client: Callable[[], SecurityCenterClient], concurrency: int) -> None:
+        self._make = make_client
+        self._concurrency = concurrency
+        self._made: list[SecurityCenterClient] = []
+        self._idle: queue.SimpleQueue[SecurityCenterClient] = queue.SimpleQueue()
+        self._lock = threading.Lock()
+        self._closed = False
+
+    def _release(self, client: SecurityCenterClient) -> None:
+        """A client whose request has ended: back to the pool, or closed if the reader already is."""
+        with self._lock:
+            if not self._closed:
+                self._idle.put(client)
+                return
+        client.close()
+
+    def read(self, operation: str, ids: Iterable[str], what: str) -> list[Any]:
+        """Each id's reply, or the ReadFailed / CeilingExceeded it raised, in the order of ``ids``."""
+        ids = list(ids)
+        if not ids:
+            return []
+        workers = min(self._concurrency, len(ids))
+        while len(self._made) < workers:  # clients are made once per run and reused by later reads
+            client = self._make()
+            self._made.append(client)
+            self._idle.put(client)
+        stalled = threading.Event()
+
+        def one(path_id: str) -> Any:
+            if stalled.is_set():
+                return CeilingExceeded(f"not sent: every {what} reader was still held by a stalled request")
+            try:
+                client = self._idle.get(timeout=READ_CEILING_SECONDS)
+            except queue.Empty:
+                stalled.set()
+                return CeilingExceeded(f"no {what} reader came free within {READ_CEILING_SECONDS:.0f} seconds")
+
+            def call() -> Any:
+                try:
+                    return client.get(operation, path_id=path_id)
+                finally:
+                    self._release(client)  # only once the request has ended, abandoned or not
+
+            try:
+                return _bounded(call, what)
+            except (ReadFailed, CeilingExceeded) as exc:
+                return exc
+
+        with ThreadPoolExecutor(max_workers=workers, thread_name_prefix=f"tenable-{what}") as pool:
+            return list(pool.map(one, ids))
+
+    def close(self) -> None:
+        """Close every idle client now; a client still serving an abandoned request closes when that request ends."""
+        with self._lock:
+            self._closed = True
+            idle = []
+            while True:
+                try:
+                    idle.append(self._idle.get_nowait())
+                except queue.Empty:
+                    break
+        for client in idle:
+            client.close()
+
+
 def _dimensions(model: Any, instance_key: str) -> dict[str, str]:
     """A node's default dimensions plus the console it came from (tenable.instance)."""
     return {**model.DEFAULT_DIMENSIONS, "tenable.instance": instance_key}
@@ -162,7 +243,11 @@ class TenableCollector(CollectorBase):
 
     # The run configuration (req-tenable-run-configuration, req-tap-cares-runconfig-schema-1).
     CONFIG_SCHEMA: ClassVar[dict[str, Any]] = settings_schema()
-    CONFIG_SCHEMA_VERSION: ClassVar[int] = 1
+    CONFIG_SCHEMA_VERSION: ClassVar[int] = 2
+    # 1 -> 2 added the required detail_concurrency (tenable Q79). The step passes the settings through untouched:
+    # no value is filled in, so a version-1 configuration fails the new schema, naming the field, and refuses to
+    # run until its operator sets it (req-tap-cares-runconfig-schema-migration, explicit over silent defaults).
+    CONFIG_MIGRATIONS: ClassVar[dict[int, Callable[[dict[str, Any]], dict[str, Any]]]] = {2: lambda settings: dict(settings)}
     # Two runs of one configuration read and write the same console's nodes; the second waits.
     OVERLAP_WITHIN_CONFIGURATION: ClassVar[bool] = False
     # Two configurations may name the same envelope (core does not keep secret_ref unique), and two runs of one
@@ -240,6 +325,7 @@ class TenableCollector(CollectorBase):
         console = Scope(CONSOLE, CONSOLE_KEY)
         client = SecurityCenterClient(credential, transport=self.TRANSPORT)
         admin = SecurityCenterClient(credential, role=ADMIN, transport=self.TRANSPORT) if credential.admin is not None else None
+        self._details = _DetailReader(lambda: SecurityCenterClient(credential, transport=self.TRANSPORT), credential.detail_concurrency)
         try:
             try:
                 probed = _bounded(lambda: probe_module.run(client, credential, now=time.time()), "probe")
@@ -270,6 +356,7 @@ class TenableCollector(CollectorBase):
                 self._inventory(ctx, entry, credential, client, admin, probed, instance_key, center_ref, tag, out, read, not_read, warnings, counters)
             self._results(credential, client, probed, applied, instance_key, tag, out, read, not_read, warnings, counters, view_changed="CREDENTIAL_VIEW_CHANGED" in warnings)
         finally:
+            self._details.close()
             client.close()
             if admin is not None:
                 admin.close()
@@ -360,23 +447,31 @@ class TenableCollector(CollectorBase):
                 if str(row[entry.key_field]) not in staged.ids:
                     out.nodes.append(inventory.withdrawn_node(entry, row, f"{tag}:{entry.id}:w{number}", dims))
         if entry.id == "scan_results":
-            self._scanners_of_results(staged, client, instance_key, center_ref, tag, out, not_read)
+            self._scanners_of_results(staged, instance_key, center_ref, tag, out, not_read, counters)
 
-    def _scanners_of_results(self, staged: inventory.Staged, client: SecurityCenterClient, instance_key: str, center_ref: str, tag: str, out: _Instance, not_read: list[dict[str, str]]) -> None:
+    def _scanners_of_results(self, staged: inventory.Staged, instance_key: str, center_ref: str, tag: str, out: _Instance, not_read: list[dict[str, str]], counters: dict[str, int]) -> None:
         """Link each scan result to every scanner its detail record names (req-tenable-scan-result-4).
 
         A scanner the inventory did not return is written from the fields the detail carries; a detail read
-        that fails leaves the result without scanner edges and is counted.
+        that fails leaves the result without scanner edges and is counted. A result Security Center still calls
+        Completed that the grid already holds as Completed with a scanner edge is not read again: a finished
+        scan's scanners do not change, and its stored edges are kept (tenable Q79c).
         """
         scanner_type = "tenable__tenable_scanner"
         known = {n["node"]["scanner_id"] for n in out.nodes if n["entity"]["entity_type"] == scanner_type and n["node"].get("scanner_kind") == "active"}
-        failed = 0
+        status_of = {n["node"]["scan_result_id"]: n["node"].get("status") for n in staged.nodes}
+        finished = store.finished_with_scanners(instance_key)
+        pending = []
         for _entity_type, key, ref in list(staged.observed):
             result_id = key["scan_result_id"]
-            try:
-                # Bound now: the ceiling may abandon this call while the loop moves on.
-                reply = _bounded(lambda rid=result_id: client.get("scan_result", path_id=rid), "scan-result-detail")
-            except (ReadFailed, CeilingExceeded):
+            if status_of.get(result_id) == "Completed" and result_id in finished:
+                counters["scan_result_details_reused"] = counters.get("scan_result_details_reused", 0) + 1
+                continue
+            pending.append((result_id, ref))
+        failed = 0
+        replies = self._details.read("scan_result", (result_id for result_id, _ref in pending), "scan-result-detail")
+        for (result_id, ref), reply in zip(pending, replies, strict=True):
+            if isinstance(reply, (ReadFailed, CeilingExceeded)):
                 failed += 1
                 continue
             progress = reply.response.get("progress") if isinstance(reply.response, dict) else None
@@ -431,24 +526,25 @@ class TenableCollector(CollectorBase):
                 if done.truncated:
                     counters["possibly_truncated"] = counters.get("possibly_truncated", 0) + 1
         every = [r for w in walks.values() for r in w.records]
-        plugins = self._plugins(client, every, instance_key, tag, out, counters)
+        plugins = self._plugins(every, instance_key, tag, out, counters)
         hosts: dict[str, str] = {}
         for repository in repositories:
             self._repository(repository, walks, plugins, hosts, applied, instance_key, tag, out, not_read, warnings, counters, view_changed=view_changed)
 
-    def _plugins(self, client: SecurityCenterClient, records: list[dict[str, Any]], instance_key: str, tag: str, out: _Instance, counters: dict[str, int]) -> dict[str, results.PluginSeen]:
+    def _plugins(self, records: list[dict[str, Any]], instance_key: str, tag: str, out: _Instance, counters: dict[str, int]) -> dict[str, results.PluginSeen]:
         """One plugin node per distinct plugin id the run saw, and the vulnerability records their CVEs name (req-tenable-plugin, req-tenable-neutral-4, -5)."""
         cves = results.distinct_cves(records)
         names = {inventory.as_returned(r.get("pluginID")): inventory.as_returned(r.get("pluginName")) for r in records}
         out_map: dict[str, results.PluginSeen] = {}
         scores: dict[str, dict[str, Any] | None] = {}
         dims = _dimensions(_model(results.PLUGIN), instance_key)
-        for number, plugin_id in enumerate(sorted((p for p in names if p and p.isdigit()), key=int)):
-            try:
-                reply = _bounded(lambda pid=plugin_id: client.get("plugin", path_id=pid), "plugin")
-                response = reply.response if contract.validate("plugin", reply.response) is None else None
-            except (ReadFailed, CeilingExceeded):
+        plugin_ids = sorted((p for p in names if p and p.isdigit()), key=int)
+        replies = self._details.read("plugin", plugin_ids, "plugin")
+        for number, (plugin_id, reply) in enumerate(zip(plugin_ids, replies, strict=True)):
+            if isinstance(reply, (ReadFailed, CeilingExceeded)):
                 response = None
+            else:
+                response = reply.response if contract.validate("plugin", reply.response) is None else None
             if response is None:
                 counters["plugins_not_read"] = counters.get("plugins_not_read", 0) + 1
             seen = cves.get(plugin_id, Counter())

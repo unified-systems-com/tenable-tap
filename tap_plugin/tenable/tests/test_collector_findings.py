@@ -16,7 +16,7 @@ from tap_plugin.tenable.collectors.tenable_collector import collector as collect
 from tap_plugin.tenable.collectors.tenable_collector import results as results_module
 from tap_plugin.tenable.collectors.tenable_collector.collector import TenableCollector
 from tap_plugin.tenable.models import TenableFinding, TenableObservedHost, TenablePlugin, TenableRepository, TenableScanRun
-from tap_plugin.tenable.tests.fakes import FakeAdapter, envelope_payload, install_secrets, no_sleep, ok, raw, run_collector, sealed, write_envelope
+from tap_plugin.tenable.tests.fakes import FakeAdapter, envelope_payload, install_secrets, no_sleep, ok, raw, run_collector, sealed, settings_for, write_envelope
 from tap_plugin.tenable.transport import SecurityCenterClient
 
 NOW = 1_800_000_000
@@ -208,6 +208,20 @@ class TestFindings:
         plugin = TenablePlugin.objects.get()
         assert last.conclusion != "failed" and plugin.name == long_name
         assert plugin.entity.name == long_name[:255]
+
+    @pytest.mark.spec("req-tenable-run-configuration-5")
+    def test_concurrent_plugin_reads_each_land_on_their_own_plugin(self, secrets, monkeypatch):
+        console = Console()
+        ids = [str(n) for n in range(101, 113)]
+        console.views["cumulative"] = [record(plugin=pid, port=str(1000 + n)) for n, pid in enumerate(ids)]
+        adapter = console.adapter()
+        for pid in ids:
+            adapter.routes[("GET", f"/rest/plugin/{pid}")] = lambda sent, pid=pid: ok({"id": pid, "name": f"read {pid}", "type": "active", "family": {"id": "11"}})
+        monkeypatch.setattr(TenableCollector, "TRANSPORT", adapter)
+        monkeypatch.setattr(collector_module, "SecurityCenterClient", functools.partial(SecurityCenterClient, sleep=no_sleep()))
+        monkeypatch.setattr(TenableCollector, "_armed", lambda self: True)
+        run_collector(TenableCollector, settings={**settings_for("sc-one"), "detail_concurrency": 8})
+        assert {p.plugin_id: p.name for p in TenablePlugin.objects.all()} == {pid: f"read {pid}" for pid in ids}
 
 
 @pytest.mark.django_db
