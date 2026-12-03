@@ -28,6 +28,7 @@ Spec: specs/spec-tenable-v0.md (req-tenable-run-configuration, -run-report, -sca
 from __future__ import annotations
 
 import queue
+import threading
 import time
 import uuid
 from collections.abc import Callable, Iterable
@@ -120,10 +121,11 @@ class _DetailReader:
 
     Each worker holds its own client: a client keeps per-attempt state (the session's deadline, pyTenable's
     timeout), so two reads must never share one. A client goes back to the pool only when its request has
-    really ended, even one the ceiling abandoned, so no more than ``concurrency`` requests are ever in flight
-    (AI review on #33). A worker waits at most the ceiling for a free client; past that its read fails as a
-    ceiling, so a stalled Security Center ends the reads instead of hanging the run. Replies come back in the
-    order the ids were given, so what a run builds from them does not depend on the concurrency.
+    really ended, even one the ceiling abandoned, so no more than ``concurrency`` requests are ever in flight.
+    A worker waits at most the ceiling for a free client; the first wait that runs out marks the pool stalled
+    and every read still queued in that call fails at once, so a stalled Security Center costs one ceiling,
+    not one per id. :meth:`close` closes idle clients now and a busy one when its request ends. Replies come
+    back in the order the ids were given, so what a run builds from them does not depend on the concurrency.
     """
 
     def __init__(self, make_client: Callable[[], SecurityCenterClient], concurrency: int) -> None:
@@ -131,6 +133,16 @@ class _DetailReader:
         self._concurrency = concurrency
         self._made: list[SecurityCenterClient] = []
         self._idle: queue.SimpleQueue[SecurityCenterClient] = queue.SimpleQueue()
+        self._lock = threading.Lock()
+        self._closed = False
+
+    def _release(self, client: SecurityCenterClient) -> None:
+        """A client whose request has ended: back to the pool, or closed if the reader already is."""
+        with self._lock:
+            if not self._closed:
+                self._idle.put(client)
+                return
+        client.close()
 
     def read(self, operation: str, ids: Iterable[str], what: str) -> list[Any]:
         """Each id's reply, or the ReadFailed / CeilingExceeded it raised, in the order of ``ids``."""
@@ -142,18 +154,22 @@ class _DetailReader:
             client = self._make()
             self._made.append(client)
             self._idle.put(client)
+        stalled = threading.Event()
 
         def one(path_id: str) -> Any:
+            if stalled.is_set():
+                return CeilingExceeded(f"not sent: every {what} reader was still held by a stalled request")
             try:
                 client = self._idle.get(timeout=READ_CEILING_SECONDS)
             except queue.Empty:
+                stalled.set()
                 return CeilingExceeded(f"no {what} reader came free within {READ_CEILING_SECONDS:.0f} seconds")
 
             def call() -> Any:
                 try:
                     return client.get(operation, path_id=path_id)
                 finally:
-                    self._idle.put(client)  # only once the request has ended, abandoned or not
+                    self._release(client)  # only once the request has ended, abandoned or not
 
             try:
                 return _bounded(call, what)
@@ -164,7 +180,16 @@ class _DetailReader:
             return list(pool.map(one, ids))
 
     def close(self) -> None:
-        for client in self._made:
+        """Close every idle client now; a client still serving an abandoned request closes when that request ends."""
+        with self._lock:
+            self._closed = True
+            idle = []
+            while True:
+                try:
+                    idle.append(self._idle.get_nowait())
+                except queue.Empty:
+                    break
+        for client in idle:
             client.close()
 
 

@@ -111,3 +111,27 @@ def test_clients_are_made_once_per_run_and_reused_by_later_reads():
     reader.read("plugin", ["6", "7"], "plugin")
     assert len(clients.made) == 4 and reader.read("plugin", [], "plugin") == []
 
+
+
+@pytest.mark.spec("req-tenable-run-configuration-5")
+def test_a_stalled_console_costs_one_ceiling_not_one_per_queued_id(monkeypatch):
+    monkeypatch.setattr(collector_module, "READ_CEILING_SECONDS", 0.1)
+    ids = [str(n) for n in range(30)]
+    clients = Clients(hang=set(ids), hang_for=1.0)
+    started = time.monotonic()
+    replies = _DetailReader(clients.make, 3).read("plugin", ids, "plugin")
+    assert all(isinstance(r, CeilingExceeded) for r in replies) and clients.most <= 3
+    assert time.monotonic() - started < 0.6  # about two ceilings, not ten
+
+
+@pytest.mark.spec("req-tenable-run-configuration-5")
+def test_close_never_closes_a_client_whose_request_is_still_running(monkeypatch):
+    monkeypatch.setattr(collector_module, "READ_CEILING_SECONDS", 0.1)
+    clients = Clients(hang={"1"}, hang_for=0.4)
+    reader = _DetailReader(clients.make, 1)
+    assert isinstance(reader.read("plugin", ["1"], "plugin")[0], CeilingExceeded)
+    (client,) = clients.made
+    reader.close()
+    assert client.busy and not client.closed  # still serving the abandoned request
+    time.sleep(0.5)
+    assert client.closed and not client.busy  # closed once that request ended
