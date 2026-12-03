@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.3.0](https://github.com/unified-systems-com/tenable-tap/compare/v0.2.2...v0.3.0) (2026-12-03)
+
+
+### ⚠ BREAKING CHANGES
+
+* **collector:** every tenable run configuration must add detail_concurrency (1-16); until it does, it refuses to run.
+
+### Features
+
+* **collector:** concurrent detail reads, and finished scan results read once ([457bad5](https://github.com/unified-systems-com/tenable-tap/commit/457bad5b71654f16a8a4d3d7b3668d2d2ed53bbd))
+
+
+### Bug Fixes
+
+* **collector:** a client returns to the pool only when its request ends ([4bd4910](https://github.com/unified-systems-com/tenable-tap/commit/4bd49109ac9c9a17e5041b84bb4ed8737944dec2))
+* **collector:** a stall costs one ceiling; close waits out busy clients ([a5793f4](https://github.com/unified-systems-com/tenable-tap/commit/a5793f4f0032591601f12de29fb94e3244400f17))
+* **collector:** unique criterion id; a worker slot is never lost ([6c89966](https://github.com/unified-systems-com/tenable-tap/commit/6c89966db1147ed327dbd9d4196a2db5840923cf))
+
 ## [0.2.2](https://github.com/unified-systems-com/tenable-tap/compare/v0.2.1...v0.2.2) (2026-12-03)
 
 
