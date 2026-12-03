@@ -62,7 +62,7 @@ from tap_plugin.tenable.credential import (
     settings_from,
     settings_schema,
 )
-from tap_plugin.tenable.identity import UnkeyableError, neutral_key
+from tap_plugin.tenable.identity import UnkeyableError, neutral_key, uniqueness_names
 from tap_plugin.tenable.models import TenableScanRun, TenableSecurityCenter
 from tap_plugin.tenable.models.scan_run import COUNTER_NAMES, WARNING_CODES
 from tap_plugin.tenable.transport import ADMIN, ReadFailed, SecurityCenterClient, TransportError
@@ -449,9 +449,11 @@ class TenableCollector(CollectorBase):
             if response is None:
                 counters["plugins_not_read"] = counters.get("plugins_not_read", 0) + 1
             seen = cves.get(plugin_id, Counter())
-            if len(seen) > 1:
+            disagreed = len(seen) > 1
+            if disagreed:
                 counters["cve_disagreements"] = counters.get("cve_disagreements", 0) + 1
-            cve = seen.most_common(1)[0][0] if seen else None
+            # Every variant's CVEs, not the majority's: a host-specific CVE set must not vanish (AI review on #25).
+            cve = results.cve_union(seen)
             fields = results.plugin_fields(response, instance_key, plugin_id, cve, names.get(plugin_id))
             ref = f"{tag}:plugin:{number}"
             out.nodes.append(inventory.envelope(ref, results.PLUGIN, fields.get("name") or f"plugin {plugin_id}", fields, dims))
@@ -465,7 +467,7 @@ class TenableCollector(CollectorBase):
                 if scores.get(cve_id) is None:
                     scores[cve_id] = neutral.score(fields)
             family_name = inventory.as_returned(inventory.lookup(response, "family.name")) if isinstance(response, dict) else None
-            out_map[plugin_id] = results.PluginSeen(ref, fields.get("plugin_type"), ids, fields.get("cpe"), family_name)
+            out_map[plugin_id] = results.PluginSeen(ref, fields.get("plugin_type"), ids, fields.get("cpe"), family_name, disagreed)
         out.nodes.extend(neutral.vulnerability_nodes(scores, store.vulnerabilities(set(scores)), tag))
         return out_map
 
@@ -548,19 +550,32 @@ class TenableCollector(CollectorBase):
                 current.append((ref, fields, linked))
         if unkeyable:
             counters["entries_not_stored"] = counters.get("entries_not_stored", 0) + unkeyable
-        current_list = lists.most_common(1)[0][0] if lists else None
+        # One list is the repository's list. Several in one read mean identity is changing under this run: nothing is
+        # resolved by absence and the stored list is kept, so the next run compares against it (AI review on #25).
+        # Lists are compared as the sets of names they hold, so a reordered or repeated list is the same list (-12).
+        mixed = len({tuple(uniqueness_names(text)) for text in lists}) > 1
+        current_list = lists.most_common(1)[0][0] if lists and not mixed else None
         if current_list is not None:
             self._set_repository_uniqueness(out, repository.id, current_list)
         before = store.repository_uniqueness(instance_key, repository.id)
-        uniqueness_changed = before is not None and current_list is not None and before != current_list
+        uniqueness_changed = mixed or (before is not None and current_list is not None and before != current_list)
         if uniqueness_changed:
             warnings.append("HOST_UNIQUENESS_CHANGED")
+        # A plugin whose findings disagree on their CVEs leaves which host has which CVE unknown (req-tenable-plugin-7).
+        disagreement = any(plugins[f["plugin_id"]].disagreed for (_t, _k), f in seen.items() if f["plugin_id"] in plugins)
         cves_of = {pid: list(p.cves) for pid, p in plugins.items()}
         open_ = neutral.exposures(current, cves_of)
-        resolving = cumulative.complete and patched.complete and not unkeyable and not applied.incremental and not view_changed and not uniqueness_changed
+        resolving = cumulative.complete and patched.complete and not unkeyable and not applied.incremental and not view_changed and not uniqueness_changed and not disagreement
         if not resolving:
             if cumulative.complete and patched.complete:
-                why = "incremental filter" if applied.incremental else "the credential's view changed" if view_changed else "the host uniqueness list changed" if uniqueness_changed else "entries could not be stored"
+                why = (
+                    "incremental filter" if applied.incremental
+                    else "the credential's view changed" if view_changed
+                    else "the read mixed host uniqueness lists" if mixed
+                    else "the host uniqueness list changed" if uniqueness_changed
+                    else "a plugin's findings disagree on their CVEs" if disagreement
+                    else "entries could not be stored"
+                )
                 not_read.append({"scope": f"resolution:repository:{repository.id}", "reason": f"nothing resolved by absence: {why}"})
             neutral.emit(out, instance_key, tag, repository.id, open_, {}, hosts, claims=False)
             return
@@ -591,7 +606,11 @@ class TenableCollector(CollectorBase):
         claims its FOUND_IN_PACKAGE edges, so an armed run retires one to a version the output no longer names
         (ruled 2026-11-19, Q63a); any other parse state claims nothing, and its last link stays.
         """
-        parsed = parsers.parse(fields, plugin.cpe if plugin else None, plugin.family if plugin else None)
+        if "plugin_text" in fields.get("truncated_fields", ()):
+            # A cut output is a prefix: nothing parsed from it is vouched for, so no package, program or claim (-10).
+            parsed = parsers.Parsed(parsers.PARSER_FAILED, None, [], None)
+        else:
+            parsed = parsers.parse(fields, plugin.cpe if plugin else None, plugin.family if plugin else None)
         fields.update(parse_state=parsed.state, parser_version=parsed.version, package_observations=parsed.stored())
         linked = []
         for index, observation in enumerate(parsed.packages or []):

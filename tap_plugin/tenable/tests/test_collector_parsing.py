@@ -111,6 +111,18 @@ class TestPackageLink:
         (edge,) = live("FOUND_IN_PACKAGE__tenable")
         assert edge.to_entity_id == held.entity_id and edge.from_entity_id == row.entity_id
 
+    @pytest.mark.spec("req-tenable-findings-10")
+    def test_output_cut_at_the_ceiling_is_a_parser_failure_that_links_nothing(self, secrets, monkeypatch):
+        """A prefix vouches for nothing: no package, no claim (AI review on #25)."""
+        from tap_plugin.tenable.collectors.tenable_collector import results as results_module
+
+        assert create_node("computing_core__package", PACKAGE).success
+        monkeypatch.setattr(results_module, "FREE_TEXT_CEILING_BYTES", len(DEB_OUTPUT.encode()) - 20)
+        last = run(monkeypatch, package_console())
+        row = TenableFinding.objects.get()
+        assert (row.parse_state, row.package_observations, row.truncated_fields) == ("parser_failed", None, ["plugin_text"])
+        assert not live("FOUND_IN_PACKAGE__tenable").exists() and last.counters["fields_truncated"] == 1
+
     @pytest.mark.spec("req-tenable-package-link-1")
     def test_a_package_the_grid_lacks_is_created_with_its_key_fields_only(self, secrets, monkeypatch):
         console = package_console()

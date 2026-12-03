@@ -99,6 +99,8 @@ class PluginSeen:
     cpe: str | None = None
     #: The plugin family's name as the plugin read returned it; None when the plugin was not read.
     family: str | None = None
+    #: Its findings carried more than one ``cve`` string, so which CVE a host has is not known (req-tenable-plugin-7).
+    disagreed: bool = False
 
 
 @dataclass
@@ -232,6 +234,20 @@ def now() -> float:
     return time.time()
 
 
+def cve_union(seen: Counter[str]) -> str | None:
+    """Every CVE id any of a plugin's ``cve`` strings names, most common string first, so no variant is dropped.
+
+    One string is returned unchanged; several are joined with ", " in that order, each id once (req-tenable-plugin-7).
+    """
+    if not seen:
+        return None
+    if len(seen) == 1:
+        return next(iter(seen))
+    ordered = sorted(seen.items(), key=lambda item: (-item[1], item[0]))
+    ids = list(dict.fromkeys(cve for text, _count in ordered for cve in cve_ids(text)))
+    return ", ".join(ids) or None
+
+
 def distinct_cves(records: list[dict[str, Any]]) -> dict[str, Counter[str]]:
     """Per plugin, how often each CVE string appears among its records."""
     out: dict[str, Counter[str]] = {}
@@ -262,4 +278,7 @@ def cut_text(fields: dict[str, Any]) -> bool:
             if was_cut:
                 cut.append(name)
     fields["truncated_fields"] = cut
+    if "plugin_text" in cut and "parse_state" in fields:
+        # A compliance result was parsed before the cut; the cut output no longer vouches for it (req-tenable-findings-10).
+        fields.update(dict.fromkeys(CM_COLUMNS), parse_state="parser_failed")
     return bool(cut)

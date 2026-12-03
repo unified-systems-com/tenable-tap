@@ -285,6 +285,47 @@ class TestResolution:
         assert (old.state, old.resolution_source) == ("resolved", "identity_changed")
         assert TenableRepository.objects.get().host_uniqueness == "repositoryID,hostUUID"
 
+    @pytest.mark.spec("req-tenable-findings-12")
+    def test_a_read_mixing_host_uniqueness_lists_resolves_nothing_and_keeps_the_stored_list(self, secrets, monkeypatch):
+        """The old list in the majority must not hide the new one (AI review on #25)."""
+        console = Console()
+        console.views["cumulative"] = [record(), record(ip="10.0.0.6", dnsName="b.corp.example")]
+        run(monkeypatch, console)
+        console.views["cumulative"] = [record(), record(ip="10.0.0.7", dnsName="c.corp.example"), record(ip="10.0.0.8", uniqueness="repositoryID,hostUUID", hostUUID="h-8")]
+        mixed = run(monkeypatch, console)
+        assert {"code": "HOST_UNIQUENESS_CHANGED"} in mixed.warnings
+        assert finding(ip="10.0.0.6").state == "current"
+        assert TenableRepository.objects.get().host_uniqueness == "repositoryID,ip,dnsName"
+
+    @pytest.mark.spec("req-tenable-findings-12")
+    def test_a_reordered_list_in_the_same_read_is_the_same_list(self, secrets, monkeypatch):
+        console = Console()
+        console.views["cumulative"] = [record(), record(ip="10.0.0.6", dnsName="b.corp.example")]
+        run(monkeypatch, console)
+        console.views["cumulative"] = [record(), record(ip="10.0.0.7", dnsName="c.corp.example"), record(ip="10.0.0.8", dnsName="d.corp.example", uniqueness="dnsName,ip,repositoryID")]
+        last = run(monkeypatch, console)
+        assert {"code": "HOST_UNIQUENESS_CHANGED"} not in last.warnings
+        assert (finding(ip="10.0.0.6").state, finding(ip="10.0.0.6").resolution_source) == ("resolved", "not_reported")
+
+    @pytest.mark.spec("req-tenable-plugin-7")
+    def test_a_cve_disagreement_keeps_every_cve_and_resolves_nothing(self, secrets, monkeypatch):
+        """A minority CVE string must not vanish, and absence proves nothing while it disagrees (AI review on #25)."""
+        from tap_plugin.compliance_core.models import ComplianceVulnerability
+
+        console = Console()
+        console.views["cumulative"] = [record(), record(ip="10.0.0.6", dnsName="b.corp.example")]
+        run(monkeypatch, console)
+        console.views["cumulative"] = [
+            record(cve="CVE-2026-0001"),
+            record(ip="10.0.0.7", dnsName="c.corp.example", cve="CVE-2026-0001"),
+            record(ip="10.0.0.8", dnsName="d.corp.example", cve="CVE-2026-0003"),
+        ]
+        last = run(monkeypatch, console)
+        assert last.counters["cve_disagreements"] == 1
+        assert TenablePlugin.objects.get().cve == "CVE-2026-0001, CVE-2026-0003"
+        assert "CVE-2026-0003" in set(ComplianceVulnerability.objects.values_list("vuln_id", flat=True))
+        assert finding(ip="10.0.0.6").state == "current"
+
 
 @pytest.mark.django_db
 class TestContractAndPaging:

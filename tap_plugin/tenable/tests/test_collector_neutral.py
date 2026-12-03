@@ -281,6 +281,15 @@ class TestComplianceResults:
         row = TenableComplianceResult.objects.get(plugin_id="1000001")
         assert row.parse_state == "parser_failed" and row.cm_result is None
 
+    @pytest.mark.spec("req-tenable-findings-10")
+    def test_a_check_whose_output_was_cut_is_a_parser_failure(self, secrets, monkeypatch):
+        from tap_plugin.tenable.collectors.tenable_collector import results as results_module
+
+        monkeypatch.setattr(results_module, "FREE_TEXT_CEILING_BYTES", len(CHECK.encode()) - 20)
+        run(monkeypatch, self.compliance_console())
+        row = TenableComplianceResult.objects.get(plugin_id="1000001")
+        assert (row.parse_state, row.cm_result, row.truncated_fields) == ("parser_failed", None, ["plugin_text"])
+
     @pytest.mark.spec("req-tenable-compliance-results-4")
     def test_no_compliance_result_is_linked_to_compliance_core(self, secrets, monkeypatch):
         run(monkeypatch, self.compliance_console())
