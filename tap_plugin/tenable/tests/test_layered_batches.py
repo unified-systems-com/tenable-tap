@@ -234,5 +234,17 @@ def test_a_repository_with_nothing_to_write_is_not_failed_when_a_later_batch_sto
 
 
 @pytest.mark.django_db
+@pytest.mark.spec("req-tenable-layered-batches-4")
+def test_a_repository_with_nothing_to_write_fails_when_its_inventory_did_not_land(secrets, monkeypatch):
+    console = TwoRepositories()
+    console.by_repository["2"] = []
+    with pytest.raises(TenableCollectorError, match="inventory batch was rejected"):
+        run(monkeypatch, console, reject=refused("inventory"))
+    # Repository 2's own node rides in the inventory batch, so it lost something too.
+    statuses = {s["key"]: s["status"] for s in sealed(LAST[0], raised=True).report["scopes"] if s["kind"] == "repository"}
+    assert statuses == {"1": "failed", "2": "failed"}
+
+
+@pytest.mark.django_db
 def test_a_document_carries_its_layer_by_name():
     assert json.dumps(TenableCollector._document([], [], [], ["x"], "hosts")).count('"layer": "hosts"') == 1

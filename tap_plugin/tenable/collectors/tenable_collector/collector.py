@@ -892,8 +892,10 @@ def _unlanded(instance: _Instance, reason: str) -> None:
     marked = {n["scope"] for n in instance.not_read}
     for name in [n for n in instance.read if n.startswith("repository:")]:
         repository = name.split(":")[1]
-        if planned is not None and repository not in planned:
-            continue  # nothing to write, so nothing was lost
+        # A repository with nothing to write lost nothing, provided its own repository node, which rides in the
+        # inventory batch, landed (AI review on #37, tenable Q85).
+        if planned is not None and repository not in planned and (layers.INVENTORY, None) in instance.landed:
+            continue
         if repository not in landed:
             instance.read.remove(name)
             if name not in marked:
