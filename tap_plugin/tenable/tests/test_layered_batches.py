@@ -22,6 +22,8 @@ from tap_plugin.tenable.tests.test_collector_findings import Console, live, no_s
 from tap_plugin.tenable.transport import SecurityCenterClient
 
 CVE = "CVE-2026-0001"
+#: The inventory layer's types, as the collector names them for partition.
+INVENTORY = frozenset({"tenable__tenable_accept_risk_rule", "tenable__tenable_security_center"})
 
 
 class TwoRepositories(Console):
@@ -172,13 +174,13 @@ def test_a_claim_whose_edge_moved_to_a_later_batch_is_refused():
     edge = {"entity": {"ref": "e"}, "edge": {"from_ref": "r", "to_ref": "p", "edge_type": "X"}}
     claim = {"edge_type": "X", "anchor": {"entity_type": "tenable__tenable_accept_risk_rule", "key": {"instance_key": "i", "rule_id": "9"}}, "direction": "outbound", "read": "complete"}
     with pytest.raises(layers.LayerError, match="another batch than its edges"):
-        layers.partition([rule, plugin], [edge], [claim], lambda t: keys[t])
+        layers.partition([rule, plugin], [edge], [claim], lambda t: keys[t], INVENTORY)
 
 
 def test_a_claim_on_an_anchor_the_run_did_not_write_is_refused():
     claim = {"edge_type": "FOUND_IN_PACKAGE__tenable", "anchor": {"entity_type": "tenable__tenable_finding", "key": {"instance_key": "i", "assertion_key": "a"}}, "direction": "outbound", "read": "complete"}
     with pytest.raises(layers.LayerError, match="did not write"):
-        layers.partition([], [], [claim], lambda t: ("instance_key", "assertion_key"))
+        layers.partition([], [], [claim], lambda t: ("instance_key", "assertion_key"), INVENTORY)
 
 
 def test_one_host_key_in_two_repositories_is_refused():
@@ -186,7 +188,7 @@ def test_one_host_key_in_two_repositories_is_refused():
         return {"entity": {"ref": f"h{repo}", "entity_type": "tenable__tenable_observed_host"}, "node": {"instance_key": "i", "host_key": "same", "repository_id": repo}}
 
     with pytest.raises(layers.LayerError, match="repositories 1 and 2"):
-        layers.partition([host("1"), host("2")], [], [], lambda t: ("instance_key", "host_key"))
+        layers.partition([host("1"), host("2")], [], [], lambda t: ("instance_key", "host_key"), INVENTORY)
 
 
 @pytest.mark.spec("req-tenable-layered-batches-2")
@@ -195,7 +197,7 @@ def test_an_edge_moves_to_the_batch_of_its_latest_endpoint_and_an_earlier_ref_be
     rule = {"entity": {"ref": "r", "entity_type": "tenable__tenable_accept_risk_rule"}, "node": {"instance_key": "i", "rule_id": "9"}}
     plugin = {"entity": {"ref": "p", "entity_type": "tenable__tenable_plugin"}, "node": {"instance_key": "i", "plugin_id": "19506"}}
     edge = {"entity": {"ref": "e"}, "edge": {"from_ref": "r", "to_key": {"entity_type": "tenable__tenable_plugin", "key": {"instance_key": "i", "plugin_id": "19506"}}, "edge_type": "X"}}
-    planned = layers.partition([rule, plugin], [edge], [], lambda t: keys[t])
+    planned = layers.partition([rule, plugin], [edge], [], lambda t: keys[t], INVENTORY)
     assert [b.name for b in planned] == ["inventory", "reference"]
     assert planned[0].edges == [] and planned[1].edges[0]["edge"]["from_key"] == {"entity_type": "tenable__tenable_accept_risk_rule", "key": {"instance_key": "i", "rule_id": "9"}}
     assert "from_ref" not in planned[1].edges[0]["edge"]
@@ -203,7 +205,32 @@ def test_an_edge_moves_to_the_batch_of_its_latest_endpoint_and_an_earlier_ref_be
 
 def test_a_node_type_with_no_layer_is_refused_by_name():
     with pytest.raises(layers.LayerError, match="no layer for node type 'other__thing'"):
-        layers.partition([{"entity": {"ref": "x", "entity_type": "other__thing"}, "node": {}}], [], [], lambda t: ())
+        layers.partition([{"entity": {"ref": "x", "entity_type": "other__thing"}, "node": {}}], [], [], lambda t: (), INVENTORY)
+
+
+@pytest.mark.spec("req-tenable-layered-batches-2")
+def test_an_unlisted_tenable_type_is_refused_not_defaulted_to_inventory():
+    with pytest.raises(layers.LayerError, match="no layer for node type 'tenable__tenable_new_thing'"):
+        layers.partition([{"entity": {"ref": "x", "entity_type": "tenable__tenable_new_thing"}, "node": {}}], [], [], lambda t: (), INVENTORY)
+
+
+def test_the_inventory_layer_is_exactly_the_manifest_types_and_the_console():
+    from tap_plugin.tenable.collectors.tenable_collector import inventory as inventory_module
+    from tap_plugin.tenable.collectors.tenable_collector.collector import _inventory_types
+
+    assert _inventory_types() == {e.entity_type for e in inventory_module.entries()} | {"tenable__tenable_security_center"}
+
+
+@pytest.mark.django_db
+@pytest.mark.spec("req-tenable-layered-batches-4")
+def test_a_repository_with_nothing_to_write_is_not_failed_when_a_later_batch_stops_the_run(secrets, monkeypatch):
+    console = TwoRepositories()
+    console.by_repository["2"] = []
+    with pytest.raises(TenableCollectorError, match="reference batch was rejected"):
+        run(monkeypatch, console, reject=refused("reference"))
+    # Repository 1's batch never went out; repository 2 read nothing and had nothing to write, so it lost nothing.
+    statuses = {s["key"]: s["status"] for s in sealed(LAST[0], raised=True).report["scopes"] if s["kind"] == "repository"}
+    assert statuses == {"1": "failed", "2": "complete"}
 
 
 @pytest.mark.django_db

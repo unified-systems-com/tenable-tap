@@ -118,6 +118,8 @@ class _Instance:
     not_read: list[dict[str, str]] = field(default_factory=list)
     #: The (layer, repository) batches that landed, so a stopped write ends its scopes from what is on the grid.
     landed: set[tuple[str, str | None]] = field(default_factory=set)
+    #: Repositories that have a findings batch to write; None until the run is layered.
+    planned_repositories: set[str | None] | None = None
 
 
 def _bounded(call: Any, what: str) -> Any:
@@ -337,7 +339,9 @@ class TenableCollector(CollectorBase):
         written, for the summary, and whether the run batch landed.
         """
         instance.landed = set()
-        planned = layers.partition(instance.nodes, instance.edges, instance.claims, _key_fields)
+        planned = layers.partition(instance.nodes, instance.edges, instance.claims, _key_fields, _inventory_types())
+        # A repository read with nothing to write has no batch and loses nothing, so it counts as landed.
+        instance.planned_repositories = {layer.repository_id for layer in planned if layer.name == layers.FINDINGS}
         rejected: set[str] = set()
         landed = 0
         run_landed = False
@@ -873,15 +877,24 @@ class TenableCollector(CollectorBase):
         return {"metadata": build_header(document), **document}
 
 
+def _inventory_types() -> frozenset[str]:
+    """The node types the inventory layer holds: every type the inventory manifest reads, and the console's node."""
+    return frozenset({entry.entity_type for entry in inventory.entries()} | {TenableSecurityCenter.ENTITY_TYPE})
+
+
 def _unlanded(instance: _Instance, reason: str) -> None:
     """Mark as unread every repository whose findings batch did not land, and the console if its inventory did not.
 
     Idempotent: a scope already marked unread is left as it is.
     """
     landed = {repository for name, repository in instance.landed if name == layers.FINDINGS}
+    planned = instance.planned_repositories
     marked = {n["scope"] for n in instance.not_read}
     for name in [n for n in instance.read if n.startswith("repository:")]:
-        if name.split(":")[1] not in landed:
+        repository = name.split(":")[1]
+        if planned is not None and repository not in planned:
+            continue  # nothing to write, so nothing was lost
+        if repository not in landed:
             instance.read.remove(name)
             if name not in marked:
                 instance.not_read.append({"scope": name, "reason": reason})

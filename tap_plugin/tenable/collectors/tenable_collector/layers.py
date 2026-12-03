@@ -63,9 +63,11 @@ class Layer:
         return f"{self.name}, repository {self.repository_id}" if self.repository_id is not None else self.name
 
 
-def place(node: dict[str, Any], host_repository: dict[str, str] | None = None) -> tuple[str, str | None]:
+def place(node: dict[str, Any], inventory_types: frozenset[str], host_repository: dict[str, str] | None = None) -> tuple[str, str | None]:
     """The layer a node belongs to, and for a repository's batch which repository.
 
+    ``inventory_types`` are the types the inventory layer holds, named by the caller from the inventory manifest;
+    any other type with no layer here is refused, never defaulted (owner ruling Q85c, tenable Q84).
     ``host_repository`` maps each observed host's key to its repository, for the programs it hosts.
     """
     entity_type = node["entity"]["entity_type"]
@@ -90,7 +92,7 @@ def place(node: dict[str, Any], host_repository: dict[str, str] | None = None) -
         return FINDINGS, repository
     if entity_type in REFERENCE_TYPES:
         return REFERENCE, None
-    if entity_type.startswith("tenable__"):
+    if entity_type in inventory_types:
         return INVENTORY, None
     raise LayerError(f"no layer for node type {entity_type!r}")
 
@@ -100,8 +102,11 @@ def _repository_order(repository: str | None) -> tuple[int, str]:
     return (int(text), text) if text.isdigit() else (1 << 62, text)
 
 
-def partition(nodes: list[dict[str, Any]], edges: list[dict[str, Any]], claims: list[dict[str, Any]], key_fields: Callable[[str], tuple[str, ...]]) -> list[Layer]:
-    """The run as layered batches, in the order they must be written; empty layers are left out."""
+def partition(nodes: list[dict[str, Any]], edges: list[dict[str, Any]], claims: list[dict[str, Any]], key_fields: Callable[[str], tuple[str, ...]], inventory_types: frozenset[str]) -> list[Layer]:
+    """The run as layered batches, in the order they must be written; empty layers are left out.
+
+    A repository with nothing to write has no batch; the caller counts it as landed.
+    """
     batches: dict[tuple[str, str | None], Layer] = {}
     where: dict[str, tuple[str, str | None]] = {}
     by_ref: dict[str, dict[str, Any]] = {}
@@ -115,7 +120,7 @@ def partition(nodes: list[dict[str, Any]], edges: list[dict[str, Any]], claims: 
             if host_repository.setdefault(host, repository) != repository:
                 raise LayerError(f"observed host {host[:12]} is written for repositories {host_repository[host]} and {repository}")
     for node in nodes:
-        layer, repository = place(node, host_repository)
+        layer, repository = place(node, inventory_types, host_repository)
         slot = (layer, repository if layer == FINDINGS else None)
         batch = batches.setdefault(slot, Layer(layer, slot[1]))
         batch.nodes.append(node)
