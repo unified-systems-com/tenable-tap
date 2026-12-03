@@ -163,6 +163,16 @@ class TestCarrier:
         (carrier,) = live("CARRIES_COMPLIANCE_FINDING__compliance_core")
         assert carrier.from_entity_id == host.entity_id
 
+    @pytest.mark.spec("req-tenable-vulnerability-link-2")
+    def test_a_cve_string_naming_one_id_twice_links_it_once(self, secrets, monkeypatch):
+        # A repeated id once made two identical edges, and GRIFT refused the whole batch (duplicate_edge).
+        console = Console()
+        console.views["cumulative"] = [record(cve=f"{CVE},{CVE},CVE-2026-0002")]
+        last = run(monkeypatch, console)
+        assert last.conclusion != "failed"
+        assert live("ABOUT_VULNERABILITY__tenable").count() == 2 and neutral_rows().count() == 2
+        assert live("DETAILS_COMPLIANCE_FINDING__tenable").count() == 2
+
 
 @pytest.mark.django_db
 class TestVulnerabilityRecord:

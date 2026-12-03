@@ -381,10 +381,13 @@ class TenableCollector(CollectorBase):
                 continue
             progress = reply.response.get("progress") if isinstance(reply.response, dict) else None
             scanners = progress.get("scanners") if isinstance(progress, dict) else None
+            linked_scanners: set[str] = set()
             for number, scanner in enumerate(s for s in (scanners if isinstance(scanners, list) else []) if isinstance(s, dict)):
                 scanner_id = inventory.as_returned(scanner.get("id"))
-                if not scanner_id or not scanner_id.isdigit():
+                # A scanner the progress lists twice ran the result once: one edge, or GRIFT refuses the batch.
+                if not scanner_id or not scanner_id.isdigit() or scanner_id in linked_scanners:
                     continue
+                linked_scanners.add(scanner_id)
                 key_of = {"instance_key": instance_key, "scanner_kind": "active", "scanner_id": scanner_id}
                 if scanner_id not in known and not store.exists(scanner_type, key_of):
                     scanner_ref = f"{ref}:scanner:{number}"
@@ -613,11 +616,16 @@ class TenableCollector(CollectorBase):
             parsed = parsers.parse(fields, plugin.cpe if plugin else None, plugin.family if plugin else None)
         fields.update(parse_state=parsed.state, parser_version=parsed.version, package_observations=parsed.stored())
         linked = []
+        edged: set[tuple[tuple[str, str], ...]] = set()
         for index, observation in enumerate(parsed.packages or []):
             key = observation.package_key()
             if key is None:
                 continue
             ident = tuple(sorted(key.items()))
+            # Output naming one package twice is one link: a second edge would be the same relationship (GRIFT refuses).
+            if ident in edged:
+                continue
+            edged.add(ident)
             if ident not in out.packages:
                 out.packages[ident] = store.exists(neutral.PACKAGE, key)
                 if not out.packages[ident]:

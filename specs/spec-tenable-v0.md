@@ -571,14 +571,14 @@ A plugin names CVEs; the grid has a shared vulnerability node. This plugin links
 
 #### Implementation
 
-`ABOUT_VULNERABILITY__tenable`: plugin to `compliance_core__compliance_vulnerability`, one per CVE in the plugin's `cve` string (comma-separated, split exactly on the delimiter, no other normalisation), to the record with exactly that `vuln_id`, compared exactly and case-sensitively, which `req-tenable-neutral` creates when the grid holds none; nothing else on a record it finds is changed, and no alias is resolved. A plugin with no CVE has no vulnerability edge and is stored all the same, and so are its findings. A finding reaches its vulnerabilities by traversal through `ABOUT_PLUGIN__tenable`; no edge to a vulnerability is ever written from a finding. `compliance_core` is a vocabulary dependency in `depends_on`, with a note.
+`ABOUT_VULNERABILITY__tenable`: plugin to `compliance_core__compliance_vulnerability`, one per CVE in the plugin's `cve` string (comma-separated, split exactly on the delimiter, an id the string repeats taken once, no other normalisation), to the record with exactly that `vuln_id`, compared exactly and case-sensitively, which `req-tenable-neutral` creates when the grid holds none; nothing else on a record it finds is changed, and no alias is resolved. A plugin with no CVE has no vulnerability edge and is stored all the same, and so are its findings. A finding reaches its vulnerabilities by traversal through `ABOUT_PLUGIN__tenable`; no edge to a vulnerability is ever written from a finding. `compliance_core` is a vocabulary dependency in `depends_on`, with a note.
 
 #### Acceptance Criteria
 
 | ACID | Title | Status | Description | Notes |
 | --- | --- | --- | --- | --- |
 | req-tenable-vulnerability-link-1 | Linked By Exact Id | In Development | The edge joins the plugin to the record with exactly the CVE's id, created when absent (`req-tenable-neutral-4`); a found record is changed only by the CVSS fill of `req-tenable-neutral-5`. | Until 2026-11-17 the plugin never created the record. |
-| req-tenable-vulnerability-link-2 | One Edge Per CVE | In Development | A plugin with three CVEs has three edges; a CVE id over the record's 128 characters gets no record and no edge and is still on the plugin's raw `cve`. | |
+| req-tenable-vulnerability-link-2 | One Edge Per CVE | In Development | A plugin with three CVEs has three edges, and a string naming one id twice has one edge to it; a CVE id over the record's 128 characters gets no record and no edge and is still on the plugin's raw `cve`. | |
 | req-tenable-vulnerability-link-3 | No Interpretation | In Development | No alias, case fold or format change is applied to a CVE id. | |
 | req-tenable-vulnerability-link-4 | Not From The Finding | In Development | No edge to a vulnerability starts at a finding, and the number of vulnerability edges a run writes depends on the number of distinct plugins, not the number of findings. | A test with one plugin and many hosts counts the edges. |
 

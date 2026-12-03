@@ -246,7 +246,8 @@ def _edges(spec: dict[str, Any], record: dict[str, Any], *, ref: str, from_ref: 
     else:
         targets = [as_returned(lookup(record, spec["from_field"]))]
     out = []
-    for number, target in enumerate(t for t in targets if t and t.isdigit()):
+    # A target the record names twice is one relationship; two edges to it would fail the whole batch in GRIFT.
+    for number, target in enumerate(dict.fromkeys(t for t in targets if t and t.isdigit())):
         assert key_field is not None
         out.append(edge_to_key(f"{ref}:{number}", spec["edge_type"], from_ref, entity_type, {"instance_key": instance_key, key_field: target}))
     return out

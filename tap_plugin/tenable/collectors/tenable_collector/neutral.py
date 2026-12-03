@@ -101,7 +101,8 @@ class Exposure:
     first_seen: int | None = None
 
     def add(self, ref: str, fields: dict[str, Any], packages: list[dict[str, str]]) -> None:
-        self.finding_refs.append(ref)
+        if ref not in self.finding_refs:
+            self.finding_refs.append(ref)
         self.packages.update(tuple(sorted(key.items())) for key in packages)
         severity_id, name = fields.get("severity_id"), fields.get("severity_name")
         if isinstance(severity_id, str) and severity_id.isdigit() and name and (self.severity is None or int(severity_id) > self.severity[0]):
