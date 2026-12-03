@@ -196,6 +196,19 @@ class TestFindings:
         run(monkeypatch, console)
         assert {f.plugin_id: f.observation_path for f in TenableFinding.objects.all()} == {"19506": "network", "10863": "passive"}
 
+    @pytest.mark.spec("req-tenable-plugin-1")
+    def test_a_plugin_name_longer_than_the_spine_lands_whole_on_the_node(self, secrets, monkeypatch):
+        # A DISA STIG audit title runs past 255 characters; the model holds 512. The batch must import, the
+        # node keep the whole name, and the spine hold the model's get_name() cut to 255.
+        long_name = "RHEL-08-010370 - RHEL 8 must prevent the installation of software " + "x" * 262
+        assert len(long_name) == 328
+        console = Console()
+        console.plugins["19506"] = {**console.plugins["19506"], "name": long_name}
+        last = run(monkeypatch, console)
+        plugin = TenablePlugin.objects.get()
+        assert last.conclusion != "failed" and plugin.name == long_name
+        assert plugin.entity.name == long_name[:255]
+
 
 @pytest.mark.django_db
 class TestResolution:

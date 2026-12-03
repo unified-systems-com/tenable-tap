@@ -12,6 +12,7 @@ import tap_plugin.tenable.models  # noqa: F401 — trigger model registration
 from tap_grid.models import Entity
 from tap_grid.registry import get_model_class
 from tap_grid.services import create_node
+from tap_plugin.tenable.collectors.tenable_collector.inventory import SPINE_NAME_LIMIT, envelope
 from tap_plugin.tenable.identity import FREE_TEXT_CEILING_BYTES, assertion_key, canonical_root, host_key
 from tap_plugin.tenable.tests.conftest import dimension_view, keyed_by_node
 
@@ -290,3 +291,13 @@ class TestStatements:
         for type_slug in ("tenable__tenable_observed_host", "tenable__tenable_observed_program"):
             fields = {f.name for f in get_model_class(type_slug)._meta.get_fields()}
             assert "state" not in fields, type_slug
+
+
+def test_an_envelope_never_cuts_a_payload_name_it_cannot_repeat():
+    """GRIFT refuses an envelope name that differs from the payload's; a name past the spine is left out."""
+    long_name = "y" * (SPINE_NAME_LIMIT + 73)
+    assert "name" not in envelope("r", "t", long_name, {"name": long_name}, {})["entity"]
+    assert "name" not in envelope("r", "t", " " * 328, {"name": " " * 328}, {})["entity"]
+    assert envelope("r", "t", "short", {"name": "short"}, {})["entity"]["name"] == "short"
+    assert envelope("r", "t", "plugin 7", {"name": None}, {})["entity"]["name"] == "plugin 7"
+    assert envelope("r", "t", "z" * 300, {}, {})["entity"]["name"] == "z" * SPINE_NAME_LIMIT

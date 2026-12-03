@@ -26,6 +26,9 @@ SCHEMA_PATH = HERE / "inventory.schema.json"
 
 CURRENT, WITHDRAWN = "current", "withdrawn"
 
+#: The longest name the grid's entity spine holds (``Entity.name``).
+SPINE_NAME_LIMIT = 255
+
 #: Where each edge kind points, as (entity type, the key field holding the target's id).
 TARGETS = {
     "security_center": ("tenable__tenable_security_center", None),
@@ -161,11 +164,22 @@ def fields_of(entry: Entry, record: dict[str, Any], instance_key: str) -> dict[s
 
 
 def _display(entry: Entry, fields: dict[str, Any]) -> str:
-    return (fields.get("name") or f"{entry.entity_type.split('__')[-1]} {fields[entry.key_field]}")[:255]
+    return (fields.get("name") or f"{entry.entity_type.split('__')[-1]} {fields[entry.key_field]}")[:SPINE_NAME_LIMIT]
 
 
 def envelope(ref: str, entity_type: str, name: str, fields: dict[str, Any], dimensions: dict[str, str]) -> dict[str, Any]:
-    return {"entity": {"ref": ref, "entity_type": entity_type, "name": name[:255], "dimensions": dict(dimensions)}, "node": fields}
+    """A node envelope.
+
+    GRIFT refuses an envelope ``name`` that differs from the payload's ``name``, and the spine holds at
+    most 255 characters while some models hold 512 (a compliance check's title runs past 255). When the
+    payload carries a name the envelope cannot repeat exactly, the envelope leaves ``name`` out and the
+    grid projects it from the model's ``get_name()``, which cuts it to fit.
+    """
+    entity: dict[str, Any] = {"ref": ref, "entity_type": entity_type, "dimensions": dict(dimensions)}
+    payload_name = fields.get("name")
+    if not (isinstance(payload_name, str) and len(payload_name) > SPINE_NAME_LIMIT):
+        entity["name"] = name[:SPINE_NAME_LIMIT]
+    return {"entity": entity, "node": fields}
 
 
 def edge_to_key(ref: str, edge_type: str, from_ref: str, entity_type: str, key: dict[str, str]) -> dict[str, Any]:
