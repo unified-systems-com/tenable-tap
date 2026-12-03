@@ -447,7 +447,7 @@ The record of which instance was read and what each collection did.
 | `cve_disagreements` | one plugin, several `cve` strings | yes, every repository holding a finding of that plugin | `req-tenable-plugin-7` |
 | `possibly_truncated` | a page at the cap or the record ceiling | yes, that repository | `req-tenable-states-4` |
 | `plugins_not_read` | plugin reads that failed | no | `req-tenable-plugin-4` |
-| `scan_result_details_reused` | finished scan results whose stored scanner edges were kept without a detail read | no | `req-tenable-scan-result-5` |
+| `scan_result_details_reused` | finished scan results whose stored scanner edges were kept without a detail read | no | `req-tenable-scan-result-6` |
 | `unknown_format` | repositories of an unknown `dataFormat` | yes, that repository | `req-tenable-probe-6` |
 - No edge joins a run to its console or to what it read (owner ruling 2026-11-25, tenable-tap#18): the run is keyed by `instance_key`, and when an observation was last read is core's `last_observed_batch_id` on its entity. The run itself holds no list of what it saw.
 
@@ -759,7 +759,7 @@ The scans Tenable ran: which, when, under what policy, and how much of the targe
 | req-tenable-scan-result-2 | No Personal Data | In Development | Initiator and owner are stored as ids only. | |
 | req-tenable-scan-result-3 | Status As Returned | Proposed | `status` and `importStatus` are stored as returned, with no enum. | The values are undocumented. |
 | req-tenable-scan-result-4 | Scanners Named By The Detail | In Development | A scan result links to each scanner its detail record names, and a scanner not yet known is written from the fields the detail carries; a detail read refused leaves no edge and is counted. | Documented. |
-| req-tenable-scan-result-5 | A Finished Result Is Read Once | In Development | A scan result Security Center lists as `Completed`, which the grid already holds as `Completed` with a live `RUN_BY_SCANNER__tenable` edge, has no detail read; its stored edges stay, and the run counts it in `scan_result_details_reused`. Any other result is read as in `-4`. | Ruled 2026-12-03 (tenable Q79c): a finished scan's scanners do not change. |
+| req-tenable-scan-result-6 | A Finished Result Is Read Once | In Development | A scan result Security Center lists as `Completed`, which the grid already holds as `Completed` with a live `RUN_BY_SCANNER__tenable` edge, has no detail read; its stored edges stay, and the run counts it in `scan_result_details_reused`. Any other result is read as in `-4`. | Ruled 2026-12-03 (tenable Q79c): a finished scan's scanners do not change. |
 | req-tenable-scan-result-5 | Last Scan As A Dimension | In Development | Findings, compliance results, observed hosts and observed programs carry `tenable.scan_result`, the newest scan result in the window whose `individual` view returned them; a test reads two scans in order and expects the later one; a failed `individual` read changes no stamp and resolves nothing; no edge from a result to a scan result is written. | Ruled 2026-11-12 (Q53c): a dimension, to avoid a super-node. |
 
 ### Observed Hosts

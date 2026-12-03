@@ -98,3 +98,22 @@ def test_clients_are_made_once_per_run_and_reused_by_later_reads():
     reader.read("scan_result", ["1", "2", "3", "4", "5"], "scan-result-detail")
     reader.read("plugin", ["6", "7"], "plugin")
     assert len(clients.made) == 4 and reader.read("plugin", [], "plugin") == []
+
+
+@pytest.mark.spec("req-tenable-run-configuration-5")
+def test_a_replacement_client_that_cannot_be_made_fails_loudly_and_never_hangs(monkeypatch):
+    monkeypatch.setattr(collector_module, "READ_CEILING_SECONDS", 0.2)
+    clients = Clients(hang={"1"})
+    made = []
+
+    def make():
+        if made:
+            raise RuntimeError("cannot build a client")
+        made.append(1)
+        return clients.make()
+
+    reader = _DetailReader(make, 1)
+    started = time.monotonic()
+    with pytest.raises(RuntimeError, match="cannot build"):
+        reader.read("plugin", ["1", "2", "3"], "plugin")
+    assert time.monotonic() - started < 3

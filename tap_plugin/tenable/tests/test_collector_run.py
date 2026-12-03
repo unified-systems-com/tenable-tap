@@ -202,7 +202,7 @@ class TestFirstRun:
         run_against(monkeypatch, adapter)
         assert len(edges("RUN_BY_SCANNER__tenable")) == 2 and len(edges("IN_SCAN_ZONE__tenable")) == 3
 
-    @pytest.mark.spec("req-tenable-scan-result-5")
+    @pytest.mark.spec("req-tenable-scan-result-6")
     def test_a_finished_result_is_read_once_and_keeps_its_scanner_edges(self, secrets, monkeypatch):
         adapter = Instance().adapter()
         run_against(monkeypatch, adapter)
@@ -211,7 +211,7 @@ class TestFirstRun:
         assert len(edges("RUN_BY_SCANNER__tenable")) == 2
         assert sealed(LAST[0]).report["counts"]["component"]["scan_result_details_reused"] == 1
 
-    @pytest.mark.spec("req-tenable-scan-result-5")
+    @pytest.mark.spec("req-tenable-scan-result-6")
     def test_a_result_still_running_is_read_every_run(self, secrets, monkeypatch):
         instance = Instance()
         instance.scan_results["usable"][0]["status"] = "Running"

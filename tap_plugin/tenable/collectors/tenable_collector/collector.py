@@ -128,7 +128,7 @@ class _DetailReader:
         self._make = make_client
         self._concurrency = concurrency
         self._made: list[SecurityCenterClient] = []
-        self._idle: queue.SimpleQueue[SecurityCenterClient] = queue.SimpleQueue()
+        self._idle: queue.SimpleQueue[SecurityCenterClient | None] = queue.SimpleQueue()
         self._workers = 0
 
     def _new(self) -> SecurityCenterClient:
@@ -147,11 +147,18 @@ class _DetailReader:
             self._workers += 1
 
         def one(path_id: str) -> Any:
-            client = self._idle.get()
+            # A worker's slot always goes back on the queue, as a client or as None (make one when taken), so a
+            # client that could not be made never leaves a worker waiting for a slot that will not return.
+            slot = self._idle.get()
+            try:
+                client = slot if slot is not None else self._new()
+            except BaseException:
+                self._idle.put(None)
+                raise
             try:
                 reply = _bounded(lambda: client.get(operation, path_id=path_id), what)
             except CeilingExceeded as exc:
-                self._idle.put(self._new())  # the abandoned read may still be using the old client
+                self._idle.put(None)  # the abandoned read may still be using this client: never reuse it
                 return exc
             except ReadFailed as exc:
                 self._idle.put(client)
