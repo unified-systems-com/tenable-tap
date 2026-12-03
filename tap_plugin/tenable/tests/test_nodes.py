@@ -297,6 +297,7 @@ def test_an_envelope_never_cuts_a_payload_name_it_cannot_repeat():
     """GRIFT refuses an envelope name that differs from the payload's; a name past the spine is left out."""
     long_name = "y" * (SPINE_NAME_LIMIT + 73)
     assert "name" not in envelope("r", "t", long_name, {"name": long_name}, {})["entity"]
+    assert "name" not in envelope("r", "t", " " * 328, {"name": " " * 328}, {})["entity"]
     assert envelope("r", "t", "short", {"name": "short"}, {})["entity"]["name"] == "short"
     assert envelope("r", "t", "plugin 7", {"name": None}, {})["entity"]["name"] == "plugin 7"
     assert envelope("r", "t", "z" * 300, {}, {})["entity"]["name"] == "z" * SPINE_NAME_LIMIT

@@ -177,7 +177,7 @@ def envelope(ref: str, entity_type: str, name: str, fields: dict[str, Any], dime
     """
     entity: dict[str, Any] = {"ref": ref, "entity_type": entity_type, "dimensions": dict(dimensions)}
     payload_name = fields.get("name")
-    if not (isinstance(payload_name, str) and payload_name.strip() and len(payload_name) > SPINE_NAME_LIMIT):
+    if not (isinstance(payload_name, str) and len(payload_name) > SPINE_NAME_LIMIT):
         entity["name"] = name[:SPINE_NAME_LIMIT]
     return {"entity": entity, "node": fields}
 
