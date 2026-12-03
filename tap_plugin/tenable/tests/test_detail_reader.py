@@ -14,8 +14,8 @@ from tap_plugin.tenable.transport import ReadFailed
 class Clients:
     """Fake clients that record who served what and how many reads were in flight at once."""
 
-    def __init__(self, delay=lambda path_id: 0.0, fail=(), hang=()):
-        self.delay, self.fail, self.hang = delay, set(fail), set(hang)
+    def __init__(self, delay=lambda path_id: 0.0, fail=(), hang=(), hang_for=5.0):
+        self.delay, self.fail, self.hang, self.hang_for = delay, set(fail), set(hang), hang_for
         self.made = []
         self.served = []
         self.in_flight = 0
@@ -38,7 +38,7 @@ class Clients:
                     clients.most = max(clients.most, clients.in_flight)
                     clients.served.append((self, path_id))
                 try:
-                    time.sleep(5 if path_id in clients.hang else clients.delay(path_id))
+                    time.sleep(clients.hang_for if path_id in clients.hang else clients.delay(path_id))
                     if path_id in clients.fail:
                         raise ReadFailed("refused", status=403)
                     return (operation, path_id)
@@ -79,16 +79,28 @@ def test_a_failed_read_stays_in_its_place_and_the_rest_are_read():
 
 
 @pytest.mark.spec("req-tenable-run-configuration-5")
-def test_a_read_abandoned_at_the_ceiling_retires_its_client(monkeypatch):
-    monkeypatch.setattr(collector_module, "READ_CEILING_SECONDS", 0.2)
-    clients = Clients(hang={"1"})
+def test_an_abandoned_read_holds_its_client_until_it_really_ends(monkeypatch):
+    monkeypatch.setattr(collector_module, "READ_CEILING_SECONDS", 0.3)
+    clients = Clients(hang={"1"}, hang_for=0.5)
     reader = _DetailReader(clients.make, 1)
-    replies = reader.read("plugin", ["1", "2", "3"], "plugin")
-    assert isinstance(replies[0], CeilingExceeded) and replies[1:] == [("plugin", "2"), ("plugin", "3")]
-    abandoned = clients.served[0][0]
-    assert all(client is not abandoned for client, _ in clients.served[1:]) and len(clients.made) == 2
+    replies = reader.read("plugin", ["1", "2"], "plugin")
+    # "1" is abandoned at 0.3 s but runs to 0.5 s; "2" gets the one client only then, never alongside it.
+    assert isinstance(replies[0], CeilingExceeded) and replies[1] == ("plugin", "2")
+    assert clients.most == 1 and len(clients.made) == 1
+    assert reader.read("plugin", ["3"], "plugin") == [("plugin", "3")]  # the client is reused once its read ended
     reader.close()
     assert all(client.closed for client in clients.made)
+
+
+@pytest.mark.spec("req-tenable-run-configuration-5")
+def test_stalled_reads_never_put_more_than_the_concurrency_in_flight(monkeypatch):
+    monkeypatch.setattr(collector_module, "READ_CEILING_SECONDS", 0.1)
+    ids = [str(n) for n in range(10)]
+    clients = Clients(hang=set(ids), hang_for=0.25)
+    started = time.monotonic()
+    replies = _DetailReader(clients.make, 3).read("plugin", ids, "plugin")
+    assert all(isinstance(r, CeilingExceeded) for r in replies) and clients.most <= 3
+    assert time.monotonic() - started < 3
 
 
 @pytest.mark.spec("req-tenable-run-configuration-5")
@@ -99,21 +111,3 @@ def test_clients_are_made_once_per_run_and_reused_by_later_reads():
     reader.read("plugin", ["6", "7"], "plugin")
     assert len(clients.made) == 4 and reader.read("plugin", [], "plugin") == []
 
-
-@pytest.mark.spec("req-tenable-run-configuration-5")
-def test_a_replacement_client_that_cannot_be_made_fails_loudly_and_never_hangs(monkeypatch):
-    monkeypatch.setattr(collector_module, "READ_CEILING_SECONDS", 0.2)
-    clients = Clients(hang={"1"})
-    made = []
-
-    def make():
-        if made:
-            raise RuntimeError("cannot build a client")
-        made.append(1)
-        return clients.make()
-
-    reader = _DetailReader(make, 1)
-    started = time.monotonic()
-    with pytest.raises(RuntimeError, match="cannot build"):
-        reader.read("plugin", ["1", "2", "3"], "plugin")
-    assert time.monotonic() - started < 3

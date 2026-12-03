@@ -119,22 +119,18 @@ class _DetailReader:
     """Single-id detail reads sent up to ``concurrency`` at a time (req-tenable-run-configuration-5, tenable Q79).
 
     Each worker holds its own client: a client keeps per-attempt state (the session's deadline, pyTenable's
-    timeout), so two reads must never share one. A read the ceiling abandons may still be running on its
-    client, so that client is dropped and a fresh one takes its place. Replies come back in the order the ids
-    were given, so what a run builds from them does not depend on the concurrency.
+    timeout), so two reads must never share one. A client goes back to the pool only when its request has
+    really ended, even one the ceiling abandoned, so no more than ``concurrency`` requests are ever in flight
+    (AI review on #33). A worker waits at most the ceiling for a free client; past that its read fails as a
+    ceiling, so a stalled Security Center ends the reads instead of hanging the run. Replies come back in the
+    order the ids were given, so what a run builds from them does not depend on the concurrency.
     """
 
     def __init__(self, make_client: Callable[[], SecurityCenterClient], concurrency: int) -> None:
         self._make = make_client
         self._concurrency = concurrency
         self._made: list[SecurityCenterClient] = []
-        self._idle: queue.SimpleQueue[SecurityCenterClient | None] = queue.SimpleQueue()
-        self._workers = 0
-
-    def _new(self) -> SecurityCenterClient:
-        client = self._make()
-        self._made.append(client)
-        return client
+        self._idle: queue.SimpleQueue[SecurityCenterClient] = queue.SimpleQueue()
 
     def read(self, operation: str, ids: Iterable[str], what: str) -> list[Any]:
         """Each id's reply, or the ReadFailed / CeilingExceeded it raised, in the order of ``ids``."""
@@ -142,32 +138,27 @@ class _DetailReader:
         if not ids:
             return []
         workers = min(self._concurrency, len(ids))
-        while self._workers < workers:  # clients are made once per run and reused by later reads
-            self._idle.put(self._new())
-            self._workers += 1
+        while len(self._made) < workers:  # clients are made once per run and reused by later reads
+            client = self._make()
+            self._made.append(client)
+            self._idle.put(client)
 
         def one(path_id: str) -> Any:
-            # A worker's slot always goes back on the queue, as a client or as None (make one when taken), so a
-            # client that could not be made never leaves a worker waiting for a slot that will not return.
-            slot = self._idle.get()
             try:
-                client = slot if slot is not None else self._new()
-            except BaseException:
-                self._idle.put(None)
-                raise
+                client = self._idle.get(timeout=READ_CEILING_SECONDS)
+            except queue.Empty:
+                return CeilingExceeded(f"no {what} reader came free within {READ_CEILING_SECONDS:.0f} seconds")
+
+            def call() -> Any:
+                try:
+                    return client.get(operation, path_id=path_id)
+                finally:
+                    self._idle.put(client)  # only once the request has ended, abandoned or not
+
             try:
-                reply = _bounded(lambda: client.get(operation, path_id=path_id), what)
-            except CeilingExceeded as exc:
-                self._idle.put(None)  # the abandoned read may still be using this client: never reuse it
+                return _bounded(call, what)
+            except (ReadFailed, CeilingExceeded) as exc:
                 return exc
-            except ReadFailed as exc:
-                self._idle.put(client)
-                return exc
-            except BaseException:
-                self._idle.put(client)
-                raise
-            self._idle.put(client)
-            return reply
 
         with ThreadPoolExecutor(max_workers=workers, thread_name_prefix=f"tenable-{what}") as pool:
             return list(pool.map(one, ids))
