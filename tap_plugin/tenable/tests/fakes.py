@@ -62,7 +62,8 @@ class FakeAdapter(BaseAdapter):
     def send(self, request: requests.PreparedRequest, **kwargs: Any) -> requests.Response:  # type: ignore[override]
         parts = urlsplit(str(request.url))
         body = json.loads(request.body) if request.body else None
-        self.sent.append(Sent(str(request.method), parts.path, dict(parse_qsl(parts.query)), body, dict(request.headers), kwargs.get("timeout")))
+        sent = Sent(str(request.method), parts.path, dict(parse_qsl(parts.query)), body, dict(request.headers), kwargs.get("timeout"))
+        self.sent.append(sent)
         key = (str(request.method), parts.path)
         pending = self.raise_on.get(key)
         if pending:
@@ -71,7 +72,7 @@ class FakeAdapter(BaseAdapter):
         if route is None:
             reply = raw(404, json.dumps({"error_code": 404, "error_msg": "not found"}))
         elif callable(route):
-            reply = route(self.sent[-1])
+            reply = route(sent)
         else:
             reply = route.pop(0) if len(route) > 1 else route[0]
         status, content, headers = reply
@@ -98,8 +99,8 @@ class FakeAdapter(BaseAdapter):
 
 #: What a run reads lives in its run configuration's settings, not the envelope (req-tenable-run-configuration).
 #: Tests still describe an instance in one dict; ``envelope_payload`` splits it, keeping these here by key.
-SETTINGS_FIELDS = ("network_name", "scope", "scan_result_window_days", "feed_stale_days")
-DEFAULT_SETTINGS: dict[str, Any] = {"network_name": "corp", "scope": {}, "scan_result_window_days": 30, "feed_stale_days": 7}
+SETTINGS_FIELDS = ("network_name", "scope", "scan_result_window_days", "feed_stale_days", "detail_concurrency")
+DEFAULT_SETTINGS: dict[str, Any] = {"network_name": "corp", "scope": {}, "scan_result_window_days": 30, "feed_stale_days": 7, "detail_concurrency": 4}
 _SETTINGS: dict[str, dict[str, Any]] = {}
 
 

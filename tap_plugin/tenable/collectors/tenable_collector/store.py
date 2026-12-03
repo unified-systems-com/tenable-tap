@@ -36,6 +36,19 @@ def current_rows(entity_type: str, instance_key: str, constants: dict[str, str] 
     return [{name: getattr(row, name) for name in names} for row in rows]
 
 
+def finished_with_scanners(instance_key: str) -> set[str]:
+    """Ids of this console's scan results stored as Completed that already have a live scanner edge (req-tenable-scan-result-4).
+
+    A completed scan's scanner list does not change, so a run need not read those details again (tenable Q79c).
+    """
+    from tap_grid.models import Edge
+
+    model: Any = get_model_class("tenable__tenable_scan_result")
+    rows = model.objects.filter(instance_key=instance_key, status="Completed", entity__deleted_at__isnull=True)
+    linked = Edge.objects.filter(edge_type="RUN_BY_SCANNER__tenable", entity__deleted_at__isnull=True, from_entity_id__in=rows.values("entity_id")).values("from_entity_id")
+    return set(rows.filter(entity_id__in=linked).values_list("scan_result_id", flat=True))
+
+
 def exists(entity_type: str, key: dict[str, str]) -> bool:
     """Whether a live node of this type and natural key is on the grid."""
     model: Any = get_model_class(entity_type)

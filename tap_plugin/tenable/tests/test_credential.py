@@ -25,8 +25,8 @@ class TestStrictSchema:
         # What to read is never inferred from an envelope: it is the run configuration's (req-tenable-run-configuration).
         with pytest.raises(cred.SettingsError):
             c.network_name  # noqa: B018
-        c = c.with_settings(cred.settings_from({"network_name": "corp", "scope": {}, "scan_result_window_days": 30, "feed_stale_days": 7}))
-        assert c.network_name == "corp" and c.scan_result_window_days == 30 and c.feed_stale_days == 7 and c.scope == {}
+        c = c.with_settings(cred.settings_from({"network_name": "corp", "scope": {}, "scan_result_window_days": 30, "feed_stale_days": 7, "detail_concurrency": 8}))
+        assert c.network_name == "corp" and c.scan_result_window_days == 30 and c.feed_stale_days == 7 and c.scope == {} and c.detail_concurrency == 8
 
     def test_templates_validate_against_their_schemas(self):
         for path in sorted(EXAMPLES.glob("*.secret.example.json")):

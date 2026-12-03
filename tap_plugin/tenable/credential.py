@@ -51,6 +51,7 @@ class Settings:
     scope: dict[str, Any]
     scan_result_window_days: int
     feed_stale_days: int
+    detail_concurrency: int
 
 
 def credential_schema() -> dict[str, Any]:
@@ -75,6 +76,7 @@ def settings_from(data: Any) -> Settings:
         scope=dict(data["scope"]),
         scan_result_window_days=data["scan_result_window_days"],
         feed_stale_days=data["feed_stale_days"],
+        detail_concurrency=data["detail_concurrency"],
     )
 
 
@@ -189,6 +191,10 @@ class Credential:
     @property
     def feed_stale_days(self) -> int:
         return self._settings().feed_stale_days
+
+    @property
+    def detail_concurrency(self) -> int:
+        return self._settings().detail_concurrency
 
     @property
     def plaintext(self) -> bool:

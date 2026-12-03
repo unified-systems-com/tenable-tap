@@ -13,7 +13,7 @@ def test_the_collector_passes_core_s_declaration_check():
     from tap_cares.run_configuration import check_declaration
 
     declaration = check_declaration(TenableCollector)
-    assert declaration.configurability == "configurable" and declaration.schema_version == 1
+    assert declaration.configurability == "configurable" and declaration.schema_version == 2
     assert (declaration.overlap_within_configuration, declaration.overlap_across_configurations) == (False, False)
     assert set(declaration.secret_kinds) == {"tenable_sc_credential"}
 
@@ -48,3 +48,28 @@ def test_a_configuration_with_a_missing_setting_never_reads(tmp_path, monkeypatc
     install_secrets(monkeypatch, tmp_path, collector_module)
     with pytest.raises(SettingsError, match="required"):
         resolve_credential(run_config("sc-one", settings={"network_name": "corp", "scope": {}, "feed_stale_days": 7}))
+
+
+@pytest.mark.spec("req-tenable-run-configuration-1")
+@pytest.mark.spec("req-tenable-run-configuration-5")
+@pytest.mark.parametrize("value", [None, 0, 17, "8"])
+def test_detail_concurrency_is_required_and_bounded(value):
+    from tap_plugin.tenable import credential as cred
+
+    settings = {"network_name": "corp", "scope": {}, "scan_result_window_days": 30, "feed_stale_days": 7}
+    if value is not None:
+        settings["detail_concurrency"] = value
+    with pytest.raises(cred.SettingsError, match="detail_concurrency|required"):
+        cred.settings_from(settings)
+    assert cred.settings_from({**settings, "detail_concurrency": 16}).detail_concurrency == 16
+
+
+@pytest.mark.spec("req-tenable-run-configuration-6")
+def test_a_version_1_configuration_is_refused_naming_the_new_setting_not_filled_in():
+    from tap_cares.run_configuration import SettingsInvalidError, check_declaration, migrate_settings
+
+    version_1 = {"network_name": "corp", "scope": {}, "scan_result_window_days": 30, "feed_stale_days": 7}
+    with pytest.raises(SettingsInvalidError) as refused:
+        migrate_settings(check_declaration(TenableCollector), version_1, 1)
+    assert "detail_concurrency" in repr(refused.value.errors)
+    assert migrate_settings(check_declaration(TenableCollector), {**version_1, "detail_concurrency": 8}, 1)["detail_concurrency"] == 8
