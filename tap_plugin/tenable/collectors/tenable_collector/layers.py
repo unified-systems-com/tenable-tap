@@ -106,7 +106,14 @@ def partition(nodes: list[dict[str, Any]], edges: list[dict[str, Any]], claims: 
     where: dict[str, tuple[str, str | None]] = {}
     by_ref: dict[str, dict[str, Any]] = {}
     by_key: dict[tuple[str, tuple[tuple[str, str], ...]], tuple[str, str | None]] = {}
-    host_repository = {str(n["node"].get("host_key")): str(n["node"].get("repository_id")) for n in nodes if n["entity"]["entity_type"] == HOST}
+    host_repository: dict[str, str] = {}
+    for n in nodes:
+        if n["entity"]["entity_type"] == HOST:
+            host, repository = str(n["node"].get("host_key")), str(n["node"].get("repository_id"))
+            # A host key differs by repository (req-tenable-findings-12), so one host is one repository's; a key in
+            # two would send one repository's programs into another's batch, so it is refused, not guessed.
+            if host_repository.setdefault(host, repository) != repository:
+                raise LayerError(f"observed host {host[:12]} is written for repositories {host_repository[host]} and {repository}")
     for node in nodes:
         layer, repository = place(node, host_repository)
         slot = (layer, repository if layer == FINDINGS else None)
@@ -153,12 +160,13 @@ def partition(nodes: list[dict[str, Any]], edges: list[dict[str, Any]], claims: 
                 payload[f"{side}_key"] = {"entity_type": entity_type, "key": {name: str(value) for name, value in values.items()}}
         batches[home].edges.append(edge)
 
-    last = ordered[-1] if ordered else None
     for claim in claims:
         anchor = claim["anchor"]
-        slot = by_key.get((anchor["entity_type"], tuple(sorted((k, str(v)) for k, v in anchor["key"].items())))) or last
+        slot = by_key.get((anchor["entity_type"], tuple(sorted((k, str(v)) for k, v in anchor["key"].items()))))
         if slot is None:
-            raise LayerError("a claim with no batch to ride in")
+            # A claim says the edges written for its anchor are all of them; one whose anchor this run did not write
+            # has no batch it is true in, so it is refused rather than parked in whichever batch comes last.
+            raise LayerError(f"a {claim['edge_type']} claim anchors on a {anchor['entity_type']} this run did not write")
         batches[slot].claims.append(claim)
 
     return [batches[slot] for slot in ordered]

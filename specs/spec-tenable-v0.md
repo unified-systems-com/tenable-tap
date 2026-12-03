@@ -196,6 +196,9 @@ An edge rides in the batch of its latest endpoint, so it never points at a node 
 A batch is submitted with `on_rejection: return`, and the collector reports a refusal itself as the `GRIFT_BATCH_REJECTED` error diagnostic, naming the layer and the repository:
 - A rejected repository batch loses that repository only. Its resolution and neutral findings are in the same batch, so it resolves nothing by absence in that run, and its scope fails. The other repositories land.
 - A rejected `inventory` or `reference` batch stops the run, because every later batch points at it, and nothing further is submitted.
+- A rejected `run` batch fails the run after its scopes are ended. The run node is what the next run compares against, so a run without it is not one a later run can build on.
+
+A claim rides with the node it anchors on, and one whose anchor the run did not write is refused, not parked in another batch. A host key is one repository's (`req-tenable-findings-12`), and one written for two repositories is refused.
 
 The summary says how many batches landed and which repositories were rejected.
 
@@ -208,7 +211,7 @@ Cost, measured on the 2% synthetic run of `/home/george/grift-profile/`, which i
 | req-tenable-layered-batches-1 | Lowest Dependency First | In Development | A run over two repositories submits `inventory`, `reference`, `findings, repository 1`, `findings, repository 2`, `run`, in that order. | |
 | req-tenable-layered-batches-2 | No Ref Crosses A Batch | In Development | In every batch each edge's ref endpoints name nodes of that batch. An endpoint an earlier batch wrote is named by its natural key, and an edge whose key endpoint a later batch writes moves to that batch. | A risk rule's plugin edge moves to `reference`. |
 | req-tenable-layered-batches-3 | A Rejected Repository Loses Only Itself | In Development | When one repository's batch is refused, its scope fails, `GRIFT_BATCH_REJECTED` is reported, its stored findings stay current, its neutral findings stay open, and the other repository resolves and lands. | Ruled Q83c. |
-| req-tenable-layered-batches-4 | A Rejected Lower Layer Stops The Run | In Development | A refused `reference` batch raises, and no findings batch is submitted. | |
+| req-tenable-layered-batches-4 | A Rejected Lower Layer Stops The Run | In Development | A refused `reference` batch raises, and no findings batch is submitted. A refused `run` batch raises once the scopes are ended. | |
 
 ### Run Report
 ----

@@ -117,6 +117,30 @@ class TestLayers:
         assert not TenableFinding.objects.exists() and not TenablePlugin.objects.exists()
 
 
+@pytest.mark.django_db
+@pytest.mark.spec("req-tenable-layered-batches-4")
+def test_a_rejected_run_batch_fails_the_run_after_ending_its_scopes(secrets, monkeypatch):
+    with pytest.raises(TenableCollectorError, match="run batch was rejected"):
+        run(monkeypatch, TwoRepositories(), reject=refused("run"))
+    done = sealed(LAST[0], raised=True)
+    assert {s["key"]: s["status"] for s in done.report["scopes"] if s["kind"] == "repository"} == {"1": "complete", "2": "complete"}
+    assert TenableFinding.objects.count() == 3
+
+
+def test_a_claim_on_an_anchor_the_run_did_not_write_is_refused():
+    claim = {"edge_type": "FOUND_IN_PACKAGE__tenable", "anchor": {"entity_type": "tenable__tenable_finding", "key": {"instance_key": "i", "assertion_key": "a"}}, "direction": "outbound", "read": "complete"}
+    with pytest.raises(layers.LayerError, match="did not write"):
+        layers.partition([], [], [claim], lambda t: ("instance_key", "assertion_key"))
+
+
+def test_one_host_key_in_two_repositories_is_refused():
+    def host(repo):
+        return {"entity": {"ref": f"h{repo}", "entity_type": "tenable__tenable_observed_host"}, "node": {"instance_key": "i", "host_key": "same", "repository_id": repo}}
+
+    with pytest.raises(layers.LayerError, match="repositories 1 and 2"):
+        layers.partition([host("1"), host("2")], [], [], lambda t: ("instance_key", "host_key"))
+
+
 @pytest.mark.spec("req-tenable-layered-batches-2")
 def test_an_edge_moves_to_the_batch_of_its_latest_endpoint_and_an_earlier_ref_becomes_a_key():
     keys = {"tenable__tenable_accept_risk_rule": ("instance_key", "rule_id"), "tenable__tenable_plugin": ("instance_key", "plugin_id")}

@@ -309,28 +309,34 @@ class TenableCollector(CollectorBase):
             ctx.report.error(_SITE_INSTANCE_SKIPPED, "INSTANCE_SKIPPED", str(exc), message_data={"credential": credential.qualified})
             ctx.report.set_summary(f"{credential.qualified}: nothing was written.")
             raise TenableCollectorError(str(exc)) from None
-        written = self._write(ctx, instance, credential)
+        written, run_landed = self._write(ctx, instance, credential)
         _report_scopes(ctx, instance.console, instance.in_scope, instance.read, instance.not_read)
         summary = f"{instance.summary}; {written}"
         ctx.report.set_summary(summary)
+        if not run_landed:
+            # The run node is what the next run compares its view against (req-tenable-run-report): without it this
+            # run is not one a later run can build on, so it fails rather than finish as if it had landed.
+            raise TenableCollectorError(f"{credential.qualified}: the run batch was rejected; {written}")
         ctx.report.info(_SITE_RUN_FINISHED, "RUN_FINISHED", summary)
 
-    def _write(self, ctx: CollectionContext, instance: _Instance, credential: Credential) -> str:
+    def _write(self, ctx: CollectionContext, instance: _Instance, credential: Credential) -> tuple[str, bool]:
         """Submit the run as layered batches, lowest dependency first (req-tenable-layered-batches, tenable Q83).
 
         A rejected inventory, reference or hosts batch stops the run, since every later batch points at it. A
         rejected findings batch loses that repository only: its resolution and neutral findings ride in the same
         batch, so it resolves nothing by absence in this run, and its scope fails (tenable Q83c). Returns what was
-        written, for the summary.
+        written, for the summary, and whether the run batch landed.
         """
         planned = layers.partition(instance.nodes, instance.edges, instance.claims, _key_fields)
         rejected: set[str] = set()
         landed = 0
+        run_landed = False
         for layer in planned:
             document = self._document(layer.nodes, layer.edges, layer.claims, [f"{instance.summary} ({layer.label})"], layer.label)
             result = ctx.submit_grift(document, on_rejection="return")
             if not result.errors:
                 landed += 1
+                run_landed = run_landed or layer.name == layers.RUN_LAYER
                 continue
             first = "; ".join(f"{e.code}: {str(getattr(e, 'message', e))[:300]}" for e in result.errors[:3])
             ctx.report.error(_SITE_BATCH_REJECTED, "GRIFT_BATCH_REJECTED", f"{credential.qualified}: the {layer.label} batch was rejected with {len(result.errors)} error(s); nothing in it landed. {first}", message_data={"credential": credential.qualified, "layer": layer.name, "repository": layer.repository_id, "error_count": len(result.errors)})
@@ -346,7 +352,7 @@ class TenableCollector(CollectorBase):
             message = f"{credential.qualified}: the {layer.label} batch was rejected; the batches after it point at it, so nothing more was written"
             ctx.report.set_summary(message)
             raise TenableCollectorError(message)
-        return f"{landed} of {len(planned)} batch(es) landed" + (f"; repositories rejected: {', '.join(sorted(rejected, key=lambda r: (len(r), r)))}" if rejected else "")
+        return f"{landed} of {len(planned)} batch(es) landed" + (f"; repositories rejected: {', '.join(sorted(rejected, key=lambda r: (len(r), r)))}" if rejected else ""), run_landed
 
     def _armed(self) -> bool:
         """Whether an operator armed this collector's reconcile authority. Read only to report it; never set here."""
