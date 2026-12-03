@@ -122,9 +122,9 @@ class _DetailReader:
     Each worker holds its own client: a client keeps per-attempt state (the session's deadline, pyTenable's
     timeout), so two reads must never share one. A client goes back to the pool only when its request has
     really ended, even one the ceiling abandoned, so no more than ``concurrency`` requests are ever in flight.
-    A worker waits at most the ceiling for a free client; the first wait that runs out marks the pool stalled
-    and every read still queued in that call fails at once, so a stalled Security Center costs one ceiling,
-    not one per id. :meth:`close` closes idle clients now and a busy one when its request ends. Replies come
+    A worker waits at most the ceiling for a free client; the first wait that runs out marks the pool stalled,
+    and from then on a read is sent only if a client is free at that moment, in this call and in later ones
+    until some client comes free. A stalled Security Center costs one ceiling per run, not one per id or per read. :meth:`close` closes idle clients now and a busy one when its request ends. Replies come
     back in the order the ids were given, so what a run builds from them does not depend on the concurrency.
     """
 
@@ -135,10 +135,14 @@ class _DetailReader:
         self._idle: queue.SimpleQueue[SecurityCenterClient] = queue.SimpleQueue()
         self._lock = threading.Lock()
         self._closed = False
+        # Set when a wait for a client ran out; cleared when any client comes free. A later read then
+        # starts stalled instead of waiting a whole ceiling again for clients still held by hung requests.
+        self._starved = False
 
     def _release(self, client: SecurityCenterClient) -> None:
         """A client whose request has ended: back to the pool, or closed if the reader already is."""
         with self._lock:
+            self._starved = False
             if not self._closed:
                 self._idle.put(client)
                 return
@@ -155,15 +159,17 @@ class _DetailReader:
             self._made.append(client)
             self._idle.put(client)
         stalled = threading.Event()
+        if self._starved:
+            stalled.set()
 
         def one(path_id: str) -> Any:
-            if stalled.is_set():
-                return CeilingExceeded(f"not sent: every {what} reader was still held by a stalled request")
+            # Once stalled, a read takes a client only if one is free right now, and fails otherwise.
             try:
-                client = self._idle.get(timeout=READ_CEILING_SECONDS)
+                client = self._idle.get_nowait() if stalled.is_set() else self._idle.get(timeout=READ_CEILING_SECONDS)
             except queue.Empty:
                 stalled.set()
-                return CeilingExceeded(f"no {what} reader came free within {READ_CEILING_SECONDS:.0f} seconds")
+                self._starved = True
+                return CeilingExceeded(f"not sent: no {what} reader came free; every one is held by a stalled request")
 
             def call() -> Any:
                 try:
