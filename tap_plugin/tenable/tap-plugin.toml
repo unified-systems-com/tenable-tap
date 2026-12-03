@@ -1,5 +1,5 @@
 manifest_version = "0"
-plugin_version = "0.3.0" # x-release-please-version
+plugin_version = "0.3.1" # x-release-please-version
 requires_tap = ">=0.6.4"  # run(self, ctx), the run report and CollectionJob on RunMixin (tap#1459, core v0.6.4); 0001_baseline on the v0.6.0 reset; GRIFT at the 0.6.0 record floors
 slug = "tenable"
 name = "TAP Tenable"
@@ -69,4 +69,4 @@ dimension = "grift/dimension.grift.json"
 [[boot.records]]
 name = "ci"
 description = "RESERVED NAME (req-boot-bootstrap-ci-record): the stack this plugin's own tests run in - depends_on closure + self, offline, credential-free. The consumer flips self to editable."
-sha256 = "7b4812b21ed8bd2034470a84ce800a4902a329616d9e5b54e4a2cdadb1b76aee"
+sha256 = "68fe7cf9a38818c02dbdf36d477e6c5a0a87b1265a6113143c21aff14cce914e"
