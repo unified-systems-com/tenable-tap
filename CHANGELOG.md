@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.2.2](https://github.com/unified-systems-com/tenable-tap/compare/v0.2.1...v0.2.2) (2026-12-03)
+
+
+### Bug Fixes
+
+* **collector:** a value Security Center repeats makes one edge, not two ([d379b46](https://github.com/unified-systems-com/tenable-tap/commit/d379b460453df7a9ca8928cb3916ccdafe666907))
+* **collector:** a value Security Center repeats makes one edge, not two ([db519a9](https://github.com/unified-systems-com/tenable-tap/commit/db519a913d3a58eae70c582e683f1e430c09ee7f))
+
 ## [0.2.1](https://github.com/unified-systems-com/tenable-tap/compare/v0.2.0...v0.2.1) (2026-12-03)
 
 
