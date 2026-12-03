@@ -116,6 +116,8 @@ class _Instance:
     in_scope: list[Any] = field(default_factory=list)
     read: list[str] = field(default_factory=list)
     not_read: list[dict[str, str]] = field(default_factory=list)
+    #: The (layer, repository) batches that landed, so a stopped write ends its scopes from what is on the grid.
+    landed: set[tuple[str, str | None]] = field(default_factory=set)
 
 
 def _bounded(call: Any, what: str) -> Any:
@@ -311,8 +313,10 @@ class TenableCollector(CollectorBase):
             raise TenableCollectorError(str(exc)) from None
         try:
             written, run_landed = self._write(ctx, instance, credential)
-        except TenableCollectorError:
-            # A lower layer was refused: the scopes still end, so the report says what was lost (AI review on #37).
+        except BaseException as exc:
+            # Whatever stopped the write (a refused lower layer, a layering defect, a failed submit), the scopes still
+            # end from what actually landed, so the report says what was lost (AI review on #37).
+            _unlanded(instance, f"the run stopped before this repository's batch landed ({type(exc).__name__})")
             _report_scopes(ctx, instance.console, instance.in_scope, instance.read, instance.not_read)
             raise
         _report_scopes(ctx, instance.console, instance.in_scope, instance.read, instance.not_read)
@@ -332,6 +336,7 @@ class TenableCollector(CollectorBase):
         batch, so it resolves nothing by absence in this run, and its scope fails (tenable Q83c). Returns what was
         written, for the summary, and whether the run batch landed.
         """
+        instance.landed = set()
         planned = layers.partition(instance.nodes, instance.edges, instance.claims, _key_fields)
         rejected: set[str] = set()
         landed = 0
@@ -340,6 +345,7 @@ class TenableCollector(CollectorBase):
             document = self._document(layer.nodes, layer.edges, layer.claims, [f"{instance.summary} ({layer.label})"], layer.label)
             result = ctx.submit_grift(document, on_rejection="return")
             if not result.errors:
+                instance.landed.add((layer.name, layer.repository_id))
                 landed += 1
                 run_landed = run_landed or layer.name == layers.RUN_LAYER
                 continue
@@ -355,13 +361,7 @@ class TenableCollector(CollectorBase):
                 instance.not_read.append({"scope": "run", "reason": "the run node's batch was rejected"})
                 continue
             message = f"{credential.qualified}: the {layer.label} batch was rejected; the batches after it point at it, so nothing more was written"
-            # Nothing of any repository lands after a refused lower layer, so every repository's views are unread, and
-            # a refused inventory is a console gap too.
-            unread = {name for name in instance.read if name.startswith("repository:")}
-            instance.read[:] = [name for name in instance.read if name not in unread]
-            instance.not_read.extend({"scope": name, "reason": f"the {layer.label} batch was rejected"} for name in sorted(unread))
-            if layer.name == layers.INVENTORY:
-                instance.not_read.append({"scope": "inventory:batch", "reason": "the inventory batch was rejected"})
+            _unlanded(instance, f"the {layer.label} batch was rejected")
             ctx.report.set_summary(message)
             raise TenableCollectorError(message)
         return f"{landed} of {len(planned)} batch(es) landed" + (f"; repositories rejected: {', '.join(sorted(rejected, key=lambda r: (len(r), r)))}" if rejected else ""), run_landed
@@ -871,6 +871,22 @@ class TenableCollector(CollectorBase):
         document: dict[str, Any] = {"_reserved": {}, "batches": [container]}
         # GRIFT format 1: the header states the spine and every type's version on this grid (req-grift-header-versions).
         return {"metadata": build_header(document), **document}
+
+
+def _unlanded(instance: _Instance, reason: str) -> None:
+    """Mark as unread every repository whose findings batch did not land, and the console if its inventory did not.
+
+    Idempotent: a scope already marked unread is left as it is.
+    """
+    landed = {repository for name, repository in instance.landed if name == layers.FINDINGS}
+    marked = {n["scope"] for n in instance.not_read}
+    for name in [n for n in instance.read if n.startswith("repository:")]:
+        if name.split(":")[1] not in landed:
+            instance.read.remove(name)
+            if name not in marked:
+                instance.not_read.append({"scope": name, "reason": reason})
+    if (layers.INVENTORY, None) not in instance.landed and "inventory:batch" not in marked:
+        instance.not_read.append({"scope": "inventory:batch", "reason": reason})
 
 
 def _report_scopes(ctx: CollectionContext, console: Scope, in_scope: list[probe_module.Repository], read: list[str], not_read: list[dict[str, str]]) -> None:

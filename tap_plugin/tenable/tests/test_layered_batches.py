@@ -150,6 +150,31 @@ def test_a_rejected_run_batch_fails_the_run_after_ending_its_scopes(secrets, mon
     assert TenableFinding.objects.count() == 3
 
 
+@pytest.mark.django_db
+@pytest.mark.spec("req-tenable-layered-batches-4")
+def test_a_layering_defect_still_ends_every_scope_failed(secrets, monkeypatch):
+    def broken(*_a, **_k):
+        raise layers.LayerError("a defect")
+
+    monkeypatch.setattr(layers, "partition", broken)
+    with pytest.raises(layers.LayerError):
+        run(monkeypatch, TwoRepositories())
+    done = sealed(LAST[0], raised=True)
+    statuses = {(s["kind"], s["key"]): s["status"] for s in done.report["scopes"]}
+    assert statuses[("repository", "1")] == statuses[("repository", "2")] == "failed"
+    assert [v for (kind, _k), v in statuses.items() if kind != "repository"] == ["partial"]
+
+
+def test_a_claim_whose_edge_moved_to_a_later_batch_is_refused():
+    keys = {"tenable__tenable_accept_risk_rule": ("instance_key", "rule_id"), "tenable__tenable_plugin": ("instance_key", "plugin_id")}
+    rule = {"entity": {"ref": "r", "entity_type": "tenable__tenable_accept_risk_rule"}, "node": {"instance_key": "i", "rule_id": "9"}}
+    plugin = {"entity": {"ref": "p", "entity_type": "tenable__tenable_plugin"}, "node": {"instance_key": "i", "plugin_id": "1"}}
+    edge = {"entity": {"ref": "e"}, "edge": {"from_ref": "r", "to_ref": "p", "edge_type": "X"}}
+    claim = {"edge_type": "X", "anchor": {"entity_type": "tenable__tenable_accept_risk_rule", "key": {"instance_key": "i", "rule_id": "9"}}, "direction": "outbound", "read": "complete"}
+    with pytest.raises(layers.LayerError, match="another batch than its edges"):
+        layers.partition([rule, plugin], [edge], [claim], lambda t: keys[t])
+
+
 def test_a_claim_on_an_anchor_the_run_did_not_write_is_refused():
     claim = {"edge_type": "FOUND_IN_PACKAGE__tenable", "anchor": {"entity_type": "tenable__tenable_finding", "key": {"instance_key": "i", "assertion_key": "a"}}, "direction": "outbound", "read": "complete"}
     with pytest.raises(layers.LayerError, match="did not write"):

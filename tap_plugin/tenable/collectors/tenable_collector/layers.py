@@ -130,6 +130,8 @@ def partition(nodes: list[dict[str, Any]], edges: list[dict[str, Any]], claims: 
     ordered = sorted(batches, key=lambda slot: (ORDER.index(slot[0]), _repository_order(slot[1])))
     rank = {slot: n for n, slot in enumerate(ordered)}
 
+    #: Where each edge of a type touching a node landed, by (edge type, endpoint identity), so a claim can be checked.
+    landed_at: dict[tuple[str, tuple[str, tuple[tuple[str, str], ...]]], set[tuple[str, str | None]]] = {}
     for edge in edges:
         payload = edge["edge"]
         slots = []
@@ -159,6 +161,10 @@ def partition(nodes: list[dict[str, Any]], edges: list[dict[str, Any]], claims: 
                 payload.pop(f"{side}_ref")
                 payload[f"{side}_key"] = {"entity_type": entity_type, "key": {name: str(value) for name, value in values.items()}}
         batches[home].edges.append(edge)
+        for side in ("from", "to"):
+            ident = _endpoint_identity(payload, side, by_ref, key_fields)
+            if ident is not None:
+                landed_at.setdefault((payload["edge_type"], ident), set()).add(home)
 
     for claim in claims:
         anchor = claim["anchor"]
@@ -167,9 +173,27 @@ def partition(nodes: list[dict[str, Any]], edges: list[dict[str, Any]], claims: 
             # A claim says the edges written for its anchor are all of them; one whose anchor this run did not write
             # has no batch it is true in, so it is refused rather than parked in whichever batch comes last.
             raise LayerError(f"a {claim['edge_type']} claim anchors on a {anchor['entity_type']} this run did not write")
+        # A claim says the edges of its type at its anchor are all of them, so every such edge must ride in the
+        # claim's own batch: one that moved later would be missing when the claim is applied (AI review on #37).
+        ident = (anchor["entity_type"], tuple(sorted((k, str(v)) for k, v in anchor["key"].items())))
+        elsewhere = landed_at.get((claim["edge_type"], ident), set()) - {slot}
+        if elsewhere:
+            raise LayerError(f"a {claim['edge_type']} claim on a {anchor['entity_type']} rides in another batch than its edges")
         batches[slot].claims.append(claim)
 
     return [batches[slot] for slot in ordered]
+
+
+def _endpoint_identity(payload: dict[str, Any], side: str, by_ref: dict[str, dict[str, Any]], key_fields: Callable[[str], tuple[str, ...]]) -> tuple[str, tuple[tuple[str, str], ...]] | None:
+    """The natural identity of one edge endpoint, whether it is named by ref or by key."""
+    ref = payload.get(f"{side}_ref")
+    if ref is not None and ref in by_ref:
+        node = by_ref[ref]
+        return _identity(node["entity"]["entity_type"], node["node"], key_fields)
+    key = payload.get(f"{side}_key")
+    if key is not None:
+        return key["entity_type"], tuple(sorted((k, str(v)) for k, v in key["key"].items()))
+    return None
 
 
 def _identity(entity_type: str, fields: dict[str, Any], key_fields: Callable[[str], tuple[str, ...]]) -> tuple[str, tuple[tuple[str, str], ...]] | None:
