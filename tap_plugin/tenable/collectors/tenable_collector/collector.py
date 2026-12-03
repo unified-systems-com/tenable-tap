@@ -309,7 +309,12 @@ class TenableCollector(CollectorBase):
             ctx.report.error(_SITE_INSTANCE_SKIPPED, "INSTANCE_SKIPPED", str(exc), message_data={"credential": credential.qualified})
             ctx.report.set_summary(f"{credential.qualified}: nothing was written.")
             raise TenableCollectorError(str(exc)) from None
-        written, run_landed = self._write(ctx, instance, credential)
+        try:
+            written, run_landed = self._write(ctx, instance, credential)
+        except TenableCollectorError:
+            # A lower layer was refused: the scopes still end, so the report says what was lost (AI review on #37).
+            _report_scopes(ctx, instance.console, instance.in_scope, instance.read, instance.not_read)
+            raise
         _report_scopes(ctx, instance.console, instance.in_scope, instance.read, instance.not_read)
         summary = f"{instance.summary}; {written}"
         ctx.report.set_summary(summary)
@@ -350,6 +355,13 @@ class TenableCollector(CollectorBase):
                 instance.not_read.append({"scope": "run", "reason": "the run node's batch was rejected"})
                 continue
             message = f"{credential.qualified}: the {layer.label} batch was rejected; the batches after it point at it, so nothing more was written"
+            # Nothing of any repository lands after a refused lower layer, so every repository's views are unread, and
+            # a refused inventory is a console gap too.
+            unread = {name for name in instance.read if name.startswith("repository:")}
+            instance.read[:] = [name for name in instance.read if name not in unread]
+            instance.not_read.extend({"scope": name, "reason": f"the {layer.label} batch was rejected"} for name in sorted(unread))
+            if layer.name == layers.INVENTORY:
+                instance.not_read.append({"scope": "inventory:batch", "reason": "the inventory batch was rejected"})
             ctx.report.set_summary(message)
             raise TenableCollectorError(message)
         return f"{landed} of {len(planned)} batch(es) landed" + (f"; repositories rejected: {', '.join(sorted(rejected, key=lambda r: (len(r), r)))}" if rejected else ""), run_landed

@@ -195,7 +195,7 @@ An edge rides in the batch of its latest endpoint, so it never points at a node 
 
 A batch is submitted with `on_rejection: return`, and the collector reports a refusal itself as the `GRIFT_BATCH_REJECTED` error diagnostic, naming the layer and the repository:
 - A rejected repository batch loses that repository only. Its resolution and neutral findings are in the same batch, so it resolves nothing by absence in that run, and its scope fails. The other repositories land.
-- A rejected `inventory` or `reference` batch stops the run, because every later batch points at it, and nothing further is submitted.
+- A rejected `inventory` or `reference` batch stops the run, because every later batch points at it, and nothing further is submitted. Its scopes still end: every repository fails, and a refused inventory leaves the console partial.
 - A rejected `run` batch fails the run after its scopes are ended. The run node is what the next run compares against, so a run without it is not one a later run can build on.
 
 A claim rides with the node it anchors on, and one whose anchor the run did not write is refused, not parked in another batch. A host key is one repository's (`req-tenable-findings-12`), and one written for two repositories is refused.

@@ -115,6 +115,29 @@ class TestLayers:
             run(monkeypatch, TwoRepositories(), reject=refused("reference"))
         assert [layer_of(d) for d in fakes.SUBMITTED] == ["inventory", "reference"]
         assert not TenableFinding.objects.exists() and not TenablePlugin.objects.exists()
+        done = sealed(LAST[0], raised=True)
+        assert {s["key"]: s["status"] for s in done.report["scopes"] if s["kind"] == "repository"} == {"1": "failed", "2": "failed"}
+
+    @pytest.mark.spec("req-tenable-layered-batches-4")
+    def test_a_rejected_inventory_batch_ends_the_console_scope_partial(self, secrets, monkeypatch):
+        with pytest.raises(TenableCollectorError, match="inventory batch was rejected"):
+            run(monkeypatch, TwoRepositories(), reject=refused("inventory"))
+        done = sealed(LAST[0], raised=True)
+        (console,) = [s for s in done.report["scopes"] if s["kind"] != "repository"]
+        assert console["status"] == "partial"
+
+    @pytest.mark.spec("req-tenable-layered-batches-3")
+    def test_core_returns_a_refused_batch_and_writes_nothing_of_it(self, secrets):
+        """``on_rejection="return"`` on core's real submit path: the errors come back and nothing lands."""
+        from tap_cares.run_context import CollectionContext
+
+        config = fakes.run_config("sc-one")
+        ctx = CollectionContext(config, collector_class=TenableCollector, registry_key="tenable:tenable")
+        plugin = {"entity": {"ref": "p", "entity_type": "tenable__tenable_plugin", "name": "plugin 1", "dimensions": {}}, "node": {"instance_key": "https://sc.example:443", "plugin_id": "1"}}
+        dangling = {"entity": {"ref": "e", "entity_type": "edge", "name": "ABOUT_VULNERABILITY__tenable", "dimensions": {}},
+                    "edge": {"from_ref": "p", "to_key": {"entity_type": "compliance_core__compliance_vulnerability", "key": {"vuln_id": "CVE-0000-00000"}}, "edge_type": "ABOUT_VULNERABILITY__tenable", "properties": {}}}
+        result = ctx.submit_grift(TenableCollector._document([plugin], [dangling], [], ["test"], "reference"), on_rejection="return")
+        assert result.errors and not TenablePlugin.objects.exists()
 
 
 @pytest.mark.django_db
