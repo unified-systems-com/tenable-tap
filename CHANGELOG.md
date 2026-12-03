@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.2.1](https://github.com/unified-systems-com/tenable-tap/compare/v0.2.0...v0.2.1) (2026-12-03)
+
+
+### Bug Fixes
+
+* **collector:** base the envelope-name omission on length alone ([7f51cf1](https://github.com/unified-systems-com/tenable-tap/commit/7f51cf1edc3f0ba18e31f9cf2a04e5e1557105e9))
+* **collector:** leave out an envelope name the payload cannot match ([3af4bef](https://github.com/unified-systems-com/tenable-tap/commit/3af4bef079627eb69df6dc210e4e8403b6b219a2))
+* **collector:** leave out an envelope name the payload cannot match ([8399e75](https://github.com/unified-systems-com/tenable-tap/commit/8399e75f4aff70840537d2e0202bd2bf92ac7950))
+
 ## [0.2.0](https://github.com/unified-systems-com/tenable-tap/compare/v0.1.3...v0.2.0) (2026-12-03)
 
 
