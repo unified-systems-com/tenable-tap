@@ -135,3 +135,16 @@ def test_close_never_closes_a_client_whose_request_is_still_running(monkeypatch)
     assert client.busy and not client.closed  # still serving the abandoned request
     time.sleep(0.5)
     assert client.closed and not client.busy  # closed once that request ended
+
+
+@pytest.mark.spec("req-tenable-run-configuration-5")
+def test_a_later_read_does_not_wait_again_for_clients_a_stall_still_holds(monkeypatch):
+    monkeypatch.setattr(collector_module, "READ_CEILING_SECONDS", 0.1)
+    clients = Clients(hang={"1"}, hang_for=0.8)
+    reader = _DetailReader(clients.make, 1)
+    reader.read("scan_result", ["1", "2"], "scan-result-detail")  # "1" hangs and "2" gives up waiting
+    started = time.monotonic()
+    (refused,) = reader.read("plugin", ["3"], "plugin")
+    assert isinstance(refused, CeilingExceeded) and time.monotonic() - started < 0.05
+    time.sleep(0.8)  # the hung request ends and its client comes free
+    assert reader.read("plugin", ["4"], "plugin") == [("plugin", "4")]
