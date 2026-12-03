@@ -65,6 +65,7 @@ Nine consequences shape v0:
 | req-tenable-connection | [Connection And Credential](#connection-and-credential) | In Development | One operator-owned secret envelope per Security Center instance; TLS verification on unless the operator turns it off, and every run that does says so |
 | req-tenable-run-configuration | [Run Configuration](#run-configuration) | In Development | One run configuration per Security Center: its `secret_ref` names that instance's envelope, and its settings say what a run reads; nothing is filled in from silence |
 | req-tenable-run-report | [Run Report](#run-report) | In Development | The run reports through core's context: the console's inventory and each repository in scope are its scopes; warnings are diagnostics, counters component counts; the run node holds no run status |
+| req-tenable-layered-batches | [Layered Batches](#layered-batches) | In Development | A run reads the whole console, then writes it as layered GRIFT batches: inventory, reference data, one batch per repository, the run node; a rejected repository batch loses that repository only |
 | req-tenable-transport | [The Guarded Transport](#the-guarded-transport) | In Development | pyTenable's `TenableSC` over a session whose `send` permits only an enumerated list of operations; API keys only |
 | req-tenable-probe | [Probe And Provenance](#probe-and-provenance) | In Development | Version, status and repositories read first and recorded on the run |
 | req-tenable-upstream-versions | [Supported Upstream Versions](#supported-upstream-versions) | In Development | A committed file of supported ranges with an evidence level each; the probe's verdict is warn, or error below a hard floor |
@@ -170,6 +171,44 @@ At run start core resolves `secret_ref`, checks its kind and validates its data 
 | req-tenable-run-configuration-4 | Declarations Complete | In Development | The collector class passes core's run-configuration declaration check (schema, version, both overlap flags, secret kinds). | |
 | req-tenable-run-configuration-5 | Detail Reads At A Stated Concurrency | In Development | A run sends up to `detail_concurrency` (1 to 16, required, no default) single-id detail reads at once: scan-result details and plugin details. Each concurrent read uses its own client, and a client returns to the pool only when its request has ended, so no more than that many requests are ever in flight, even when some outlive their ceiling. Once no client comes free within the ceiling, a read is sent only if a client is free at that moment, in that call and in later ones, until some client comes free, and a client still busy when the run ends is closed as its request ends. Replies are applied in id order, so a run's batch is the same at every value. | Ruled 2026-12-03 (tenable Q79a, b). 5,667 one-at-a-time lookups took 42 of a 51-minute read through an access proxy. |
 | req-tenable-run-configuration-6 | An Older Configuration Is Not Filled In | In Development | Settings schema version 2 added `detail_concurrency`. Its 1-to-2 migration step changes nothing, so a version-1 configuration fails the schema naming that field and refuses to run until its operator sets it; no value is supplied for it. | `req-tap-cares-runconfig-schema-migration`: never defaults silently filled. |
+
+### Layered Batches
+----
+RID: `req-tenable-layered-batches`
+
+Status: `In Development`
+
+A run reads the whole console first, then writes it as several GRIFT batches, lowest dependency first. Ruled 2026-12-03 (tenable Q83 a–c). Until then a run submitted one batch: about 600,000 envelopes for a 30-repository console. One bad value refused all of it (tenable-tap#29, #31), and an import of that size died out of memory at about 8 GB.
+
+#### Implementation
+
+Everything that spans repositories is final before the first write, because the whole console is read first. That covers a plugin's CVE union and disagreement (`req-tenable-plugin-7`), and a repository's host uniqueness list (`req-tenable-findings-12`). So every batch writes whole rows, and none comes back to amend an earlier one. The batches, in order:
+
+| Batch | Holds |
+| --- | --- |
+| `inventory` | the console, repositories, scanners, zones, plugin families, scan results, risk rules, asset lists |
+| `reference` | plugins, the vulnerability records they name, and the packages a parser resolved that the grid does not hold, which any repository's findings may share |
+| `findings, repository <id>` | one per repository read, in id order. It holds everything about that repository: its observed hosts and programs, its findings and compliance results, the stored findings it resolves by absence, its neutral findings, and the package claims |
+| `run` | the run's scan-run node |
+
+An edge rides in the batch of its latest endpoint, so it never points at a node a later batch writes. An endpoint that an earlier batch wrote is named by its natural key, which GRIFT resolves against the batch and then the grid (`req-grid-import-grift-edge-endpoints`). A batch-local ref never crosses a batch. A claim rides with the node it anchors on.
+
+A batch is submitted with `on_rejection: return`, and the collector reports a refusal itself as the `GRIFT_BATCH_REJECTED` error diagnostic, naming the layer and the repository:
+- A rejected repository batch loses that repository only. Its resolution and neutral findings are in the same batch, so it resolves nothing by absence in that run, and its scope fails. The other repositories land.
+- A rejected `inventory` or `reference` batch stops the run, because every later batch points at it, and nothing further is submitted.
+
+The summary says how many batches landed and which repositories were rejected.
+
+Cost, measured on the 2% synthetic run of `/home/george/grift-profile/`, which is about 10,000 envelopes and one repository: 80.6 s as one batch, and about 105 s layered. The difference is the findings' plugin edges, which reach the earlier `reference` batch by key. Memory is bounded by the largest batch, not by the run. The time is the importer's (`unified-systems-com/tap#1173` handoff, make-it-fast's profile).
+
+#### Acceptance Criteria
+
+| ACID | Title | Status | Description | Notes |
+| --- | --- | --- | --- | --- |
+| req-tenable-layered-batches-1 | Lowest Dependency First | In Development | A run over two repositories submits `inventory`, `reference`, `findings, repository 1`, `findings, repository 2`, `run`, in that order. | |
+| req-tenable-layered-batches-2 | No Ref Crosses A Batch | In Development | In every batch each edge's ref endpoints name nodes of that batch. An endpoint an earlier batch wrote is named by its natural key, and an edge whose key endpoint a later batch writes moves to that batch. | A risk rule's plugin edge moves to `reference`. |
+| req-tenable-layered-batches-3 | A Rejected Repository Loses Only Itself | In Development | When one repository's batch is refused, its scope fails, `GRIFT_BATCH_REJECTED` is reported, its stored findings stay current, its neutral findings stay open, and the other repository resolves and lands. | Ruled Q83c. |
+| req-tenable-layered-batches-4 | A Rejected Lower Layer Stops The Run | In Development | A refused `reference` batch raises, and no findings batch is submitted. | |
 
 ### Run Report
 ----

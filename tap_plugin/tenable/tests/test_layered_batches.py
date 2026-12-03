@@ -1,0 +1,139 @@
+"""A run is written as layered batches, lowest dependency first (req-tenable-layered-batches, tenable Q83).
+
+The same canned console as the findings tests, with two repositories; no socket is opened and every batch is
+imported by the real GRIFT importer unless a test has it refused.
+"""
+
+import functools
+import json
+
+import pytest
+import tap_plugin.compliance_core.models  # noqa: F401 — trigger model registration
+import tap_plugin.tenable.models  # noqa: F401
+
+from tap_plugin.compliance_core.models import ComplianceFinding
+from tap_plugin.tenable.collectors.tenable_collector import collector as collector_module
+from tap_plugin.tenable.collectors.tenable_collector import layers
+from tap_plugin.tenable.collectors.tenable_collector.collector import TenableCollector, TenableCollectorError
+from tap_plugin.tenable.models import TenableFinding, TenablePlugin
+from tap_plugin.tenable.tests import fakes
+from tap_plugin.tenable.tests.fakes import LAST, no_sleep, ok, run_collector, sealed
+from tap_plugin.tenable.tests.test_collector_findings import Console, live, no_sockets, record, secrets  # noqa: F401 — fixtures
+from tap_plugin.tenable.transport import SecurityCenterClient
+
+CVE = "CVE-2026-0001"
+
+
+class TwoRepositories(Console):
+    """Repository 1 and 2, each answering with its own records."""
+
+    def __init__(self):
+        super().__init__()
+        self.repositories = [{"id": "1", "name": "one", "dataFormat": "IPv4"}, {"id": "2", "name": "two", "dataFormat": "IPv4"}]
+        self.by_repository = {
+            "1": [record(repo="1", cve=CVE), record(repo="1", ip="10.0.0.6", dnsName="web02.corp.example", cve=CVE)],
+            "2": [record(repo="2", ip="10.0.1.5", dnsName="db01.corp.example", cve=CVE)],
+        }
+        self.patched = {"1": [], "2": []}
+
+    def adapter(self):
+        adapter = super().adapter()
+
+        def analysis(sent):
+            query = sent.body["query"]
+            repo = next(f["value"] for f in query["filters"] if f["filterName"] == "repositoryIDs")
+            rows = self.by_repository[repo] if sent.body["sourceType"] == "cumulative" else self.patched[repo]
+            return ok({"totalRecords": str(len(rows)), "results": rows[query["startOffset"]:query["endOffset"]]})
+
+        adapter.routes[("POST", "/rest/analysis")] = analysis
+        return adapter
+
+
+def run(monkeypatch, console, reject=None):
+    monkeypatch.setattr(collector_module, "SecurityCenterClient", functools.partial(SecurityCenterClient, sleep=no_sleep()))
+    monkeypatch.setattr(TenableCollector, "TRANSPORT", console.adapter())
+    monkeypatch.setattr(TenableCollector, "_armed", lambda self: True)
+    return run_collector(TenableCollector, reject=reject)
+
+
+def layer_of(document):
+    return document["batches"][0]["batch_node"]["description_json"]["data"]["layer"]
+
+
+def refused(label):
+    return lambda document: layer_of(document) == label
+
+
+@pytest.mark.django_db
+class TestLayers:
+    @pytest.mark.spec("req-tenable-layered-batches-1")
+    def test_a_run_is_written_lowest_dependency_first_one_findings_batch_per_repository(self, secrets, monkeypatch):
+        run(monkeypatch, TwoRepositories())
+        assert [layer_of(d) for d in fakes.SUBMITTED] == ["inventory", "reference", "findings, repository 1", "findings, repository 2", "run"]
+        assert TenableFinding.objects.count() == 3 and ComplianceFinding.objects.count() == 3
+
+    @pytest.mark.spec("req-tenable-layered-batches-2")
+    def test_no_batch_local_ref_crosses_a_batch(self, secrets, monkeypatch):
+        run(monkeypatch, TwoRepositories())
+        for document in fakes.SUBMITTED:
+            batch = document["batches"][0]
+            refs = {n["entity"]["ref"] for n in batch["nodes"]}
+            for edge in batch["edges"]:
+                for side in ("from_ref", "to_ref"):
+                    if side in edge["edge"]:
+                        assert edge["edge"][side] in refs, (layer_of(document), edge["edge"])
+
+    @pytest.mark.spec("req-tenable-layered-batches-2")
+    def test_a_repository_batch_reaches_plugins_by_key_and_its_own_hosts_and_findings_by_ref(self, secrets, monkeypatch):
+        run(monkeypatch, TwoRepositories())
+        findings = [d for d in fakes.SUBMITTED if layer_of(d).startswith("findings")]
+        edges = [e["edge"] for d in findings for e in d["batches"][0]["edges"]]
+        assert all("to_key" in e for e in edges if e["edge_type"] == "ABOUT_PLUGIN__tenable")
+        assert all("to_ref" in e for e in edges if e["edge_type"] == "ABOUT_HOST__tenable")
+        assert all("from_ref" in e for e in edges if e["edge_type"] == "DETAILS_COMPLIANCE_FINDING__tenable")
+        assert live("ABOUT_PLUGIN__tenable").count() == 3 and live("ABOUT_HOST__tenable").count() == 3
+
+    @pytest.mark.spec("req-tenable-layered-batches-3")
+    def test_a_rejected_findings_batch_loses_that_repository_and_resolves_nothing_for_it(self, secrets, monkeypatch):
+        console = TwoRepositories()
+        run(monkeypatch, console)
+        # Next run: both repositories report nothing, so both would resolve by absence; repository 2's batch is refused.
+        console.by_repository = {"1": [], "2": [record(repo="2", ip="10.0.1.9", dnsName="db09.corp.example", cve=CVE)]}
+        run(monkeypatch, console, reject=refused("findings, repository 2"))
+        done = sealed(LAST[0])
+        scopes = {s["key"]: s for s in done.report["scopes"] if s["kind"] == "repository"}
+        assert scopes["2"]["status"] == "failed" and scopes["1"]["status"] == "complete"
+        assert "GRIFT_BATCH_REJECTED" in done.report["counts"]["diagnostics"]["error"]["by_code"]
+        assert sorted(f.state for f in TenableFinding.objects.filter(repository_id="1")) == ["resolved", "resolved"]
+        # Repository 2's stored finding stays current and its neutral finding open: nothing written, nothing resolved.
+        assert TenableFinding.objects.get(repository_id="2").state == "current"
+        assert sorted(c.status for c in ComplianceFinding.objects.all()) == ["open", "resolved", "resolved"]
+
+    @pytest.mark.spec("req-tenable-layered-batches-4")
+    def test_a_rejected_reference_batch_stops_the_run_before_any_finding(self, secrets, monkeypatch):
+        with pytest.raises(TenableCollectorError, match="reference batch was rejected"):
+            run(monkeypatch, TwoRepositories(), reject=refused("reference"))
+        assert [layer_of(d) for d in fakes.SUBMITTED] == ["inventory", "reference"]
+        assert not TenableFinding.objects.exists() and not TenablePlugin.objects.exists()
+
+
+@pytest.mark.spec("req-tenable-layered-batches-2")
+def test_an_edge_moves_to_the_batch_of_its_latest_endpoint_and_an_earlier_ref_becomes_a_key():
+    keys = {"tenable__tenable_accept_risk_rule": ("instance_key", "rule_id"), "tenable__tenable_plugin": ("instance_key", "plugin_id")}
+    rule = {"entity": {"ref": "r", "entity_type": "tenable__tenable_accept_risk_rule"}, "node": {"instance_key": "i", "rule_id": "9"}}
+    plugin = {"entity": {"ref": "p", "entity_type": "tenable__tenable_plugin"}, "node": {"instance_key": "i", "plugin_id": "19506"}}
+    edge = {"entity": {"ref": "e"}, "edge": {"from_ref": "r", "to_key": {"entity_type": "tenable__tenable_plugin", "key": {"instance_key": "i", "plugin_id": "19506"}}, "edge_type": "X"}}
+    planned = layers.partition([rule, plugin], [edge], [], lambda t: keys[t])
+    assert [b.name for b in planned] == ["inventory", "reference"]
+    assert planned[0].edges == [] and planned[1].edges[0]["edge"]["from_key"] == {"entity_type": "tenable__tenable_accept_risk_rule", "key": {"instance_key": "i", "rule_id": "9"}}
+    assert "from_ref" not in planned[1].edges[0]["edge"]
+
+
+def test_a_node_type_with_no_layer_is_refused_by_name():
+    with pytest.raises(layers.LayerError, match="no layer for node type 'other__thing'"):
+        layers.partition([{"entity": {"ref": "x", "entity_type": "other__thing"}, "node": {}}], [], [], lambda t: ())
+
+
+@pytest.mark.django_db
+def test_a_document_carries_its_layer_by_name():
+    assert json.dumps(TenableCollector._document([], [], [], ["x"], "hosts")).count('"layer": "hosts"') == 1

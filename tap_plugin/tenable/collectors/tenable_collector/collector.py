@@ -50,7 +50,7 @@ from tap_cares.secrets.registry import resolve_secret, secret_registry
 from tap_plugin.tenable import contract, parsers
 from tap_plugin.tenable import probe as probe_module
 from tap_plugin.tenable import scope as scope_module
-from tap_plugin.tenable.collectors.tenable_collector import inventory, neutral, results, store
+from tap_plugin.tenable.collectors.tenable_collector import inventory, layers, neutral, results, store
 from tap_plugin.tenable.credential import (
     ADMIN_KIND,
     KIND,
@@ -81,6 +81,7 @@ _SITE_NOT_READ = "54a6"
 _SITE_NOTHING_WRITTEN = "8022"
 _SITE_RUN_FINISHED = "47ef"
 _SITE_NOT_ARMED = "8206"
+_SITE_BATCH_REJECTED = "b47c"
 
 #: The client's own budget ends a read first; the ceiling catches what it cannot (DNS, a stalled thread).
 READ_CEILING_SECONDS = 300 + 30
@@ -110,6 +111,11 @@ class _Instance:
     #: Package keys this run links, each with whether the grid already held it.
     packages: dict[tuple[tuple[str, str], ...], bool] = field(default_factory=dict)
     summary: str = ""
+    #: What the scopes are ended from, once the batches have been written (req-tenable-run-report-1, -2).
+    console: Any = None
+    in_scope: list[Any] = field(default_factory=list)
+    read: list[str] = field(default_factory=list)
+    not_read: list[dict[str, str]] = field(default_factory=list)
 
 
 def _bounded(call: Any, what: str) -> Any:
@@ -303,9 +309,44 @@ class TenableCollector(CollectorBase):
             ctx.report.error(_SITE_INSTANCE_SKIPPED, "INSTANCE_SKIPPED", str(exc), message_data={"credential": credential.qualified})
             ctx.report.set_summary(f"{credential.qualified}: nothing was written.")
             raise TenableCollectorError(str(exc)) from None
-        ctx.submit_grift(self._document(instance.nodes, instance.edges, instance.claims, [instance.summary]))
-        ctx.report.set_summary(instance.summary)
-        ctx.report.info(_SITE_RUN_FINISHED, "RUN_FINISHED", instance.summary)
+        written = self._write(ctx, instance, credential)
+        _report_scopes(ctx, instance.console, instance.in_scope, instance.read, instance.not_read)
+        summary = f"{instance.summary}; {written}"
+        ctx.report.set_summary(summary)
+        ctx.report.info(_SITE_RUN_FINISHED, "RUN_FINISHED", summary)
+
+    def _write(self, ctx: CollectionContext, instance: _Instance, credential: Credential) -> str:
+        """Submit the run as layered batches, lowest dependency first (req-tenable-layered-batches, tenable Q83).
+
+        A rejected inventory, reference or hosts batch stops the run, since every later batch points at it. A
+        rejected findings batch loses that repository only: its resolution and neutral findings ride in the same
+        batch, so it resolves nothing by absence in this run, and its scope fails (tenable Q83c). Returns what was
+        written, for the summary.
+        """
+        planned = layers.partition(instance.nodes, instance.edges, instance.claims, _key_fields)
+        rejected: set[str] = set()
+        landed = 0
+        for layer in planned:
+            document = self._document(layer.nodes, layer.edges, layer.claims, [f"{instance.summary} ({layer.label})"], layer.label)
+            result = ctx.submit_grift(document, on_rejection="return")
+            if not result.errors:
+                landed += 1
+                continue
+            first = "; ".join(f"{e.code}: {str(getattr(e, 'message', e))[:300]}" for e in result.errors[:3])
+            ctx.report.error(_SITE_BATCH_REJECTED, "GRIFT_BATCH_REJECTED", f"{credential.qualified}: the {layer.label} batch was rejected with {len(result.errors)} error(s); nothing in it landed. {first}", message_data={"credential": credential.qualified, "layer": layer.name, "repository": layer.repository_id, "error_count": len(result.errors)})
+            if layer.name == layers.FINDINGS and layer.repository_id is not None:
+                rejected.add(layer.repository_id)
+                scopes = {f"repository:{layer.repository_id}:{view}" for view in (results.CUMULATIVE, results.PATCHED)}
+                instance.read[:] = [name for name in instance.read if name not in scopes]
+                instance.not_read.extend({"scope": name, "reason": "its findings batch was rejected"} for name in sorted(scopes))
+                continue
+            if layer.name == layers.RUN_LAYER:
+                instance.not_read.append({"scope": "run", "reason": "the run node's batch was rejected"})
+                continue
+            message = f"{credential.qualified}: the {layer.label} batch was rejected; the batches after it point at it, so nothing more was written"
+            ctx.report.set_summary(message)
+            raise TenableCollectorError(message)
+        return f"{landed} of {len(planned)} batch(es) landed" + (f"; repositories rejected: {', '.join(sorted(rejected, key=lambda r: (len(r), r)))}" if rejected else "")
 
     def _armed(self) -> bool:
         """Whether an operator armed this collector's reconcile authority. Read only to report it; never set here."""
@@ -368,7 +409,7 @@ class TenableCollector(CollectorBase):
                 admin.close()
 
         _drop_dangling(out, not_read)
-        _report_scopes(ctx, console, in_scope, read, not_read)
+        out.console, out.in_scope, out.read, out.not_read = console, in_scope, read, not_read
         dims = _dimensions(TenableSecurityCenter, instance_key)
         out.nodes.insert(0, inventory.envelope(center_ref, TenableSecurityCenter.ENTITY_TYPE, instance_key, {"instance_key": instance_key, "platform": "security_center", "reported_version": probed.version, "network_name": credential.network_name}, dims))
         for code in sorted(set(warnings)):
@@ -792,14 +833,15 @@ class TenableCollector(CollectorBase):
         return {"startTime": str(now - credential.scan_result_window_days * 86400), "endTime": str(now)}
 
     @staticmethod
-    def _document(nodes: list[dict[str, Any]], edges: list[dict[str, Any]], claims: list[dict[str, Any]], written: list[str]) -> dict[str, Any]:
+    def _document(nodes: list[dict[str, Any]], edges: list[dict[str, Any]], claims: list[dict[str, Any]], written: list[str], layer: str = "") -> dict[str, Any]:
+        name = f"Tenable collection: {layer}" if layer else "Tenable collection"
         container: dict[str, Any] = {
-            "batch_entity": {"entity_id": str(uuid.uuid4()), "entity_type": "batch", "name": "Tenable collection", "dimensions": {}},
+            "batch_entity": {"entity_id": str(uuid.uuid4()), "entity_type": "batch", "name": name, "dimensions": {}},
             "batch_node": {
                 "source": "tap_plugin.tenable.collectors.tenable_collector",
-                "name": "Tenable collection",
-                "description": "One run of the Tenable collector.",
-                "description_json": {"format": "tap.tenable.collection-v0", "data": {"instances": written}},
+                "name": name,
+                "description": "One layer of one run of the Tenable collector.",
+                "description_json": {"format": "tap.tenable.collection-v0", "data": {"instances": written, "layer": layer}},
             },
             "nodes": nodes,
             "edges": edges,
