@@ -165,7 +165,7 @@ At run start core resolves `secret_ref`, checks its kind and validates its data 
 
 | ACID | Title | Status | Description | Notes |
 | --- | --- | --- | --- | --- |
-| req-tenable-run-configuration-1 | Every Setting Stated | In Development | The settings schema requires `network_name`, `scope`, `scan_result_window_days`, `feed_stale_days` and `detail_concurrency` and refuses any other field; a configuration missing one, or with an invalid value, is refused naming where and never a value, and the envelope schema holds none of them. | |
+| req-tenable-run-configuration-1 | Every Setting Stated | In Development | The settings schema requires `network_name`, `scope`, `scan_result_window_days`, `feed_stale_days` and `detail_concurrency`, admits the optional `batch_max_hosts` (25 when absent, by owner ruling: the one setting with a default, `req-tenable-layered-batches-5`), and refuses any other field; a configuration missing one, or with an invalid value, is refused naming where and never a value, and the envelope schema holds none of them. | |
 | req-tenable-run-configuration-2 | One Console Per Configuration | In Development | A run reads only the instance its configuration's `secret_ref` names; an envelope the configuration does not name is never read, and two consoles are two configurations and two runs. | |
 | req-tenable-run-configuration-3 | Admin Envelope By Its Own Declaration | In Development | The administrator envelope is the one whose `for_key` names the configuration's envelope; none is inferred, and one that names another envelope is ignored. | |
 | req-tenable-run-configuration-4 | Declarations Complete | In Development | The collector class passes core's run-configuration declaration check (schema, version, both overlap flags, secret kinds). | |
@@ -188,7 +188,7 @@ Everything that spans repositories is final before the first write, because the 
 | --- | --- |
 | `inventory` | the console, repositories, scanners, zones, plugin families, scan results, risk rules, asset lists |
 | `reference` | plugins, the vulnerability records they name, and the packages a parser resolved that the grid does not hold, which any repository's findings may share |
-| `findings, repository <id>` | one per repository read, in id order. It holds everything about that repository: its observed hosts and programs, its findings and compliance results, the stored findings it resolves by absence, its neutral findings, and the package claims |
+| `findings, repository <id>[, hosts part k of n]` | per repository read, in id order, batches of at most `batch_max_hosts` whole hosts in host-key order (`-5`). Each holds everything about its hosts: the observed hosts and programs, findings and compliance results, the stored findings resolved by absence, neutral findings, and the package claims |
 | `run` | the run's scan-run node |
 
 An edge rides in the batch of its latest endpoint, so it never points at a node a later batch writes. An endpoint that an earlier batch wrote is named by its natural key, which GRIFT resolves against the batch and then the grid (`req-grid-import-grift-edge-endpoints`). A batch-local ref never crosses a batch. A claim rides with the node it anchors on.
@@ -211,6 +211,7 @@ Cost, measured on the 2% synthetic run of `/home/george/grift-profile/`, which i
 | req-tenable-layered-batches-1 | Lowest Dependency First | In Development | A run over two repositories submits `inventory`, `reference`, `findings, repository 1`, `findings, repository 2`, `run`, in that order. | |
 | req-tenable-layered-batches-2 | No Ref Crosses A Batch | In Development | In every batch each edge's ref endpoints name nodes of that batch. An endpoint an earlier batch wrote is named by its natural key, and an edge whose key endpoint a later batch writes moves to that batch. | A risk rule's plugin edge moves to `reference`. |
 | req-tenable-layered-batches-3 | A Rejected Repository Loses Only Itself | In Development | When one repository's batch is refused, its scope fails, `GRIFT_BATCH_REJECTED` is reported, its stored findings stay current, its neutral findings stay open, and the other repository resolves and lands. | Ruled Q83c. |
+| req-tenable-layered-batches-5 | Host Batches Within A Repository | In Development | With `batch_max_hosts` N, a repository with more than N hosts is written as batches of N whole hosts in host-key order. Every node about a host (its findings, programs, resolved stored findings and neutral findings) rides in that host's batch. A refused host batch loses its hosts only: their stored findings stay current, and the repository's scope is partial (`host_batch_rejected`), counted in `host_batches_rejected`. The setting is optional, 1 to 10,000, and 25 when absent. | Owner ruling 2026-12-03: host count rather than envelope count; the one run setting with a default. A neutral finding carries no host field, so the collector records its host by ref. |
 | req-tenable-layered-batches-4 | A Rejected Lower Layer Stops The Run | In Development | A refused `reference` batch raises, and no findings batch is submitted. A refused `run` batch raises once the scopes are ended. | |
 
 ### Run Report
@@ -489,6 +490,7 @@ The record of which instance was read and what each collection did.
 | `cve_disagreements` | one plugin, several `cve` strings | yes, every repository holding a finding of that plugin | `req-tenable-plugin-7` |
 | `possibly_truncated` | a page at the cap or the record ceiling | yes, that repository | `req-tenable-states-4` |
 | `plugins_not_read` | plugin reads that failed | no | `req-tenable-plugin-4` |
+| `host_batches_rejected` | host batches of a repository that GRIFT refused | that repository's refused hosts | `req-tenable-layered-batches-5` |
 | `scan_result_details_reused` | finished scan results whose stored scanner edges were kept without a detail read | no | `req-tenable-scan-result-6` |
 | `unknown_format` | repositories of an unknown `dataFormat` | yes, that repository | `req-tenable-probe-6` |
 - No edge joins a run to its console or to what it read (owner ruling 2026-11-25, tenable-tap#18): the run is keyed by `instance_key`, and when an observation was last read is core's `last_observed_batch_id` on its entity. The run itself holds no list of what it saw.

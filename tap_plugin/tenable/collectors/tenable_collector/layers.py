@@ -7,9 +7,10 @@ The run is then written lowest dependency first, each layer its own batch:
 1. ``inventory``: the console, repositories, scanners, zones, families, scan results, risk rules, asset lists;
 2. ``reference``: plugins, the vulnerability records they name, and the packages a parser resolved, which
    any repository's findings may share;
-3. ``findings``: one batch per repository holding everything about that repository: its observed hosts and
-   programs, its findings and compliance results, the stored findings it resolves by absence, and its
-   neutral findings. A repository's resolution therefore lands, or is refused, with its findings;
+3. ``findings``: per repository, batches of at most ``max_hosts`` whole hosts, in host-key order, each holding
+   everything about its hosts: the observed hosts and programs, findings and compliance results, the stored
+   findings resolved by absence, and the neutral findings. Every node here is about exactly one host, so a
+   host's resolution lands, or is refused, with its findings;
 4. ``run``: the run node, last.
 
 Everything a repository's batch points at in-batch is a ref, which costs the importer nothing; an endpoint in
@@ -54,13 +55,23 @@ class Layer:
 
     name: str
     repository_id: str | None = None
+    #: For a findings batch, which of the repository's host batches this is (0-based), and how many it has.
+    part: int = 0
+    parts: int = 1
     nodes: list[dict[str, Any]] = field(default_factory=list)
     edges: list[dict[str, Any]] = field(default_factory=list)
     claims: list[dict[str, Any]] = field(default_factory=list)
 
     @property
+    def slot(self) -> tuple[str, str | None, int]:
+        return self.name, self.repository_id, self.part
+
+    @property
     def label(self) -> str:
-        return f"{self.name}, repository {self.repository_id}" if self.repository_id is not None else self.name
+        if self.repository_id is None:
+            return self.name
+        label = f"{self.name}, repository {self.repository_id}"
+        return f"{label}, hosts part {self.part + 1} of {self.parts}" if self.parts > 1 else label
 
 
 def place(node: dict[str, Any], inventory_types: frozenset[str], host_repository: dict[str, str] | None = None) -> tuple[str, str | None]:
@@ -102,15 +113,30 @@ def _repository_order(repository: str | None) -> tuple[int, str]:
     return (int(text), text) if text.isdigit() else (1 << 62, text)
 
 
-def partition(nodes: list[dict[str, Any]], edges: list[dict[str, Any]], claims: list[dict[str, Any]], key_fields: Callable[[str], tuple[str, ...]], inventory_types: frozenset[str]) -> list[Layer]:
+def partition(
+    nodes: list[dict[str, Any]],
+    edges: list[dict[str, Any]],
+    claims: list[dict[str, Any]],
+    key_fields: Callable[[str], tuple[str, ...]],
+    inventory_types: frozenset[str],
+    *,
+    max_hosts: int,
+    ref_host: dict[str, str] | None = None,
+) -> list[Layer]:
     """The run as layered batches, in the order they must be written; empty layers are left out.
 
-    A repository with nothing to write has no batch; the caller counts it as landed.
+    ``max_hosts`` bounds the hosts in one findings batch (req-tenable-layered-batches-5). ``ref_host`` names the
+    host of a node that carries no ``host_key`` field (a neutral finding). A repository with nothing to write has
+    no batch; the caller counts it as landed.
     """
-    batches: dict[tuple[str, str | None], Layer] = {}
-    where: dict[str, tuple[str, str | None]] = {}
+    if max_hosts < 1:
+        raise LayerError(f"max_hosts is {max_hosts}; it must be at least 1")
+    ref_host = ref_host or {}
+    Slot = tuple[str, str | None, int]
+    batches: dict[Slot, Layer] = {}
+    where: dict[str, Slot] = {}
     by_ref: dict[str, dict[str, Any]] = {}
-    by_key: dict[tuple[str, tuple[tuple[str, str], ...]], tuple[str, str | None]] = {}
+    by_key: dict[tuple[str, tuple[tuple[str, str], ...]], Slot] = {}
     host_repository: dict[str, str] = {}
     for n in nodes:
         if n["entity"]["entity_type"] == HOST:
@@ -119,10 +145,33 @@ def partition(nodes: list[dict[str, Any]], edges: list[dict[str, Any]], claims: 
             # two would send one repository's programs into another's batch, so it is refused, not guessed.
             if host_repository.setdefault(host, repository) != repository:
                 raise LayerError(f"observed host {host[:12]} is written for repositories {host_repository[host]} and {repository}")
+    placed: list[tuple[dict[str, Any], str, str | None, str | None]] = []
+    hosts_of: dict[str, set[str]] = {}
     for node in nodes:
         layer, repository = place(node, inventory_types, host_repository)
-        slot = (layer, repository if layer == FINDINGS else None)
-        batch = batches.setdefault(slot, Layer(layer, slot[1]))
+        host = None
+        if layer == FINDINGS:
+            ref = node["entity"].get("ref") or ""
+            host = node["node"].get("host_key") or ref_host.get(ref)
+            if not host:
+                raise LayerError(f"{node['entity']['entity_type']} ref {ref!r} names no host, so it has no host batch")
+            host = str(host)
+            hosts_of.setdefault(str(repository), set()).add(host)
+        placed.append((node, layer, repository, host))
+    # Each repository's hosts in key order, max_hosts to a batch; every node about a host rides in that host's batch.
+    part_of: dict[tuple[str, str], int] = {}
+    parts: dict[str, int] = {}
+    for repository, hosts in hosts_of.items():
+        for index, host in enumerate(sorted(hosts)):
+            part_of[(repository, host)] = index // max_hosts
+        parts[repository] = (len(hosts) + max_hosts - 1) // max_hosts
+    for node, layer, repository, host in placed:
+        if layer == FINDINGS:
+            slot: Slot = (layer, repository, part_of[(str(repository), str(host))])
+            batch = batches.setdefault(slot, Layer(layer, repository, slot[2], parts[str(repository)]))
+        else:
+            slot = (layer, None, 0)
+            batch = batches.setdefault(slot, Layer(layer))
         batch.nodes.append(node)
         ref = node["entity"].get("ref")
         if ref:
@@ -132,12 +181,12 @@ def partition(nodes: list[dict[str, Any]], edges: list[dict[str, Any]], claims: 
         if ident is not None:
             by_key.setdefault(ident, slot)
 
-    ordered = sorted(batches, key=lambda slot: (ORDER.index(slot[0]), _repository_order(slot[1])))
+    ordered = sorted(batches, key=lambda slot: (ORDER.index(slot[0]), _repository_order(slot[1]), slot[2]))
     rank = {slot: n for n, slot in enumerate(ordered)}
 
     #: Where each edge landed, by (edge type, direction from the endpoint, endpoint identity), so a claim can be
     #: checked against exactly the edges it covers: outbound from its anchor, or inbound to it.
-    landed_at: dict[tuple[str, str, tuple[str, tuple[tuple[str, str], ...]]], set[tuple[str, str | None]]] = {}
+    landed_at: dict[tuple[str, str, tuple[str, tuple[tuple[str, str], ...]]], set[Slot]] = {}
     for edge in edges:
         payload = edge["edge"]
         slots = []

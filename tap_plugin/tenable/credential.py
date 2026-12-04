@@ -52,6 +52,12 @@ class Settings:
     scan_result_window_days: int
     feed_stale_days: int
     detail_concurrency: int
+    #: Owner ruling (2026-12-03): optional, 25 when absent; the one run setting with a default.
+    batch_max_hosts: int = 25
+
+
+#: The host count per findings batch when a configuration does not state one (owner ruling, 2026-12-03).
+DEFAULT_BATCH_MAX_HOSTS = 25
 
 
 def credential_schema() -> dict[str, Any]:
@@ -77,6 +83,7 @@ def settings_from(data: Any) -> Settings:
         scan_result_window_days=data["scan_result_window_days"],
         feed_stale_days=data["feed_stale_days"],
         detail_concurrency=data["detail_concurrency"],
+        batch_max_hosts=data.get("batch_max_hosts", DEFAULT_BATCH_MAX_HOSTS),
     )
 
 
@@ -195,6 +202,10 @@ class Credential:
     @property
     def detail_concurrency(self) -> int:
         return self._settings().detail_concurrency
+
+    @property
+    def batch_max_hosts(self) -> int:
+        return self._settings().batch_max_hosts
 
     @property
     def plaintext(self) -> bool:

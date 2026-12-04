@@ -51,11 +51,11 @@ class TwoRepositories(Console):
         return adapter
 
 
-def run(monkeypatch, console, reject=None):
+def run(monkeypatch, console, reject=None, **settings):
     monkeypatch.setattr(collector_module, "SecurityCenterClient", functools.partial(SecurityCenterClient, sleep=no_sleep()))
     monkeypatch.setattr(TenableCollector, "TRANSPORT", console.adapter())
     monkeypatch.setattr(TenableCollector, "_armed", lambda self: True)
-    return run_collector(TenableCollector, reject=reject)
+    return run_collector(TenableCollector, reject=reject, settings={**fakes.settings_for("sc-one"), **settings} if settings else None)
 
 
 def layer_of(document):
@@ -174,7 +174,7 @@ def test_a_claim_whose_edge_moved_to_a_later_batch_is_refused():
     edge = {"entity": {"ref": "e"}, "edge": {"from_ref": "r", "to_ref": "p", "edge_type": "X"}}
     claim = {"edge_type": "X", "anchor": {"entity_type": "tenable__tenable_accept_risk_rule", "key": {"instance_key": "i", "rule_id": "9"}}, "direction": "outbound", "read": "complete"}
     with pytest.raises(layers.LayerError, match="another batch than its edges"):
-        layers.partition([rule, plugin], [edge], [claim], lambda t: keys[t], INVENTORY)
+        layers.partition([rule, plugin], [edge], [claim], lambda t: keys[t], INVENTORY, max_hosts=25)
 
 
 def test_a_claim_is_checked_only_against_edges_in_its_own_direction():
@@ -185,14 +185,14 @@ def test_a_claim_is_checked_only_against_edges_in_its_own_direction():
     # does not cover it, so the claim stays with the plugin and nothing is refused.
     edge = {"entity": {"ref": "e"}, "edge": {"from_ref": "r", "to_ref": "p", "edge_type": "X"}}
     outbound = {"edge_type": "X", "anchor": {"entity_type": "tenable__tenable_plugin", "key": {"instance_key": "i", "plugin_id": "1"}}, "direction": "outbound", "read": "complete"}
-    planned = layers.partition([rule, plugin], [edge], [outbound], lambda t: keys[t], INVENTORY)
+    planned = layers.partition([rule, plugin], [edge], [outbound], lambda t: keys[t], INVENTORY, max_hosts=25)
     assert planned[1].claims == [outbound]
 
 
 def test_a_claim_on_an_anchor_the_run_did_not_write_is_refused():
     claim = {"edge_type": "FOUND_IN_PACKAGE__tenable", "anchor": {"entity_type": "tenable__tenable_finding", "key": {"instance_key": "i", "assertion_key": "a"}}, "direction": "outbound", "read": "complete"}
     with pytest.raises(layers.LayerError, match="did not write"):
-        layers.partition([], [], [claim], lambda t: ("instance_key", "assertion_key"), INVENTORY)
+        layers.partition([], [], [claim], lambda t: ("instance_key", "assertion_key"), INVENTORY, max_hosts=25)
 
 
 def test_one_host_key_in_two_repositories_is_refused():
@@ -200,7 +200,7 @@ def test_one_host_key_in_two_repositories_is_refused():
         return {"entity": {"ref": f"h{repo}", "entity_type": "tenable__tenable_observed_host"}, "node": {"instance_key": "i", "host_key": "same", "repository_id": repo}}
 
     with pytest.raises(layers.LayerError, match="repositories 1 and 2"):
-        layers.partition([host("1"), host("2")], [], [], lambda t: ("instance_key", "host_key"), INVENTORY)
+        layers.partition([host("1"), host("2")], [], [], lambda t: ("instance_key", "host_key"), INVENTORY, max_hosts=25)
 
 
 @pytest.mark.spec("req-tenable-layered-batches-2")
@@ -209,7 +209,7 @@ def test_an_edge_moves_to_the_batch_of_its_latest_endpoint_and_an_earlier_ref_be
     rule = {"entity": {"ref": "r", "entity_type": "tenable__tenable_accept_risk_rule"}, "node": {"instance_key": "i", "rule_id": "9"}}
     plugin = {"entity": {"ref": "p", "entity_type": "tenable__tenable_plugin"}, "node": {"instance_key": "i", "plugin_id": "19506"}}
     edge = {"entity": {"ref": "e"}, "edge": {"from_ref": "r", "to_key": {"entity_type": "tenable__tenable_plugin", "key": {"instance_key": "i", "plugin_id": "19506"}}, "edge_type": "X"}}
-    planned = layers.partition([rule, plugin], [edge], [], lambda t: keys[t], INVENTORY)
+    planned = layers.partition([rule, plugin], [edge], [], lambda t: keys[t], INVENTORY, max_hosts=25)
     assert [b.name for b in planned] == ["inventory", "reference"]
     assert planned[0].edges == [] and planned[1].edges[0]["edge"]["from_key"] == {"entity_type": "tenable__tenable_accept_risk_rule", "key": {"instance_key": "i", "rule_id": "9"}}
     assert "from_ref" not in planned[1].edges[0]["edge"]
@@ -217,13 +217,13 @@ def test_an_edge_moves_to_the_batch_of_its_latest_endpoint_and_an_earlier_ref_be
 
 def test_a_node_type_with_no_layer_is_refused_by_name():
     with pytest.raises(layers.LayerError, match="no layer for node type 'other__thing'"):
-        layers.partition([{"entity": {"ref": "x", "entity_type": "other__thing"}, "node": {}}], [], [], lambda t: (), INVENTORY)
+        layers.partition([{"entity": {"ref": "x", "entity_type": "other__thing"}, "node": {}}], [], [], lambda t: (), INVENTORY, max_hosts=25)
 
 
 @pytest.mark.spec("req-tenable-layered-batches-2")
 def test_an_unlisted_tenable_type_is_refused_not_defaulted_to_inventory():
     with pytest.raises(layers.LayerError, match="no layer for node type 'tenable__tenable_new_thing'"):
-        layers.partition([{"entity": {"ref": "x", "entity_type": "tenable__tenable_new_thing"}, "node": {}}], [], [], lambda t: (), INVENTORY)
+        layers.partition([{"entity": {"ref": "x", "entity_type": "tenable__tenable_new_thing"}, "node": {}}], [], [], lambda t: (), INVENTORY, max_hosts=25)
 
 
 def test_the_inventory_layer_is_exactly_the_manifest_types_and_the_console():
@@ -260,3 +260,48 @@ def test_a_repository_with_nothing_to_write_fails_when_its_inventory_did_not_lan
 @pytest.mark.django_db
 def test_a_document_carries_its_layer_by_name():
     assert json.dumps(TenableCollector._document([], [], [], ["x"], "hosts")).count('"layer": "hosts"') == 1
+
+
+
+@pytest.mark.django_db
+class TestHostBatches:
+    @pytest.mark.spec("req-tenable-layered-batches-5")
+    def test_a_repository_with_more_hosts_than_the_limit_is_written_in_host_batches(self, secrets, monkeypatch):
+        run(monkeypatch, TwoRepositories(), batch_max_hosts=1)
+        assert [layer_of(d) for d in fakes.SUBMITTED] == [
+            "inventory", "reference", "findings, repository 1, hosts part 1 of 2", "findings, repository 1, hosts part 2 of 2", "findings, repository 2", "run"]
+        for document in fakes.SUBMITTED:
+            if layer_of(document).startswith("findings, repository 1"):
+                types = [n["entity"]["entity_type"] for n in document["batches"][0]["nodes"]]
+                # One host per batch, with its finding and its neutral finding beside it.
+                assert types.count("tenable__tenable_observed_host") == 1 and types.count("compliance_core__compliance_finding") == 1
+        assert TenableFinding.objects.count() == 3
+
+    @pytest.mark.spec("req-tenable-layered-batches-5")
+    def test_a_rejected_host_batch_loses_only_its_hosts_and_the_repository_is_partial(self, secrets, monkeypatch):
+        console = TwoRepositories()
+        run(monkeypatch, console, batch_max_hosts=1)
+        console.by_repository["1"] = []
+        run(monkeypatch, console, reject=refused("findings, repository 1, hosts part 2 of 2"), batch_max_hosts=1)
+        done = sealed(LAST[0])
+        statuses = {s["key"]: s for s in done.report["scopes"] if s["kind"] == "repository"}
+        assert statuses["1"]["status"] == "partial" and statuses["1"]["reason"] == "host_batch_rejected"
+        # The landed host's finding resolved; the refused host's stored finding stays current.
+        assert sorted(f.state for f in TenableFinding.objects.filter(repository_id="1")) == ["current", "resolved"]
+        assert done.report["counts"]["component"]["host_batches_rejected"] == 1
+
+    @pytest.mark.spec("req-tenable-layered-batches-5")
+    def test_the_limit_is_25_hosts_when_a_configuration_states_none(self):
+        from tap_plugin.tenable import credential as cred
+
+        base = {"network_name": "corp", "scope": {}, "scan_result_window_days": 30, "feed_stale_days": 7, "detail_concurrency": 8}
+        assert cred.settings_from(base).batch_max_hosts == 25 and cred.settings_from({**base, "batch_max_hosts": 3}).batch_max_hosts == 3
+        for bad in (0, 10001, "25"):
+            with pytest.raises(cred.SettingsError):
+                cred.settings_from({**base, "batch_max_hosts": bad})
+
+
+def test_a_findings_node_with_no_host_is_refused():
+    node = {"entity": {"ref": "t:neutral:1:0", "entity_type": "compliance_core__compliance_finding"}, "node": {"source": "tenable", "source_key": "x"}}
+    with pytest.raises(layers.LayerError, match="names no host"):
+        layers.partition([node], [], [], lambda t: ("source", "source_key"), INVENTORY, max_hosts=25)
