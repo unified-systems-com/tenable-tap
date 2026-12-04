@@ -135,7 +135,7 @@ def run_config(key: str = "sc-one", *, settings: dict[str, Any] | None = None) -
     )
 
 
-def run_collector(cls: Any, key: str = "sc-one", *, settings: dict[str, Any] | None = None) -> Any:
+def run_collector(cls: Any, key: str = "sc-one", *, settings: dict[str, Any] | None = None, reject: Any = None) -> Any:
     """Run ``cls`` against core's own collection context, as a job would, importing its batch directly.
 
     The collector is returned with ``ctx`` set, so a test reads the report afterwards; a run that raises
@@ -151,7 +151,14 @@ def run_collector(cls: Any, key: str = "sc-one", *, settings: dict[str, Any] | N
     collector = cls(config)
     collector.ctx = CollectionContext(config, collector_class=cls, registry_key="tenable:tenable")
 
+    SUBMITTED.clear()
+
     def submit(document: Any, **_: Any) -> Any:
+        SUBMITTED.append(document)
+        if reject is not None and reject(document):
+            # A batch the test has GRIFT refuse: nothing of it is imported (req-tenable-layered-batches).
+            refusal = SimpleNamespace(code="refused_by_test", message="refused by the test")
+            return SimpleNamespace(errors=[refusal], imported_batches=[], skipped_batches=[])
         imported = grift_import(document)
         assert not imported.errors, imported.errors
         return imported
@@ -165,6 +172,9 @@ def run_collector(cls: Any, key: str = "sc-one", *, settings: dict[str, Any] | N
         SERIES.append((key, config.collection_job_entity_id))
     return collector
 
+
+#: The GRIFT documents the last run_collector call submitted, in order.
+SUBMITTED: list[Any] = []
 
 #: (envelope key, collection job id) of each run in this test that concluded complete, oldest first.
 SERIES: list[tuple[str, Any]] = []
