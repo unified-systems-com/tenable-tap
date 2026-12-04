@@ -21,6 +21,7 @@ WARNING_CODES = (
     "HOST_UNIQUENESS_CHANGED",
     "RECONCILE_NOT_ARMED",
     "INVENTORY_NOT_VISIBLE",
+    "KEY_VALUE_CUT",
 )
 
 #: Every counter a run may record, from the same table.

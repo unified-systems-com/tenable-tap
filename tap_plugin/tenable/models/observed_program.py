@@ -56,8 +56,8 @@ class TenableObservedProgram(TenableNode):
 
     instance_key = models.CharField(max_length=1024, db_index=True, help_text="The Security Center that reported this program.")
     host_key = models.CharField(max_length=64, db_index=True, help_text="The observed host's key (identity.host_key).")
-    transport = models.CharField(max_length=16, help_text="The result's protocol exactly as returned (for example \"TCP\").")
-    port_number = models.CharField(max_length=16, help_text="The result's port exactly as returned.")
+    transport = models.CharField(max_length=32, help_text="The result's protocol exactly as returned (for example \"TCP\").")
+    port_number = models.CharField(max_length=32, help_text="The result's port exactly as returned.")
     service_name = models.TextField(null=True, blank=True, default=None, help_text="The service the detection plugin named (for example \"www\").")
     detecting_plugin_id = models.TextField(null=True, blank=True, default=None, help_text="The plugin whose output named the service (22964 in v0).")
     evidence = models.TextField(null=True, blank=True, default=None, help_text="The exact segment of the plugin output the service was read from.")

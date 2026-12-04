@@ -66,7 +66,7 @@ from tap_plugin.tenable.credential import (
     settings_from,
     settings_schema,
 )
-from tap_plugin.tenable.identity import UnkeyableError, neutral_key, uniqueness_names
+from tap_plugin.tenable.identity import UnkeyableError, fit_key, neutral_key, uniqueness_names
 from tap_plugin.tenable.models import TenableScanRun, TenableSecurityCenter
 from tap_plugin.tenable.models.scan_run import COUNTER_NAMES, WARNING_CODES
 from tap_plugin.tenable.transport import ADMIN, ReadFailed, SecurityCenterClient, TransportError
@@ -654,11 +654,16 @@ class TenableCollector(CollectorBase):
             # Every variant's CVEs, not the majority's: a host-specific CVE set must not vanish (AI review on #25).
             cve = results.cve_union(seen)
             fields = results.plugin_fields(response, instance_key, plugin_id, cve, names.get(plugin_id))
+            # The plugin is keyed as its results are: an id past the column is cut the same way, named and warned.
+            key_id = fit_key(plugin_id, inventory.ID_MAX)
+            if key_id != plugin_id:
+                fields.update(plugin_id=key_id, truncated_fields=["plugin_id"])
+                out.cut.add((results.PLUGIN, "plugin_id", key_id, len(plugin_id)))
             ref = f"{tag}:plugin:{number}"
             out.nodes.append(inventory.envelope(ref, results.PLUGIN, fields.get("name") or f"plugin {plugin_id}", fields, dims))
             family = inventory.as_returned(inventory.lookup(response, "family.id")) if isinstance(response, dict) else None
             if family and family.isdigit():
-                out.edges.append(inventory.edge_to_key(f"{ref}:family", "IN_PLUGIN_FAMILY__tenable", ref, "tenable__tenable_plugin_family", {"instance_key": instance_key, "family_id": family}))
+                out.edges.append(inventory.edge_to_key(f"{ref}:family", "IN_PLUGIN_FAMILY__tenable", ref, "tenable__tenable_plugin_family", {"instance_key": instance_key, "family_id": fit_key(family, inventory.ID_MAX)}))
             ids = tuple(results.cve_ids(cve))
             for index, cve_id in enumerate(c for c in ids if neutral.usable(c)):
                 out.edges.append(inventory.edge_to_key(f"{ref}:cve:{index}", "ABOUT_VULNERABILITY__tenable", ref, neutral.VULNERABILITY, {"vuln_id": cve_id}))
@@ -666,7 +671,7 @@ class TenableCollector(CollectorBase):
                 if scores.get(cve_id) is None:
                     scores[cve_id] = neutral.score(fields)
             family_name = inventory.as_returned(inventory.lookup(response, "family.name")) if isinstance(response, dict) else None
-            out_map[plugin_id] = results.PluginSeen(ref, fields.get("plugin_type"), ids, fields.get("cpe"), family_name, disagreed)
+            out_map[key_id] = results.PluginSeen(ref, fields.get("plugin_type"), ids, fields.get("cpe"), family_name, disagreed)
         out.nodes.extend(neutral.vulnerability_nodes(scores, store.vulnerabilities(set(scores)), tag))
         return out_map
 

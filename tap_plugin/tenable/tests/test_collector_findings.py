@@ -84,7 +84,7 @@ class Console:
             **{("GET", path): [ok(empty)] for path, empty in INVENTORY_PATHS.items()},
         }
         adapter = FakeAdapter(routes=routes)
-        for pid in ("19506", "10863", "1", "2"):
+        for pid in {"19506", "10863", "1", "2", *self.plugins}:
             adapter.routes[("GET", f"/rest/plugin/{pid}")] = plugin
         return adapter
 
@@ -229,16 +229,16 @@ class TestFindings:
         from tap_plugin.tenable.identity import fit_key
 
         console = Console()
-        repo, port = "7" * 40, "4" * 20
+        repo, port = "7" * 40, "4" * 40
         console.repositories = [{**console.repositories[0], "id": repo}]
-        console.views["cumulative"] = [record(repo=repo, port=port), record(repo=repo, port="4" * 19 + "5")]
+        console.views["cumulative"] = [record(repo=repo, port=port), record(repo=repo, port="4" * 39 + "5")]
         last = run(monkeypatch, console)
         assert last.conclusion != "failed"
         stored_repo = TenableRepository.objects.get()
         assert stored_repo.repository_id == fit_key(repo, 32) and len(stored_repo.repository_id) == 32 and "~" in stored_repo.repository_id
         assert stored_repo.truncated_fields == ["repository_id"]
         findings = list(TenableFinding.objects.order_by("port"))
-        # Two ports sharing a 16-character head stay two findings: the digest keeps them apart.
+        # Two ports sharing a 15-character head stay two findings: the digest keeps them apart.
         assert len(findings) == 2 and len({f.port for f in findings}) == 2
         assert {f.repository_id for f in findings} == {stored_repo.repository_id}
         assert all(f.truncated_fields == ["repository_id", "port"] for f in findings)
@@ -246,6 +246,24 @@ class TestFindings:
         assert {"code": "KEY_VALUE_CUT"} in last.warnings and last.counters["key_values_cut"] == 4
         again = run(monkeypatch, console)
         assert TenableFinding.objects.count() == 2 and TenableRepository.objects.count() == 1 and again.conclusion != "failed"
+
+    @pytest.mark.spec("req-tenable-response-contract-8")
+    def test_a_plugin_id_past_its_column_is_read_whole_and_keyed_cut(self, secrets, monkeypatch):
+        # AI review on #42: the plugin node and its results must cut a long id the same way, or the reference batch
+        # refuses it and the finding cannot reach its plugin. The read still asks Security Center for the whole id.
+        from tap_plugin.tenable.identity import fit_key
+
+        console = Console()
+        long_id = "8" * 40
+        console.plugins[long_id] = {**console.plugins["19506"], "id": long_id}
+        console.views["cumulative"] = [record(plugin=long_id)]
+        last = run(monkeypatch, console)
+        plugin = TenablePlugin.objects.get()
+        assert last.conclusion != "failed" and plugin.plugin_id == fit_key(long_id, 32) and plugin.truncated_fields == ["plugin_id"]
+        assert plugin.read_state == "read" and plugin.name == "Nessus Scan Information"
+        finding = TenableFinding.objects.get()
+        assert finding.plugin_id == plugin.plugin_id
+        assert Edge.objects.filter(edge_type="ABOUT_PLUGIN__tenable", from_entity_id=finding.entity_id, to_entity_id=plugin.entity_id).exists()
 
     @pytest.mark.spec("req-tenable-run-configuration-5")
     def test_concurrent_plugin_reads_each_land_on_their_own_plugin(self, secrets, monkeypatch):

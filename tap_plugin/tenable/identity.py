@@ -120,7 +120,7 @@ _KEY_CUT_DIGEST = 16
 def fit_key(value: str, bound: int) -> str:
     """A key value that fits a bounded column: unchanged when it fits, else its head, ``~`` and hex of its sha256.
 
-    The digest is 16 hex, or half the column on a narrower one (8 on a 16-character port column).
+    The digest is 16 hex, or half the column on a narrower one; every key column tenable cuts is 32, so 16 hex.
 
     Tenable documents no length for anything it returns (owner ruling 2026-12-03: hashed truncation for key
     columns). The digest keeps two long values that share a head from becoming one key, and the same value

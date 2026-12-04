@@ -5238,12 +5238,12 @@
               "type": "TextField"
             },
             "port": {
-              "max_length": 16,
+              "max_length": 32,
               "null": false,
               "type": "CharField"
             },
             "protocol": {
-              "max_length": 16,
+              "max_length": 32,
               "null": false,
               "type": "CharField"
             },
@@ -6125,7 +6125,7 @@
             }
           }
         },
-        "fingerprint": "78c0c2c86c2eed180b176cc52ccd41bf3358235ef9795ae4bc006126b3824210",
+        "fingerprint": "68563f5521951b6b45b281535335d17be70f104d88175bbbc6ba51df76d2a0a0",
         "version": 3
       }
     ],
@@ -8071,12 +8071,12 @@
               "type": "TextField"
             },
             "port": {
-              "max_length": 16,
+              "max_length": 32,
               "null": false,
               "type": "CharField"
             },
             "protocol": {
-              "max_length": 16,
+              "max_length": 32,
               "null": false,
               "type": "CharField"
             },
@@ -8718,7 +8718,7 @@
             }
           }
         },
-        "fingerprint": "52818ec53bc36a3424bcc152b9f22ef6646b67df8ea416611d178aade3cd6c1e",
+        "fingerprint": "d98f33c70f7416d00ff01ee5381e7b68968737e0507c696bf70d6501642695dc",
         "version": 3
       }
     ],
@@ -10227,7 +10227,7 @@
               "type": "CharField"
             },
             "port_number": {
-              "max_length": 16,
+              "max_length": 32,
               "null": false,
               "type": "CharField"
             },
@@ -10236,7 +10236,7 @@
               "type": "TextField"
             },
             "transport": {
-              "max_length": 16,
+              "max_length": 32,
               "null": false,
               "type": "CharField"
             },
@@ -10368,7 +10368,7 @@
             }
           }
         },
-        "fingerprint": "d9fce9cb86821b1759e34b9404d96514e7b8c5a71ff2a0a5f53b22ff53a38f6c",
+        "fingerprint": "e8e5b4e0a4ba72e529304c86ede941508bb16b967d51feab42a68a0f1b803372",
         "version": 3
       }
     ],
