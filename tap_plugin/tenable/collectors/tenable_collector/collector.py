@@ -317,7 +317,7 @@ class TenableCollector(CollectorBase):
             written, run_landed = self._write(ctx, instance, credential)
         except BaseException as exc:
             # Whatever stopped the write (a refused lower layer, a layering defect, a failed submit), the scopes still
-            # end from what actually landed, so the report says what was lost (AI review on #37).
+            # end from what actually landed, so the report says what was lost (req-tenable-layered-batches-4).
             _unlanded(instance, f"the run stopped before this repository's batch landed ({type(exc).__name__})")
             _report_scopes(ctx, instance.console, instance.in_scope, instance.read, instance.not_read)
             raise
@@ -340,6 +340,9 @@ class TenableCollector(CollectorBase):
         """
         instance.landed = set()
         planned = layers.partition(instance.nodes, instance.edges, instance.claims, _key_fields, _inventory_types())
+        # The layers now hold every envelope; drop the run-wide lists, and each layer once it is submitted, so the
+        # documents and the importer's working set are one batch at a time. The read itself stays in memory.
+        instance.nodes, instance.edges, instance.claims = [], [], []
         # A repository read with nothing to write has no batch and loses nothing, so it counts as landed.
         instance.planned_repositories = {layer.repository_id for layer in planned if layer.name == layers.FINDINGS}
         rejected: set[str] = set()
@@ -348,6 +351,8 @@ class TenableCollector(CollectorBase):
         for layer in planned:
             document = self._document(layer.nodes, layer.edges, layer.claims, [f"{instance.summary} ({layer.label})"], layer.label)
             result = ctx.submit_grift(document, on_rejection="return")
+            del document
+            layer.nodes, layer.edges, layer.claims = [], [], []
             if not result.errors:
                 instance.landed.add((layer.name, layer.repository_id))
                 landed += 1
@@ -893,7 +898,7 @@ def _unlanded(instance: _Instance, reason: str) -> None:
     for name in [n for n in instance.read if n.startswith("repository:")]:
         repository = name.split(":")[1]
         # A repository with nothing to write lost nothing, provided its own repository node, which rides in the
-        # inventory batch, landed (AI review on #37, tenable Q85).
+        # inventory batch, landed (req-tenable-layered-batches-4, tenable Q85).
         if planned is not None and repository not in planned and (layers.INVENTORY, None) in instance.landed:
             continue
         if repository not in landed:

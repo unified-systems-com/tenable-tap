@@ -177,6 +177,18 @@ def test_a_claim_whose_edge_moved_to_a_later_batch_is_refused():
         layers.partition([rule, plugin], [edge], [claim], lambda t: keys[t], INVENTORY)
 
 
+def test_a_claim_is_checked_only_against_edges_in_its_own_direction():
+    keys = {"tenable__tenable_accept_risk_rule": ("instance_key", "rule_id"), "tenable__tenable_plugin": ("instance_key", "plugin_id")}
+    rule = {"entity": {"ref": "r", "entity_type": "tenable__tenable_accept_risk_rule"}, "node": {"instance_key": "i", "rule_id": "9"}}
+    plugin = {"entity": {"ref": "p", "entity_type": "tenable__tenable_plugin"}, "node": {"instance_key": "i", "plugin_id": "1"}}
+    # The edge arrives at the plugin from the rule and so rides in the plugin's batch; an outbound claim on the plugin
+    # does not cover it, so the claim stays with the plugin and nothing is refused.
+    edge = {"entity": {"ref": "e"}, "edge": {"from_ref": "r", "to_ref": "p", "edge_type": "X"}}
+    outbound = {"edge_type": "X", "anchor": {"entity_type": "tenable__tenable_plugin", "key": {"instance_key": "i", "plugin_id": "1"}}, "direction": "outbound", "read": "complete"}
+    planned = layers.partition([rule, plugin], [edge], [outbound], lambda t: keys[t], INVENTORY)
+    assert planned[1].claims == [outbound]
+
+
 def test_a_claim_on_an_anchor_the_run_did_not_write_is_refused():
     claim = {"edge_type": "FOUND_IN_PACKAGE__tenable", "anchor": {"entity_type": "tenable__tenable_finding", "key": {"instance_key": "i", "assertion_key": "a"}}, "direction": "outbound", "read": "complete"}
     with pytest.raises(layers.LayerError, match="did not write"):
