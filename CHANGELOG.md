@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.3.4](https://github.com/unified-systems-com/tenable-tap/compare/v0.3.3...v0.3.4) (2026-12-04)
+
+
+### Bug Fixes
+
+* assume no length for what Tenable returns ([dec896d](https://github.com/unified-systems-com/tenable-tap/commit/dec896d7edd1009dbadcc7792a30bb12e0c05513))
+* assume no length for what Tenable returns ([c2ea5db](https://github.com/unified-systems-com/tenable-tap/commit/c2ea5db5e69254701a4f2c8b2e5ab5609b053b0c))
+* cut a long plugin id like its results; 32-character key columns ([85321fb](https://github.com/unified-systems-com/tenable-tap/commit/85321fb42a2634af98c97f00acd0d218d7d94470))
+* exclusions and programs follow a cut key ([0c2efb1](https://github.com/unified-systems-com/tenable-tap/commit/0c2efb1ecd15c372d542505fca761c9a53c70b07))
+* warn a cut under the type the result became; merge plugin cut names ([4d842c6](https://github.com/unified-systems-com/tenable-tap/commit/4d842c6ce7a0daa389e14a29e3ee2d10527d798a))
+
+
+### Documentation
+
+* **spec:** layered and single-batch imports cost the same, within noise ([4a6c490](https://github.com/unified-systems-com/tenable-tap/commit/4a6c490b066e8f9c2e5adc88871675a600301a7b))
+* **spec:** layered and single-batch imports cost the same, within noise ([35002d1](https://github.com/unified-systems-com/tenable-tap/commit/35002d17ef501ddcba2ce7e425941ce4409259f6))
+* **spec:** one layered run can't prove the gap is noise ([4bfe4e1](https://github.com/unified-systems-com/tenable-tap/commit/4bfe4e1318f2a363b971d9a52a6ec6c634a588a2))
+
 ## [0.3.3](https://github.com/unified-systems-com/tenable-tap/compare/v0.3.2...v0.3.3) (2026-12-04)
 
 
