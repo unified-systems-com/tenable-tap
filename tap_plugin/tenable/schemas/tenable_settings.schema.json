@@ -146,6 +146,13 @@
       "type": "integer",
       "minimum": 1,
       "maximum": 16
+    },
+    "batch_max_hosts": {
+      "description": "How many observed hosts each repository's findings batch holds at most (req-tenable-layered-batches-5). A repository with more hosts is written as several batches of whole hosts, in host-key order, each landing or refused on its own, so a refused batch loses only its hosts. Hosts carry very different numbers of findings, so this bounds hosts per batch, not batch size. Optional: 25 when absent, by owner ruling (tenable, 2026-12-03), the one run setting with a default.",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 10000,
+      "default": 25
     }
   }
 }

@@ -144,6 +144,7 @@ def emit(out: Any, instance_key: str, tag: str, repository_id: str, open_: dict[
     dims = dict(get_model_class(NEUTRAL).DEFAULT_DIMENSIONS)
     for number, exposure in enumerate(open_.values()):
         ref = f"{tag}:neutral:{repository_id}:{number}"
+        _note_host(out, ref, exposure.host_key)
         key = {"source": SOURCE, "source_key": neutral_key(instance_key, exposure.host_key, exposure.cve)}
         fields: dict[str, Any] = {**key, "name": f"{exposure.cve} on {exposure.label}"[:255], "summary": exposure.severity[1] if exposure.severity else "", "status": "open"}
         if exposure.first_seen is not None:
@@ -163,7 +164,16 @@ def emit(out: Any, instance_key: str, tag: str, repository_id: str, open_: dict[
     for number, ((host, cve), name) in enumerate(sorted(resolved.items())):
         key = {"source": SOURCE, "source_key": neutral_key(instance_key, host, cve)}
         fields = {**key, "name": f"{cve} on {name}"[:255], "status": "resolved"}
-        out.nodes.append(inventory.envelope(f"{tag}:neutral-resolved:{repository_id}:{number}", NEUTRAL, fields["name"], fields, dims))
+        ref = f"{tag}:neutral-resolved:{repository_id}:{number}"
+        _note_host(out, ref, host)
+        out.nodes.append(inventory.envelope(ref, NEUTRAL, fields["name"], fields, dims))
+
+
+def _note_host(out: Any, ref: str, host_key: str) -> None:
+    """Record which host a neutral finding is about, so the run's batches can keep it with that host."""
+    ref_host = getattr(out, "ref_host", None)
+    if ref_host is not None:
+        ref_host[ref] = host_key
 
 
 __all__ = ["CARRIES", "CONCERNS", "DETAILS", "NEUTRAL", "SOURCE", "VULNERABILITY", "emit", "exposures", "pairs", "score", "vulnerability_nodes"]
