@@ -657,7 +657,7 @@ class TenableCollector(CollectorBase):
             # The plugin is keyed as its results are: an id past the column is cut the same way, named and warned.
             key_id = fit_key(plugin_id, inventory.ID_MAX)
             if key_id != plugin_id:
-                fields.update(plugin_id=key_id, truncated_fields=["plugin_id"])
+                fields.update(plugin_id=key_id, truncated_fields=[*(fields.get("truncated_fields") or ()), "plugin_id"])
                 out.cut.add((results.PLUGIN, "plugin_id", key_id, len(plugin_id)))
             ref = f"{tag}:plugin:{number}"
             out.nodes.append(inventory.envelope(ref, results.PLUGIN, fields.get("name") or f"plugin {plugin_id}", fields, dims))
@@ -710,9 +710,9 @@ class TenableCollector(CollectorBase):
                 # The exclusion names the id as Security Center returns it; a long one is held cut, so compare cut forms.
                 if fields["plugin_id"] in excluded:
                     continue
-                out.cut.update((results.FINDING, name, fields[name], length) for name, length in keyed.cut)
                 plugin = plugins.get(fields["plugin_id"])
                 entity_type = results.COMPLIANCE if results.is_compliance(record, plugin.plugin_type if plugin else None) else results.FINDING
+                out.cut.update((entity_type, name, fields[name], length) for name, length in keyed.cut)
                 key = (entity_type, fields["assertion_key"])
                 if key in seen:
                     # Twice in one view is a duplicate (req-tenable-scanner-run-5); in both views the current

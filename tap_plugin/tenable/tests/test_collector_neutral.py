@@ -339,3 +339,19 @@ def test_a_run_that_is_not_resolving_sends_no_carrier_claim(tmp_path, monkeypatc
     run(monkeypatch, console)
     assert sent == [False] and neutral_rows().get().status == "open"
     assert live("CARRIES_COMPLIANCE_FINDING__compliance_core").count() == 1
+
+
+@pytest.mark.django_db
+@pytest.mark.spec("req-tenable-response-contract-8")
+def test_a_cut_on_a_compliance_result_is_warned_as_a_compliance_result(secrets, monkeypatch):
+    # AI review on #42, round 3: the warning names the type the record became, not the finding type it started as.
+    from tap_plugin.tenable.tests.fakes import sealed
+
+    console = Console()
+    console.plugins["1000001"] = {"id": "1000001", "name": "1.1.1 cramfs", "type": "compliance"}
+    console.views["cumulative"] = [record(plugin="1000001", port="4" * 40, cve=None, pluginText=CHECK)]
+    last = run(monkeypatch, console)
+    result = TenableComplianceResult.objects.get()
+    assert result.truncated_fields == ["port"]
+    warned = [d["message_data"] for d in sealed(last.collector).report["diagnostics"]["warn"]["entries"] if d["message_code"] == "KEY_VALUE_CUT"]
+    assert [(w["entity_type"], w["field"]) for w in warned] == [(TenableComplianceResult.ENTITY_TYPE, "port")]
