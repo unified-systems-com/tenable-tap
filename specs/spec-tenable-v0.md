@@ -202,7 +202,7 @@ The inventory batch holds exactly the types the inventory manifest reads plus th
 
 The summary says how many batches landed and which repositories were rejected.
 
-Cost, measured on the 2% synthetic run of `/home/george/grift-profile/`, which is about 10,000 envelopes and one repository: 80.6 s as one batch, and about 105 s layered. The difference is the findings' plugin edges, which reach the earlier `reference` batch by key. The read stays in memory, as before. What is bounded is the documents and the importer's working set, one batch at a time: each layer is released once it is submitted. The time is the importer's (`unified-systems-com/tap#1173` handoff, make-it-fast's profile).
+Cost, measured on the 2% synthetic run of `/home/george/grift-profile/`, which is about 10,000 envelopes and one repository: 80.6 s as one batch, and about 105 s layered, one run each. A per-phase profile of the same corpus (the make-it-fast session, core 1f69dada, 2026-12-03) found that difference within run-to-run noise: 77 s layered against 69 to 75 s as one batch over repeated runs. A key endpoint costs about 0.8 ms, and the time is per-row writes and history, mostly Python CPU, linear in size at about 7.5 ms per envelope. The read stays in memory, as before. What is bounded is the documents and the importer's working set, one batch at a time: each layer is released once it is submitted. The time is the importer's (`unified-systems-com/tap#1173` handoff, make-it-fast's profile).
 
 #### Acceptance Criteria
 
