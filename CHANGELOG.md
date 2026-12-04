@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.3.2](https://github.com/unified-systems-com/tenable-tap/compare/v0.3.1...v0.3.2) (2026-12-04)
+
+
+### Features
+
+* **collector:** write a run as layered batches, one per repository ([e97ea58](https://github.com/unified-systems-com/tenable-tap/commit/e97ea585b3d063de6bfb1b558937f998cae25775))
+* **collector:** write a run as layered batches, one per repository ([0b41b48](https://github.com/unified-systems-com/tenable-tap/commit/0b41b488a56040f24919ef250c6f90265352212a))
+
+
+### Bug Fixes
+
+* **collector:** an empty repository fails when its inventory did not land ([2a42d01](https://github.com/unified-systems-com/tenable-tap/commit/2a42d01db491f6096920688586b73a4998acf119))
+* **collector:** end scopes on any write failure; claims ride with their edges ([f701ce0](https://github.com/unified-systems-com/tenable-tap/commit/f701ce03040806b0847eee07956494074818a8dc))
+* **collector:** end the scopes when a lower layer is refused ([b44f624](https://github.com/unified-systems-com/tenable-tap/commit/b44f6241a7bf3d300e80659b2b1e6cc0c3cd4ad2))
+* **collector:** name the inventory layer's types; an empty repository lost nothing ([74a4c3b](https://github.com/unified-systems-com/tenable-tap/commit/74a4c3b90420ce5d8ebd4336d21ce42f897a4f0d))
+* **collector:** refuse orphan claims and shared host keys; a lost run batch fails ([afd3749](https://github.com/unified-systems-com/tenable-tap/commit/afd37499787aaa476b19b62a4ba2a40a5134f0c3))
+* **collector:** say exactly what layering bounds; claims checked by direction ([24014ae](https://github.com/unified-systems-com/tenable-tap/commit/24014ae5b22c38aa3d2ea1cfac884b7a5006513a))
+
 ## [0.3.1](https://github.com/unified-systems-com/tenable-tap/compare/v0.3.0...v0.3.1) (2026-12-03)
 
 
