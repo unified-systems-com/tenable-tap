@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.3.3](https://github.com/unified-systems-com/tenable-tap/compare/v0.3.2...v0.3.3) (2026-12-04)
+
+
+### Features
+
+* **collector:** write a big repository in batches of whole hosts ([8ed2513](https://github.com/unified-systems-com/tenable-tap/commit/8ed2513277e6b103aa1916f97cdc5c31861de16a))
+* **collector:** write a big repository in batches of whole hosts ([b4d4c48](https://github.com/unified-systems-com/tenable-tap/commit/b4d4c48849425db955786a0f60e6a42f253fbe06))
+
 ## [0.3.2](https://github.com/unified-systems-com/tenable-tap/compare/v0.3.1...v0.3.2) (2026-12-04)
 
 
