@@ -29,7 +29,7 @@ class TenableFinding(TenableResult):
 
     ENTITY_TYPE: ClassVar[str] = "tenable__tenable_finding"
     # 2: no edge joins a run to its console or what it read (owner ruling 2026-11-25); see model_links.
-    MODEL_VERSION: ClassVar[int] = 2
+    MODEL_VERSION: ClassVar[int] = 3
     ENTITY_NAME: ClassVar[str] = "Tenable Finding"
     ENTITY_DESCRIPTION: ClassVar[str] = (
         "One Tenable plugin result (vulnerability or informational) on one host, as Security Center "
@@ -53,8 +53,8 @@ class TenableFinding(TenableResult):
     FIELD_VALIDATION_SCHEMA: ClassVar[dict[str, Any]] = {**RESULT_VALIDATION_SCHEMA, **validated(_FINDING_ONLY)}
     CREATE_REQUIRED: ClassVar[list[str]] = RESULT_CREATE_REQUIRED
 
-    acr_score = models.CharField(max_length=16, null=True, blank=True, default=None, help_text="acrScore (asset criticality) as returned.")
-    asset_exposure_score = models.CharField(max_length=16, null=True, blank=True, default=None, help_text="assetExposureScore as returned.")
+    acr_score = models.TextField(null=True, blank=True, default=None, help_text="acrScore (asset criticality) as returned.")
+    asset_exposure_score = models.TextField(null=True, blank=True, default=None, help_text="assetExposureScore as returned.")
     package_observations = models.JSONField(
         null=True,
         blank=True,

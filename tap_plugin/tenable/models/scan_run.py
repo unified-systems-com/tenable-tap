@@ -32,6 +32,7 @@ COUNTER_NAMES = (
     "entries_not_stored",
     "duplicate_assertions",
     "fields_truncated",
+    "key_values_cut",
     "facts_refused",
     "cve_disagreements",
     "possibly_truncated",
@@ -66,7 +67,7 @@ class TenableScanRun(TenableNode):
 
     ENTITY_TYPE: ClassVar[str] = "tenable__tenable_scan_run"
     # 2: no edge joins a run to its console or what it read (owner ruling 2026-11-25); see model_links.
-    MODEL_VERSION: ClassVar[int] = 2
+    MODEL_VERSION: ClassVar[int] = 3
     ENTITY_NAME: ClassVar[str] = "Tenable Scan Run"
     ENTITY_DESCRIPTION: ClassVar[str] = (
         "One collection of one Tenable Security Center: the probe, the credential's view and the "
@@ -101,9 +102,7 @@ class TenableScanRun(TenableNode):
     run_id = models.CharField(max_length=64, help_text="Identity within the console: the entity id of the collection job this run is.")
     started_at = models.DateTimeField(null=True, blank=True, default=None, help_text="When the collector began the run; null when unobserved.")
     finished_at = models.DateTimeField(null=True, blank=True, default=None, help_text="When the run ended; null while unfinished or unobserved.")
-    reported_version = models.CharField(
-        max_length=64, null=True, blank=True, default=None, help_text="The version the console reported in this run's probe; null when not read."
-    )
+    reported_version = models.TextField(null=True, blank=True, default=None, help_text="The version the console reported in this run's probe; null when not read.")
     version_verdict = models.CharField(
         max_length=16,
         null=True,

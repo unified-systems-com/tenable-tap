@@ -10,6 +10,13 @@ console or to what it read any more (owner ruling 2026-11-25, tenable-tap#18), s
 type that named them; the slice also added ``DETAILS_COMPLIANCE_FINDING__tenable`` to the finding.
 Nothing a node record asserts changes, except the scan run's, whose run status moved to its job's
 report (req-tenable-run-report).
+
+Version 3 of each type (version 2 of the plugin, which had no version before) drops the lengths assumed on
+values as returned: Tenable documents none, and a plugin name past 512 characters refused a whole batch
+(job 44, 2026-12-03). Every vendor column neither keyed nor indexed became unbounded text, the host facts a
+host key hashes became unbounded too, and every type gained ``truncated_fields``, where a key value cut with
+a digest to fit its column is named (req-tenable-response-contract-8). Each version-2 record fits version 3
+unchanged: a column only widened, and the new field is unobserved.
 """
 
 from __future__ import annotations
@@ -28,7 +35,7 @@ _SCAN_RUN_STATUS = ("scopes_read", "scopes_not_read", "warnings", "counters")
 
 
 def _same(record: dict[str, Any]) -> dict[str, Any]:
-    """Version 1 to 2 where only edge rules moved: the record carries over unchanged."""
+    """A step where the record carries over unchanged: only edge rules moved (to 2), or columns only widened (to 3)."""
     return dict(record)
 
 
@@ -37,8 +44,17 @@ def _scan_run_2(record: dict[str, Any]) -> dict[str, Any]:
     return {key: value for key, value in record.items() if key not in _SCAN_RUN_STATUS}
 
 
+#: WORKAROUND(unified-systems-com/tap#1594): core reads CharField -> TextField as narrowing, so a step that only
+#: widens has to say it may refuse. It refuses nothing: every version-2 value fits the unbounded column.
+_WIDENED = "none: CharField to TextField only widens; declared because core reads any type change as narrowing (unified-systems-com/tap#1594)"
+
+
+def _widened() -> Step:
+    return Step(_same, may_refuse=_WIDENED)
+
+
 def _edges_only() -> TypeLinks:
-    return TypeLinks({2: Step(_same, tightens_edges=_RUN_EDGES)})
+    return TypeLinks({2: Step(_same, tightens_edges=_RUN_EDGES), 3: _widened()})
 
 
 LINKS: dict[str, TypeLinks] = {
@@ -60,5 +76,6 @@ LINKS: dict[str, TypeLinks] = {
             "asset_list",
         )
     },
-    "tenable__tenable_scan_run": TypeLinks({2: Step(_scan_run_2, drops=_SCAN_RUN_STATUS, tightens_edges=_RUN_EDGES)}),
+    "tenable__tenable_scan_run": TypeLinks({2: Step(_scan_run_2, drops=_SCAN_RUN_STATUS, tightens_edges=_RUN_EDGES), 3: _widened()}),
+    "tenable__tenable_plugin": TypeLinks({2: _widened()}),
 }

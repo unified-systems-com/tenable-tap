@@ -301,3 +301,16 @@ def test_an_envelope_never_cuts_a_payload_name_it_cannot_repeat():
     assert envelope("r", "t", "short", {"name": "short"}, {})["entity"]["name"] == "short"
     assert envelope("r", "t", "plugin 7", {"name": None}, {})["entity"]["name"] == "plugin 7"
     assert envelope("r", "t", "z" * 300, {}, {})["entity"]["name"] == "z" * SPINE_NAME_LIMIT
+
+
+@pytest.mark.spec("req-tenable-response-contract-8")
+def test_fit_key_leaves_a_fitting_value_and_cuts_a_long_one_with_a_digest():
+    from tap_plugin.tenable.identity import fit_key
+
+    assert fit_key("12345", 32) == "12345" and fit_key("9" * 32, 32) == "9" * 32
+    long_a, long_b = "1" * 60 + "a", "1" * 60 + "b"
+    cut_a, cut_b = fit_key(long_a, 32), fit_key(long_b, 32)
+    assert len(cut_a) == len(cut_b) == 32 and cut_a != cut_b and cut_a == fit_key(long_a, 32)
+    assert cut_a.startswith("1" * 15 + "~")
+    port = fit_key("4" * 20, 16)
+    assert len(port) == 16 and port.startswith("4" * 7 + "~") and port != fit_key("4" * 19 + "5", 16)

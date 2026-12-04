@@ -3,8 +3,9 @@
 Two invariants hold on every Tenable-owned row, so they live once here rather than in fifteen
 models: the instance key is the canonical root `identity.canonical_root` produces (so no writer can
 store a key carrying userinfo, or split one console into two key spaces), and no text or JSON
-column holds more than the free-text ceiling (req-tenable-findings-10, -13). This abstract model
-declares no fields, no entity type and no edges, so it registers nothing and adds no migration.
+column holds more than the free-text ceiling (req-tenable-findings-10, -13). It declares one field,
+``truncated_fields``, because any Tenable node can have a value cut: free text at the ceiling, or a key value
+cut with a digest to fit its column (req-tenable-response-contract-8). It declares no entity type and no edges.
 """
 
 import json
@@ -19,6 +20,13 @@ from ..identity import FREE_TEXT_CEILING_BYTES, canonical_root, text_within_ceil
 
 class TenableNode(BaseModel):
     """A Tenable-owned node: canonical instance key, and every free-text column within the ceiling."""
+
+    truncated_fields = models.JSONField(
+        null=True,
+        blank=True,
+        default=None,
+        help_text="Names of the fields cut: free text at the ceiling, or a key value cut with a digest to fit its column; null when none was cut or unobserved.",
+    )
 
     class Meta(BaseModel.Meta):
         abstract = True

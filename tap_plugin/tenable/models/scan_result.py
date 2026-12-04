@@ -8,7 +8,7 @@ from tap_grid.event_time import Interval
 
 from ..event_time import TENABLE_EPOCH
 from ._base import TenableNode
-from ._schemas import STR, STR_OR_NULL, validated
+from ._schemas import ARRAY_OR_NULL, STR, STR_OR_NULL, validated
 
 #: The scan-result fields stored as returned, by column name.
 _RETURNED = (
@@ -55,7 +55,7 @@ class TenableScanResult(TenableNode):
 
     ENTITY_TYPE: ClassVar[str] = "tenable__tenable_scan_result"
     # 2: no edge joins a run to its console or what it read (owner ruling 2026-11-25); see model_links.
-    MODEL_VERSION: ClassVar[int] = 2
+    MODEL_VERSION: ClassVar[int] = 3
     ENTITY_NAME: ClassVar[str] = "Tenable Scan Result"
     ENTITY_DESCRIPTION: ClassVar[str] = (
         "A scan a Tenable Security Center ran: its status, timing, coverage and import outcome, and "
@@ -74,6 +74,7 @@ class TenableScanResult(TenableNode):
     INBOUND_EDGES: ClassVar[list[dict[str, Any]]] = []
 
     FIELD_CRUD_SCHEMA: ClassVar[dict[str, Any]] = {
+        "truncated_fields": ARRAY_OR_NULL,
         "instance_key": STR,
         "scan_result_id": STR,
         **dict.fromkeys(_RETURNED, STR_OR_NULL),
@@ -83,33 +84,33 @@ class TenableScanResult(TenableNode):
 
     instance_key = models.CharField(max_length=1024, db_index=True, help_text="The Security Center that ran this scan.")
     scan_result_id = models.CharField(max_length=32, help_text="The scan result's id as returned.")
-    name = models.CharField(max_length=512, null=True, blank=True, default=None, help_text="The scan result's name as returned.")
+    name = models.TextField(null=True, blank=True, default=None, help_text="The scan result's name as returned.")
     description = models.TextField(null=True, blank=True, default=None, help_text="The description as returned.")
-    status = models.CharField(max_length=32, null=True, blank=True, default=None, help_text="status as returned (for example Completed, Running, Error).")
-    initiator_id = models.CharField(max_length=32, null=True, blank=True, default=None, help_text="The initiating user's id only; never a name.")
-    owner_id = models.CharField(max_length=32, null=True, blank=True, default=None, help_text="The owning user's id only; never a name.")
-    scan_id = models.CharField(max_length=32, null=True, blank=True, default=None, help_text="The scan definition's id (scan.id) as returned.")
-    scan_name = models.CharField(max_length=512, null=True, blank=True, default=None, help_text="The scan definition's name (scan.name) as returned.")
-    import_status = models.CharField(max_length=32, null=True, blank=True, default=None, help_text="importStatus as returned.")
-    import_start = models.CharField(max_length=32, null=True, blank=True, default=None, help_text="importStart as returned.")
-    import_finish = models.CharField(max_length=32, null=True, blank=True, default=None, help_text="importFinish as returned.")
-    data_format = models.CharField(max_length=32, null=True, blank=True, default=None, help_text="dataFormat as returned.")
-    result_type = models.CharField(max_length=32, null=True, blank=True, default=None, help_text="resultType as returned.")
-    result_source = models.CharField(max_length=32, null=True, blank=True, default=None, help_text="resultSource as returned.")
-    running = models.CharField(max_length=8, null=True, blank=True, default=None, help_text="running as returned.")
+    status = models.TextField(null=True, blank=True, default=None, help_text="status as returned (for example Completed, Running, Error).")
+    initiator_id = models.TextField(null=True, blank=True, default=None, help_text="The initiating user's id only; never a name.")
+    owner_id = models.TextField(null=True, blank=True, default=None, help_text="The owning user's id only; never a name.")
+    scan_id = models.TextField(null=True, blank=True, default=None, help_text="The scan definition's id (scan.id) as returned.")
+    scan_name = models.TextField(null=True, blank=True, default=None, help_text="The scan definition's name (scan.name) as returned.")
+    import_status = models.TextField(null=True, blank=True, default=None, help_text="importStatus as returned.")
+    import_start = models.TextField(null=True, blank=True, default=None, help_text="importStart as returned.")
+    import_finish = models.TextField(null=True, blank=True, default=None, help_text="importFinish as returned.")
+    data_format = models.TextField(null=True, blank=True, default=None, help_text="dataFormat as returned.")
+    result_type = models.TextField(null=True, blank=True, default=None, help_text="resultType as returned.")
+    result_source = models.TextField(null=True, blank=True, default=None, help_text="resultSource as returned.")
+    running = models.TextField(null=True, blank=True, default=None, help_text="running as returned.")
     error_details = models.TextField(null=True, blank=True, default=None, help_text="errorDetails as returned.")
     import_error_details = models.TextField(null=True, blank=True, default=None, help_text="importErrorDetails as returned.")
-    total_ips = models.CharField(max_length=16, null=True, blank=True, default=None, help_text="totalIPs as returned.")
-    scanned_ips = models.CharField(max_length=16, null=True, blank=True, default=None, help_text="scannedIPs as returned.")
-    completed_ips = models.CharField(max_length=16, null=True, blank=True, default=None, help_text="completedIPs as returned.")
-    completed_checks = models.CharField(max_length=32, null=True, blank=True, default=None, help_text="completedChecks as returned.")
-    total_checks = models.CharField(max_length=32, null=True, blank=True, default=None, help_text="totalChecks as returned.")
-    start_time = models.CharField(max_length=32, null=True, blank=True, default=None, help_text="startTime as returned.")
-    finish_time = models.CharField(max_length=32, null=True, blank=True, default=None, help_text="finishTime as returned.")
-    scan_duration = models.CharField(max_length=32, null=True, blank=True, default=None, help_text="scanDuration as returned.")
-    agent_scan_uuid = models.CharField(max_length=64, null=True, blank=True, default=None, help_text="agentScanUUID as returned.")
+    total_ips = models.TextField(null=True, blank=True, default=None, help_text="totalIPs as returned.")
+    scanned_ips = models.TextField(null=True, blank=True, default=None, help_text="scannedIPs as returned.")
+    completed_ips = models.TextField(null=True, blank=True, default=None, help_text="completedIPs as returned.")
+    completed_checks = models.TextField(null=True, blank=True, default=None, help_text="completedChecks as returned.")
+    total_checks = models.TextField(null=True, blank=True, default=None, help_text="totalChecks as returned.")
+    start_time = models.TextField(null=True, blank=True, default=None, help_text="startTime as returned.")
+    finish_time = models.TextField(null=True, blank=True, default=None, help_text="finishTime as returned.")
+    scan_duration = models.TextField(null=True, blank=True, default=None, help_text="scanDuration as returned.")
+    agent_scan_uuid = models.TextField(null=True, blank=True, default=None, help_text="agentScanUUID as returned.")
     details = models.TextField(null=True, blank=True, default=None, help_text="details as returned, which names the scan policy.")
-    download_available = models.CharField(max_length=8, null=True, blank=True, default=None, help_text="downloadAvailable as returned.")
+    download_available = models.TextField(null=True, blank=True, default=None, help_text="downloadAvailable as returned.")
 
     class Meta(TenableNode.Meta):
         db_table = "tenable_scan_result"

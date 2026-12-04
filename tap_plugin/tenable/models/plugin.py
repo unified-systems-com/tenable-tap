@@ -8,7 +8,7 @@ from tap_grid.event_time import Moment
 
 from ..event_time import TENABLE_EPOCH
 from ._base import TenableNode
-from ._schemas import STR, STR_OR_NULL, validated
+from ._schemas import ARRAY_OR_NULL, STR, STR_OR_NULL, validated
 
 #: Plugin fields that hold free text or lists of Tenable's own, stored whole as returned.
 _TEXT = ("description", "synopsis", "solution", "see_also", "xrefs", "dependencies", "cpe", "cve", "vpr_context")
@@ -59,6 +59,8 @@ class TenablePlugin(TenableNode):
     Spec: specs/spec-tenable-v0.md (req-tenable-plugin).
     """
 
+    MODEL_VERSION: ClassVar[int] = 2
+
     ENTITY_TYPE: ClassVar[str] = "tenable__tenable_plugin"
     ENTITY_NAME: ClassVar[str] = "Tenable Plugin"
     ENTITY_DESCRIPTION: ClassVar[str] = (
@@ -86,6 +88,7 @@ class TenablePlugin(TenableNode):
     ]
 
     FIELD_CRUD_SCHEMA: ClassVar[dict[str, Any]] = {
+        "truncated_fields": ARRAY_OR_NULL,
         "instance_key": STR,
         "plugin_id": STR,
         **dict.fromkeys((*_SHORT, *_TEXT), STR_OR_NULL),
@@ -96,7 +99,7 @@ class TenablePlugin(TenableNode):
 
     instance_key = models.CharField(max_length=1024, db_index=True, help_text="The Security Center whose feed this plugin belongs to.")
     plugin_id = models.CharField(max_length=32, db_index=True, help_text="The plugin id as returned (audit checks are above 1,000,000 in Security Center).")
-    name = models.CharField(max_length=512, null=True, blank=True, default=None, help_text="The plugin's name as returned.")
+    name = models.TextField(null=True, blank=True, default=None, help_text="The plugin's name as returned.")
     description = models.TextField(null=True, blank=True, default=None, help_text="The plugin's description as returned.")
     synopsis = models.TextField(null=True, blank=True, default=None, help_text="The plugin's synopsis as returned.")
     solution = models.TextField(null=True, blank=True, default=None, help_text="The plugin's solution text as returned.")
@@ -108,37 +111,33 @@ class TenablePlugin(TenableNode):
         null=True, blank=True, default=None, help_text="The plugin's CVE string exactly as its results return it; held here once and on no result (req-tenable-plugin-5)."
     )
     vpr_context = models.TextField(null=True, blank=True, default=None, help_text="vprContext as returned.")
-    risk_factor = models.CharField(max_length=32, null=True, blank=True, default=None, help_text="riskFactor as returned.")
-    check_type = models.CharField(max_length=64, null=True, blank=True, default=None, help_text="checkType as returned.")
-    plugin_type = models.CharField(
-        max_length=32, null=True, blank=True, default=None, help_text="The plugin's type as returned (documented: active, passive, lce, compliance, custom)."
-    )
-    version = models.CharField(max_length=64, null=True, blank=True, default=None, help_text="The plugin's version as returned.")
-    required_ports = models.CharField(max_length=512, null=True, blank=True, default=None, help_text="requiredPorts as returned.")
-    required_udp_ports = models.CharField(max_length=512, null=True, blank=True, default=None, help_text="requiredUDPPorts as returned.")
-    exploit_available = models.CharField(max_length=16, null=True, blank=True, default=None, help_text="exploitAvailable as returned.")
-    exploit_ease = models.CharField(max_length=255, null=True, blank=True, default=None, help_text="exploitEase as returned.")
-    exploit_frameworks = models.CharField(max_length=512, null=True, blank=True, default=None, help_text="exploitFrameworks as returned.")
-    base_score = models.CharField(max_length=16, null=True, blank=True, default=None, help_text="The CVSS v2 base score as returned.")
-    temporal_score = models.CharField(max_length=16, null=True, blank=True, default=None, help_text="The CVSS v2 temporal score as returned.")
-    cvss_vector = models.CharField(max_length=255, null=True, blank=True, default=None, help_text="The CVSS v2 vector as returned.")
-    cvss_v3_base_score = models.CharField(max_length=16, null=True, blank=True, default=None, help_text="The CVSS v3 base score as returned.")
-    cvss_v3_temporal_score = models.CharField(max_length=16, null=True, blank=True, default=None, help_text="The CVSS v3 temporal score as returned.")
-    cvss_v3_vector = models.CharField(max_length=255, null=True, blank=True, default=None, help_text="The CVSS v3 vector as returned.")
-    cvss_v4_base_score = models.CharField(max_length=16, null=True, blank=True, default=None, help_text="The CVSS v4 base score as returned.")
-    cvss_v4_vector = models.CharField(max_length=255, null=True, blank=True, default=None, help_text="The CVSS v4 vector as returned.")
-    vpr_score = models.CharField(max_length=16, null=True, blank=True, default=None, help_text="The VPR score as returned.")
-    epss_score = models.CharField(max_length=16, null=True, blank=True, default=None, help_text="The EPSS score as returned.")
-    plugin_pub_date = models.CharField(max_length=32, null=True, blank=True, default=None, help_text="pluginPubDate as returned (epoch seconds as a string).")
-    plugin_mod_date = models.CharField(
-        max_length=32, null=True, blank=True, default=None, help_text="pluginModDate as returned; a change rewrites the plugin (req-tenable-plugin-3)."
-    )
-    vuln_pub_date = models.CharField(max_length=32, null=True, blank=True, default=None, help_text="vulnPubDate as returned.")
-    patch_pub_date = models.CharField(max_length=32, null=True, blank=True, default=None, help_text="patchPubDate as returned.")
-    modified_time = models.CharField(max_length=32, null=True, blank=True, default=None, help_text="modifiedTime as returned.")
-    agent = models.CharField(max_length=16, null=True, blank=True, default=None, help_text="Whether the plugin runs on agents, as returned.")
-    seol_date = models.CharField(max_length=32, null=True, blank=True, default=None, help_text="seolDate (the product's end-of-life date) as returned.")
-    stig_severity = models.CharField(max_length=16, null=True, blank=True, default=None, help_text="stigSeverity as returned.")
+    risk_factor = models.TextField(null=True, blank=True, default=None, help_text="riskFactor as returned.")
+    check_type = models.TextField(null=True, blank=True, default=None, help_text="checkType as returned.")
+    plugin_type = models.TextField(null=True, blank=True, default=None, help_text="The plugin's type as returned (documented: active, passive, lce, compliance, custom).")
+    version = models.TextField(null=True, blank=True, default=None, help_text="The plugin's version as returned.")
+    required_ports = models.TextField(null=True, blank=True, default=None, help_text="requiredPorts as returned.")
+    required_udp_ports = models.TextField(null=True, blank=True, default=None, help_text="requiredUDPPorts as returned.")
+    exploit_available = models.TextField(null=True, blank=True, default=None, help_text="exploitAvailable as returned.")
+    exploit_ease = models.TextField(null=True, blank=True, default=None, help_text="exploitEase as returned.")
+    exploit_frameworks = models.TextField(null=True, blank=True, default=None, help_text="exploitFrameworks as returned.")
+    base_score = models.TextField(null=True, blank=True, default=None, help_text="The CVSS v2 base score as returned.")
+    temporal_score = models.TextField(null=True, blank=True, default=None, help_text="The CVSS v2 temporal score as returned.")
+    cvss_vector = models.TextField(null=True, blank=True, default=None, help_text="The CVSS v2 vector as returned.")
+    cvss_v3_base_score = models.TextField(null=True, blank=True, default=None, help_text="The CVSS v3 base score as returned.")
+    cvss_v3_temporal_score = models.TextField(null=True, blank=True, default=None, help_text="The CVSS v3 temporal score as returned.")
+    cvss_v3_vector = models.TextField(null=True, blank=True, default=None, help_text="The CVSS v3 vector as returned.")
+    cvss_v4_base_score = models.TextField(null=True, blank=True, default=None, help_text="The CVSS v4 base score as returned.")
+    cvss_v4_vector = models.TextField(null=True, blank=True, default=None, help_text="The CVSS v4 vector as returned.")
+    vpr_score = models.TextField(null=True, blank=True, default=None, help_text="The VPR score as returned.")
+    epss_score = models.TextField(null=True, blank=True, default=None, help_text="The EPSS score as returned.")
+    plugin_pub_date = models.TextField(null=True, blank=True, default=None, help_text="pluginPubDate as returned (epoch seconds as a string).")
+    plugin_mod_date = models.TextField(null=True, blank=True, default=None, help_text="pluginModDate as returned; a change rewrites the plugin (req-tenable-plugin-3).")
+    vuln_pub_date = models.TextField(null=True, blank=True, default=None, help_text="vulnPubDate as returned.")
+    patch_pub_date = models.TextField(null=True, blank=True, default=None, help_text="patchPubDate as returned.")
+    modified_time = models.TextField(null=True, blank=True, default=None, help_text="modifiedTime as returned.")
+    agent = models.TextField(null=True, blank=True, default=None, help_text="Whether the plugin runs on agents, as returned.")
+    seol_date = models.TextField(null=True, blank=True, default=None, help_text="seolDate (the product's end-of-life date) as returned.")
+    stig_severity = models.TextField(null=True, blank=True, default=None, help_text="stigSeverity as returned.")
     read_state = models.CharField(
         max_length=16,
         null=True,

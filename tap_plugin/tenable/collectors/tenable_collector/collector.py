@@ -77,6 +77,7 @@ _SITE_NO_CREDENTIAL = "dcfd"
 _SITE_CREDENTIAL_REFUSED = "86be"
 _SITE_INSTANCE_SKIPPED = "d0a6"
 _SITE_WARNING = "2dab"
+_SITE_KEY_CUT = "5c3e"
 _SITE_NOT_READ = "54a6"
 _SITE_NOTHING_WRITTEN = "8022"
 _SITE_RUN_FINISHED = "47ef"
@@ -124,6 +125,8 @@ class _Instance:
     ref_host: dict[str, str] = field(default_factory=dict)
     #: Repositories some, but not all, of whose host batches landed, each with the reason.
     partial: dict[str, str] = field(default_factory=dict)
+    #: (entity type, field, stored value, full length) of each key value cut to fit its column, warned once each.
+    cut: set[tuple[str, str, str, int]] = field(default_factory=set)
 
 
 def _bounded(call: Any, what: str) -> Any:
@@ -452,6 +455,17 @@ class TenableCollector(CollectorBase):
         out.nodes.insert(0, inventory.envelope(center_ref, TenableSecurityCenter.ENTITY_TYPE, instance_key, {"instance_key": instance_key, "platform": "security_center", "reported_version": probed.version, "network_name": credential.network_name}, dims))
         for code in sorted(set(warnings)):
             ctx.report.warn(_SITE_WARNING, code, f"{credential.qualified}: {code}", message_data={"credential": credential.qualified})
+        for entity_type, name, stored, length in sorted(out.cut):
+            # Owner ruling 2026-12-03: a key value too long for its column is cut with a digest, stored, named in the
+            # node's truncated_fields and warned here, so it can be traced to the record Security Center returned.
+            ctx.report.warn(
+                _SITE_KEY_CUT,
+                "KEY_VALUE_CUT",
+                f"{credential.qualified}: {entity_type}.{name} was {length} characters; stored as {stored}",
+                message_data={"credential": credential.qualified, "entity_type": entity_type, "field": name, "stored": stored, "length": length},
+            )
+        if out.cut:
+            counters["key_values_cut"] = len(out.cut)
         for name, value in sorted(counters.items()):
             ctx.report.count(name, value)
         run_fields = {
@@ -526,6 +540,7 @@ class TenableCollector(CollectorBase):
             counters["entries_not_stored"] = counters.get("entries_not_stored", 0) + staged.unkeyed
         out.nodes.extend(staged.nodes)
         out.edges.extend(staged.edges)
+        out.cut.update(staged.cut)
         read.append(f"inventory:{entry.id}")
         if entry.withdrawable and complete and not staged.unkeyed and not malformed:
             for number, row in enumerate(store.current_rows(entry.entity_type, instance_key, entry.constants)):
@@ -686,6 +701,7 @@ class TenableCollector(CollectorBase):
                     unkeyable += 1
                     continue
                 fields = keyed.fields
+                out.cut.update((results.FINDING, name, fields[name], length) for name, length in keyed.cut)
                 if fields["plugin_id"] in applied.exclude_plugin_ids:
                     continue
                 plugin = plugins.get(fields["plugin_id"])
@@ -821,7 +837,7 @@ class TenableCollector(CollectorBase):
             service = parsed.services[0]
             program_key = {"instance_key": instance_key, "host_key": fields["host_key"], "transport": fields["protocol"], "port_number": fields["port"]}
             program_ref = f"{ref}:program"
-            program = {**program_key, "service_name": service.service_name[:255], "detecting_plugin_id": fields["plugin_id"], "evidence": service.evidence}
+            program = {**program_key, "service_name": service.service_name, "detecting_plugin_id": fields["plugin_id"], "evidence": service.evidence}
             name = f"{service.service_name} on {neutral.label(fields)}:{fields['port']}/{fields['protocol']}"
             out.nodes.append(inventory.envelope(program_ref, results.PROGRAM, name, program, _dimensions(_model(results.PROGRAM), instance_key)))
             out.edges.append(inventory.edge_between(f"{program_ref}:hosted", "HOSTS_PROGRAM__tenable", hosts[fields["host_key"]], program_ref))

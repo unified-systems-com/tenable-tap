@@ -112,6 +112,30 @@ def assertion_key(repository_id: str, host_key_value: str, plugin_id: str, port:
     return _sha256_of(parts)
 
 
+#: What a cut key value carries between its kept head and the digest of the whole value.
+KEY_CUT_MARK = "~"
+_KEY_CUT_DIGEST = 16
+
+
+def fit_key(value: str, bound: int) -> str:
+    """A key value that fits a bounded column: unchanged when it fits, else its head, ``~`` and hex of its sha256.
+
+    The digest is 16 hex, or half the column on a narrower one (8 on a 16-character port column).
+
+    Tenable documents no length for anything it returns (owner ruling 2026-12-03: hashed truncation for key
+    columns). The digest keeps two long values that share a head from becoming one key, and the same value
+    always cuts the same way, so a node is found again run to run. The caller names the cut field in the
+    node's ``truncated_fields`` and warns.
+    """
+    if len(value) <= bound:
+        return value
+    if bound < 4:
+        raise ValueError(f"a key column of {bound} characters is too narrow to cut with a digest")
+    size = min(_KEY_CUT_DIGEST, bound // 2)
+    digest = hashlib.sha256(value.encode("utf-8")).hexdigest()[:size]
+    return f"{value[: bound - len(KEY_CUT_MARK) - size]}{KEY_CUT_MARK}{digest}"
+
+
 def neutral_key(instance_key: str, host_key_value: str, cve: str) -> str:
     """The neutral finding's source key: the sha256 of `[instance_key, host_key, cve]` (req-tenable-neutral-1)."""
     return _sha256_of([instance_key, host_key_value, cve])

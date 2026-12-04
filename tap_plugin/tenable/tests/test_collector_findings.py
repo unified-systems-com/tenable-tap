@@ -209,6 +209,44 @@ class TestFindings:
         assert last.conclusion != "failed" and plugin.name == long_name
         assert plugin.entity.name == long_name[:255]
 
+    @pytest.mark.spec("req-tenable-response-contract-8")
+    def test_vendor_text_past_any_assumed_length_lands_whole(self, secrets, monkeypatch):
+        # Job 44 (2026-12-03): an Ubuntu kernel advisory's 545-character title refused the reference batch at the
+        # model's 512. Tenable documents no length, so the name and its sibling lists land whole, however long.
+        console = Console()
+        name = "Ubuntu 20.04 LTS / 22.04 LTS : Linux kernel vulnerabilities (USN-0000-1) " + ", ".join(f"linux-flavour-{n}" for n in range(120))
+        assert len(name) > 2000
+        ports = ", ".join(str(n) for n in range(1, 400))
+        console.plugins["19506"] = {**console.plugins["19506"], "name": name, "requiredPorts": ports, "exploitFrameworks": "Metasploit, " * 100, "exploitEase": "e" * 1000}
+        last = run(monkeypatch, console)
+        plugin = TenablePlugin.objects.get()
+        assert last.conclusion != "failed" and plugin.name == name and plugin.required_ports == ports
+        assert len(plugin.exploit_frameworks) == 1200 and len(plugin.exploit_ease) == 1000 and not plugin.truncated_fields
+        assert TenableFinding.objects.count() == 1
+
+    @pytest.mark.spec("req-tenable-response-contract-8")
+    def test_a_key_value_past_its_column_is_cut_with_a_digest_named_and_warned(self, secrets, monkeypatch):
+        from tap_plugin.tenable.identity import fit_key
+
+        console = Console()
+        repo, port = "7" * 40, "4" * 20
+        console.repositories = [{**console.repositories[0], "id": repo}]
+        console.views["cumulative"] = [record(repo=repo, port=port), record(repo=repo, port="4" * 19 + "5")]
+        last = run(monkeypatch, console)
+        assert last.conclusion != "failed"
+        stored_repo = TenableRepository.objects.get()
+        assert stored_repo.repository_id == fit_key(repo, 32) and len(stored_repo.repository_id) == 32 and "~" in stored_repo.repository_id
+        assert stored_repo.truncated_fields == ["repository_id"]
+        findings = list(TenableFinding.objects.order_by("port"))
+        # Two ports sharing a 16-character head stay two findings: the digest keeps them apart.
+        assert len(findings) == 2 and len({f.port for f in findings}) == 2
+        assert {f.repository_id for f in findings} == {stored_repo.repository_id}
+        assert all(f.truncated_fields == ["repository_id", "port"] for f in findings)
+        assert TenableObservedHost.objects.get().truncated_fields == ["repository_id"]
+        assert {"code": "KEY_VALUE_CUT"} in last.warnings and last.counters["key_values_cut"] == 4
+        again = run(monkeypatch, console)
+        assert TenableFinding.objects.count() == 2 and TenableRepository.objects.count() == 1 and again.conclusion != "failed"
+
     @pytest.mark.spec("req-tenable-run-configuration-5")
     def test_concurrent_plugin_reads_each_land_on_their_own_plugin(self, secrets, monkeypatch):
         console = Console()

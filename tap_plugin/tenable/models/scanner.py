@@ -7,7 +7,7 @@ from django.db import models
 from tap_grid.event_time import NO_EVENT_TIME
 
 from ._base import TenableNode
-from ._schemas import STATEMENT_STATE, STR, STR_OR_NULL, validated
+from ._schemas import ARRAY_OR_NULL, STATEMENT_STATE, STR, STR_OR_NULL, validated
 
 
 class TenableScanner(TenableNode):
@@ -25,7 +25,7 @@ class TenableScanner(TenableNode):
 
     ENTITY_TYPE: ClassVar[str] = "tenable__tenable_scanner"
     # 2: no edge joins a run to its console or what it read (owner ruling 2026-11-25); see model_links.
-    MODEL_VERSION: ClassVar[int] = 2
+    MODEL_VERSION: ClassVar[int] = 3
     ENTITY_NAME: ClassVar[str] = "Tenable Scanner"
     ENTITY_DESCRIPTION: ClassVar[str] = (
         "One scan engine a Tenable Security Center manages (a Nessus scanner, Nessus Manager or "
@@ -45,6 +45,7 @@ class TenableScanner(TenableNode):
     ]
 
     FIELD_CRUD_SCHEMA: ClassVar[dict[str, Any]] = {
+        "truncated_fields": ARRAY_OR_NULL,
         "instance_key": STR,
         "scanner_kind": {"type": "string", "enum": ["active", "passive"]},
         "scanner_id": STR,
@@ -69,19 +70,19 @@ class TenableScanner(TenableNode):
     instance_key = models.CharField(max_length=1024, db_index=True, help_text="The Security Center that manages this scanner.")
     scanner_kind = models.CharField(max_length=8, help_text="active (GET /rest/scanner) or passive (GET /rest/passivescanner); the two number ids separately.")
     scanner_id = models.CharField(max_length=32, help_text="The scanner's id in its list, as returned.")
-    name = models.CharField(max_length=255, null=True, blank=True, default=None, help_text="The scanner's name as returned.")
+    name = models.TextField(null=True, blank=True, default=None, help_text="The scanner's name as returned.")
     description = models.TextField(null=True, blank=True, default=None, help_text="The scanner's description as returned.")
-    ip = models.CharField(max_length=255, null=True, blank=True, default=None, help_text="The address the console reaches the scanner at, as returned.")
-    port = models.CharField(max_length=16, null=True, blank=True, default=None, help_text="The scanner's port as returned.")
-    status = models.CharField(max_length=32, null=True, blank=True, default=None, help_text="The console's status code for the scanner, as returned.")
-    enabled = models.CharField(max_length=8, null=True, blank=True, default=None, help_text="Whether the scanner is enabled, as returned (\"true\" or \"false\").")
-    version = models.CharField(max_length=64, null=True, blank=True, default=None, help_text="The scanner's version as returned.")
-    scanner_type = models.CharField(max_length=64, null=True, blank=True, default=None, help_text="The scanner's type as returned (the record's `type`).")
-    agent_capable = models.CharField(max_length=8, null=True, blank=True, default=None, help_text="Whether the scanner manages agents, as returned.")
-    loaded_plugin_set = models.CharField(max_length=64, null=True, blank=True, default=None, help_text="The plugin set the scanner has loaded, as returned.")
-    num_scans = models.CharField(max_length=16, null=True, blank=True, default=None, help_text="Scans running on the scanner when read, as returned.")
-    num_hosts = models.CharField(max_length=16, null=True, blank=True, default=None, help_text="Hosts being scanned when read, as returned.")
-    server_uuid = models.CharField(max_length=64, null=True, blank=True, default=None, help_text="Nessus's own server UUID (serverUUID), stored and not keyed.")
+    ip = models.TextField(null=True, blank=True, default=None, help_text="The address the console reaches the scanner at, as returned.")
+    port = models.TextField(null=True, blank=True, default=None, help_text="The scanner's port as returned.")
+    status = models.TextField(null=True, blank=True, default=None, help_text="The console's status code for the scanner, as returned.")
+    enabled = models.TextField(null=True, blank=True, default=None, help_text="Whether the scanner is enabled, as returned (\"true\" or \"false\").")
+    version = models.TextField(null=True, blank=True, default=None, help_text="The scanner's version as returned.")
+    scanner_type = models.TextField(null=True, blank=True, default=None, help_text="The scanner's type as returned (the record's `type`).")
+    agent_capable = models.TextField(null=True, blank=True, default=None, help_text="Whether the scanner manages agents, as returned.")
+    loaded_plugin_set = models.TextField(null=True, blank=True, default=None, help_text="The plugin set the scanner has loaded, as returned.")
+    num_scans = models.TextField(null=True, blank=True, default=None, help_text="Scans running on the scanner when read, as returned.")
+    num_hosts = models.TextField(null=True, blank=True, default=None, help_text="Hosts being scanned when read, as returned.")
+    server_uuid = models.TextField(null=True, blank=True, default=None, help_text="Nessus's own server UUID (serverUUID), stored and not keyed.")
     state = models.CharField(
         max_length=16, null=True, blank=True, default=None, help_text="current while a complete read reports the scanner, withdrawn once one no longer does; null when unobserved."
     )

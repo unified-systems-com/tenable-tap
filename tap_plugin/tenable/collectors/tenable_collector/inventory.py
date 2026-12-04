@@ -20,6 +20,8 @@ from typing import Any
 
 import jsonschema
 
+from tap_plugin.tenable.identity import fit_key
+
 HERE = Path(__file__).resolve().parent
 MANIFEST_PATH = HERE / "inventory.json"
 SCHEMA_PATH = HERE / "inventory.schema.json"
@@ -28,6 +30,8 @@ CURRENT, WITHDRAWN = "current", "withdrawn"
 
 #: The longest name the grid's entity spine holds (``Entity.name``).
 SPINE_NAME_LIMIT = 255
+#: Every inventory key column's length. Ids are numbers; a longer one is cut by ``identity.fit_key``, never refused.
+ID_MAX = 32
 
 #: Where each edge kind points, as (entity type, the key field holding the target's id).
 TARGETS = {
@@ -211,6 +215,8 @@ class Staged:
     ids: set[str] = field(default_factory=set)
     withdrawn: int = 0
     unkeyed: int = 0
+    #: (entity type, field, stored value, full length) of every key value cut to fit its column.
+    cut: list[tuple[str, str, str, int]] = field(default_factory=list)
 
 
 def stage(entry: Entry, records: list[dict[str, Any]], *, instance_key: str, center_ref: str, dimensions: dict[str, str], tag: str) -> Staged:
@@ -222,6 +228,11 @@ def stage(entry: Entry, records: list[dict[str, Any]], *, instance_key: str, cen
         if not ident or not str(ident).isdigit():
             out.unkeyed += 1
             continue
+        if len(ident) > ID_MAX:
+            full = len(ident)
+            fields[entry.key_field] = ident = fit_key(ident, ID_MAX)
+            fields["truncated_fields"] = [entry.key_field]
+            out.cut.append((entry.entity_type, entry.key_field, ident, full))
         if entry.withdrawable:
             fields["state"] = CURRENT
         ref = f"{tag}:{entry.id}:{index}"
@@ -249,7 +260,7 @@ def _edges(spec: dict[str, Any], record: dict[str, Any], *, ref: str, from_ref: 
     # A target the record names twice is one relationship; two edges to it would fail the whole batch in GRIFT.
     for number, target in enumerate(dict.fromkeys(t for t in targets if t and t.isdigit())):
         assert key_field is not None
-        out.append(edge_to_key(f"{ref}:{number}", spec["edge_type"], from_ref, entity_type, {"instance_key": instance_key, key_field: target}))
+        out.append(edge_to_key(f"{ref}:{number}", spec["edge_type"], from_ref, entity_type, {"instance_key": instance_key, key_field: fit_key(target, ID_MAX)}))
     return out
 
 

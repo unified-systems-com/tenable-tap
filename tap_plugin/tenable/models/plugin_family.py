@@ -7,7 +7,7 @@ from django.db import models
 from tap_grid.event_time import NO_EVENT_TIME
 
 from ._base import TenableNode
-from ._schemas import STATEMENT_STATE, STR, STR_OR_NULL, validated
+from ._schemas import ARRAY_OR_NULL, STATEMENT_STATE, STR, STR_OR_NULL, validated
 
 
 class TenablePluginFamily(TenableNode):
@@ -21,7 +21,7 @@ class TenablePluginFamily(TenableNode):
 
     ENTITY_TYPE: ClassVar[str] = "tenable__tenable_plugin_family"
     # 2: no edge joins a run to its console or what it read (owner ruling 2026-11-25); see model_links.
-    MODEL_VERSION: ClassVar[int] = 2
+    MODEL_VERSION: ClassVar[int] = 3
     ENTITY_NAME: ClassVar[str] = "Tenable Plugin Family"
     ENTITY_DESCRIPTION: ClassVar[str] = "A Tenable plugin family (for example \"Ubuntu Local Security Checks\") as one Security Center reports it."
     ENTITY_ICON: ClassVar[str] = "tenable-plugin-family"
@@ -35,6 +35,7 @@ class TenablePluginFamily(TenableNode):
     ]
 
     FIELD_CRUD_SCHEMA: ClassVar[dict[str, Any]] = {
+        "truncated_fields": ARRAY_OR_NULL,
         "instance_key": STR,
         "family_id": STR,
         "name": STR_OR_NULL,
@@ -47,9 +48,9 @@ class TenablePluginFamily(TenableNode):
 
     instance_key = models.CharField(max_length=1024, db_index=True, help_text="The Security Center whose feed this family belongs to.")
     family_id = models.CharField(max_length=32, help_text="The family's id as returned.")
-    name = models.CharField(max_length=255, null=True, blank=True, default=None, help_text="The family's name as returned.")
-    family_type = models.CharField(max_length=32, null=True, blank=True, default=None, help_text="The family's type as returned (active, passive, lce, compliance, custom).")
-    plugin_count = models.CharField(max_length=16, null=True, blank=True, default=None, help_text="How many plugins the family holds (count), as returned.")
+    name = models.TextField(null=True, blank=True, default=None, help_text="The family's name as returned.")
+    family_type = models.TextField(null=True, blank=True, default=None, help_text="The family's type as returned (active, passive, lce, compliance, custom).")
+    plugin_count = models.TextField(null=True, blank=True, default=None, help_text="How many plugins the family holds (count), as returned.")
     state = models.CharField(
         max_length=16, null=True, blank=True, default=None, help_text="current while a complete read reports the family, withdrawn once one no longer does; null when unobserved."
     )
