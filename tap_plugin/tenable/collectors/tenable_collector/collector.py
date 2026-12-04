@@ -698,6 +698,7 @@ class TenableCollector(CollectorBase):
         lists: Counter[str] = Counter()
         unkeyable = 0
         repo_fields = {"active_vulns_lifetime": inventory.as_returned(repository.fields.get("activeVulnsLifetime")), "passive_vulns_lifetime": inventory.as_returned(repository.fields.get("passiveVulnsLifetime"))}
+        excluded = {fit_key(plugin_id, inventory.ID_MAX) for plugin_id in applied.exclude_plugin_ids}
         for view, done in ((results.CUMULATIVE, cumulative), (results.PATCHED, patched)):
             for record in done.records:
                 try:
@@ -706,9 +707,10 @@ class TenableCollector(CollectorBase):
                     unkeyable += 1
                     continue
                 fields = keyed.fields
-                out.cut.update((results.FINDING, name, fields[name], length) for name, length in keyed.cut)
-                if fields["plugin_id"] in applied.exclude_plugin_ids:
+                # The exclusion names the id as Security Center returns it; a long one is held cut, so compare cut forms.
+                if fields["plugin_id"] in excluded:
                     continue
+                out.cut.update((results.FINDING, name, fields[name], length) for name, length in keyed.cut)
                 plugin = plugins.get(fields["plugin_id"])
                 entity_type = results.COMPLIANCE if results.is_compliance(record, plugin.plugin_type if plugin else None) else results.FINDING
                 key = (entity_type, fields["assertion_key"])
@@ -843,6 +845,10 @@ class TenableCollector(CollectorBase):
             program_key = {"instance_key": instance_key, "host_key": fields["host_key"], "transport": fields["protocol"], "port_number": fields["port"]}
             program_ref = f"{ref}:program"
             program = {**program_key, "service_name": service.service_name, "detecting_plugin_id": fields["plugin_id"], "evidence": service.evidence}
+            # The program is keyed by the finding's port and protocol, so a cut there is named on the program too.
+            program_cut = [ours for theirs, ours in (("protocol", "transport"), ("port", "port_number")) if theirs in (fields.get("truncated_fields") or ())]
+            if program_cut:
+                program["truncated_fields"] = program_cut
             name = f"{service.service_name} on {neutral.label(fields)}:{fields['port']}/{fields['protocol']}"
             out.nodes.append(inventory.envelope(program_ref, results.PROGRAM, name, program, _dimensions(_model(results.PROGRAM), instance_key)))
             out.edges.append(inventory.edge_between(f"{program_ref}:hosted", "HOSTS_PROGRAM__tenable", hosts[fields["host_key"]], program_ref))

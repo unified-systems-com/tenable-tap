@@ -265,6 +265,18 @@ class TestFindings:
         assert finding.plugin_id == plugin.plugin_id
         assert Edge.objects.filter(edge_type="ABOUT_PLUGIN__tenable", from_entity_id=finding.entity_id, to_entity_id=plugin.entity_id).exists()
 
+    @pytest.mark.spec("req-tenable-response-contract-8")
+    def test_an_excluded_long_plugin_id_stays_excluded_after_its_cut(self, tmp_path, monkeypatch):
+        # AI review on #42, round 2: the exclusion names the whole id and the finding holds the cut one.
+        long_id = "8" * 40
+        write_envelope(tmp_path, envelope_payload("sc-one", scope={"exclude_plugin_ids": [long_id]}))
+        install_secrets(monkeypatch, tmp_path, collector_module)
+        console = Console()
+        console.plugins[long_id] = {**console.plugins["19506"], "id": long_id}
+        console.views["cumulative"] = [record(plugin=long_id), record()]
+        run(monkeypatch, console)
+        assert [f.plugin_id for f in TenableFinding.objects.all()] == ["19506"]
+
     @pytest.mark.spec("req-tenable-run-configuration-5")
     def test_concurrent_plugin_reads_each_land_on_their_own_plugin(self, secrets, monkeypatch):
         console = Console()
