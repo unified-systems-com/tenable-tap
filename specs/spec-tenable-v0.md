@@ -373,6 +373,8 @@ Four request shapes disagree between Tenable's documentation and pyTenable, and 
 
 Values are stored on Tenable-owned nodes as returned. Times stay as returned too: core's event-time spine reads them through this plugin's reader, which converts nothing in the stored field (`req-tenable-event-time`). The one conversion this plugin makes is when it writes or links a shared `computing_core` fact (`req-tenable-shared-facts`): the port becomes the integer `port_number` and the protocol the lower-case `transport` that `computing_core` keys by, and an address is written in canonical form; the value as returned stays on Tenable's own node beside it.
 
+**No length is assumed for what Tenable returns.** Tenable's API documentation gives no maximum length for any field it returns (Plugin, Analysis, Repository, Scan Result, Asset, Scanner, Scan Zone and Accept Risk Rule pages, read 2026-12-03), so every Tenable-owned column holding a value as returned is unbounded text. Two runs taught this: a plugin name past 255 characters (issue 08, v0.2.1) and past 512 (job 44, 2026-12-03, v0.3.3) each refused a whole batch. The columns that keep a length are the ones this plugin derives (`instance_key`, the sha256 keys, states and enumerations) and the key columns that hold a Security Center id, port or protocol as returned: the inventory ids, the plugin's `plugin_id`, a result's `repository_id`, `plugin_id`, `port` and `protocol`, and the program's `transport` and `port_number`, each 32 characters. The host facts a host key hashes (`ip`, `dns_name`, `host_uuid`, `agent_uuid`) are unbounded and stay indexed. A key value longer than its column is never refused and never cut plainly: it is stored as its head, `~` and the first 16 hex of the sha256 of the whole value (every column tenable cuts holds 32 characters, so 64 bits of digest keep two values apart), so the same value always cuts the same way and two values sharing a head stay two keys (owner ruling 2026-12-03). The field is named in the node's `truncated_fields`, and the run warns `KEY_VALUE_CUT` once per value with the entity type, field, stored value and full length, so the cut can be traced to the record Security Center returned.
+
 #### Acceptance Criteria
 
 | ACID | Title | Status | Description | Notes |
@@ -384,6 +386,7 @@ Values are stored on Tenable-owned nodes as returned. Times stay as returned too
 | req-tenable-response-contract-5 | Documented, Not Observed | Proposed | The schemas and fixtures carry a provenance note stating they derive from documented examples, until replaced by recordings. | |
 | req-tenable-response-contract-6 | Version Drift Tolerated | Proposed | A fixture per row of the version table validates: a 5.13 response with `uniqueness` only, one with nested objects lacking `uuid`, one without `vpr2Score`. | Documented changes; no instance observed. |
 | req-tenable-response-contract-7 | Disputed Shapes Settled By Observation | Proposed | The paging offset placement, `wasVuln` form, `lastSeen` format and `/hosts` paging flag are each listed as open in the observation command's assumptions ledger until a recording settles them. | Documentation and pyTenable disagree. |
+| req-tenable-response-contract-8 | No Assumed Lengths | In Development | Every column holding a value as returned is unbounded, except the key columns named above; a key value longer than its column is stored as its head, `~` and 16 hex of its digest, named in `truncated_fields`, warned `KEY_VALUE_CUT` and counted in `key_values_cut`, and the batch is not refused. | Tenable documents no lengths (2026-12-03). |
 
 ### Three States And Resolution
 ----
@@ -482,10 +485,12 @@ The record of which instance was read and what each collection did.
 | `HOST_UNIQUENESS_CHANGED` | a repository's list changed, or one read holds more than one list | yes, that repository | `req-tenable-findings-12` |
 | `RECONCILE_NOT_ARMED` | the run lacks reconcile authority | no, but a package or neutral-carrier edge a finding no longer claims stays beside its replacement | `req-grid-reconcile-edge-authority-9` |
 | `INVENTORY_NOT_VISIBLE` | a scanner, zone or organisation read was refused or narrowed | no | `req-tenable-scanners-zones-4` |
+| `KEY_VALUE_CUT` | a key value was longer than its column and was cut with a digest | no | `req-tenable-response-contract-8` |
 | parse-state counts | parsed, no parser, failed, not applicable | no | `req-tenable-scanner-run-3` |
 | `entries_not_stored` | unkeyable or invalid results | yes, that repository | `req-tenable-findings-3` |
 | `duplicate_assertions` | two results in one read with one `assertion_key` | no | `req-tenable-scanner-run-5` |
 | `fields_truncated` | free text cut at the ceiling | no | `req-tenable-findings-10` |
+| `key_values_cut` | key values cut with a digest to fit their column | no | `req-tenable-response-contract-8` |
 | `facts_refused` | addresses `computing_core` refused | no | `req-tenable-shared-facts-3` |
 | `cve_disagreements` | one plugin, several `cve` strings | yes, every repository holding a finding of that plugin | `req-tenable-plugin-7` |
 | `possibly_truncated` | a page at the cap or the record ceiling | yes, that repository | `req-tenable-states-4` |

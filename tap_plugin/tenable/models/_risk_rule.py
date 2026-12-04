@@ -13,11 +13,12 @@ from tap_grid.event_time import Interval
 
 from ..event_time import TENABLE_EPOCH
 from ._base import TenableNode
-from ._schemas import STATEMENT_STATE, STR, STR_OR_NULL, validated
+from ._schemas import ARRAY_OR_NULL, STATEMENT_STATE, STR, STR_OR_NULL, validated
 
 RULE_CRUD_SCHEMA: dict[str, Any] = {
     "instance_key": STR,
     "rule_id": STR,
+    "truncated_fields": ARRAY_OR_NULL,
     "repository_id": STR_OR_NULL,
     "organization_id": STR_OR_NULL,
     "user_id": STR_OR_NULL,
@@ -45,21 +46,19 @@ class TenableRiskRule(TenableNode):
 
     instance_key = models.CharField(max_length=1024, db_index=True, help_text="The Security Center that holds this rule.")
     rule_id = models.CharField(max_length=32, help_text="The rule's id as returned.")
-    repository_id = models.CharField(max_length=32, null=True, blank=True, default=None, help_text="The repository the rule applies to (repository.id), as returned.")
-    organization_id = models.CharField(max_length=32, null=True, blank=True, default=None, help_text="The organisation's id as returned.")
-    user_id = models.CharField(max_length=32, null=True, blank=True, default=None, help_text="The creating user's id only; never a name.")
-    plugin_id = models.CharField(max_length=32, null=True, blank=True, default=None, help_text="The plugin the rule applies to (plugin.id), as returned.")
-    host_type = models.CharField(max_length=32, null=True, blank=True, default=None, help_text="hostType as returned (all, asset, ip, uuid).")
+    repository_id = models.TextField(null=True, blank=True, default=None, help_text="The repository the rule applies to (repository.id), as returned.")
+    organization_id = models.TextField(null=True, blank=True, default=None, help_text="The organisation's id as returned.")
+    user_id = models.TextField(null=True, blank=True, default=None, help_text="The creating user's id only; never a name.")
+    plugin_id = models.TextField(null=True, blank=True, default=None, help_text="The plugin the rule applies to (plugin.id), as returned.")
+    host_type = models.TextField(null=True, blank=True, default=None, help_text="hostType as returned (all, asset, ip, uuid).")
     host_value = models.TextField(null=True, blank=True, default=None, help_text="hostValue as returned: the asset list, addresses or UUIDs the rule names.")
-    port = models.CharField(max_length=16, null=True, blank=True, default=None, help_text="The port the rule applies to, as returned.")
-    protocol = models.CharField(max_length=16, null=True, blank=True, default=None, help_text="The protocol the rule applies to, as returned.")
-    expires = models.CharField(
-        max_length=32, null=True, blank=True, default=None, help_text="expires as returned (-1 when unset); a consumer compares it with the current time itself."
-    )
-    status = models.CharField(max_length=16, null=True, blank=True, default=None, help_text="status as returned.")
+    port = models.TextField(null=True, blank=True, default=None, help_text="The port the rule applies to, as returned.")
+    protocol = models.TextField(null=True, blank=True, default=None, help_text="The protocol the rule applies to, as returned.")
+    expires = models.TextField(null=True, blank=True, default=None, help_text="expires as returned (-1 when unset); a consumer compares it with the current time itself.")
+    status = models.TextField(null=True, blank=True, default=None, help_text="status as returned.")
     comments = models.TextField(null=True, blank=True, default=None, help_text="The operator's comments as returned, up to the free-text ceiling.")
-    created_time = models.CharField(max_length=32, null=True, blank=True, default=None, help_text="createdTime as returned.")
-    modified_time = models.CharField(max_length=32, null=True, blank=True, default=None, help_text="modifiedTime as returned.")
+    created_time = models.TextField(null=True, blank=True, default=None, help_text="createdTime as returned.")
+    modified_time = models.TextField(null=True, blank=True, default=None, help_text="modifiedTime as returned.")
     state = models.CharField(
         max_length=16,
         null=True,

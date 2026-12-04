@@ -53,6 +53,17 @@ class TestParseStates:
         assert states == {"19506": ("not_applicable", None), "22964": ("parsed", []), "10863": ("no_parser", None)}
         assert (last.counters["not_applicable"], last.counters["parsed"], last.counters["no_parser"]) == (1, 1, 1)
 
+    @pytest.mark.spec("req-tenable-response-contract-8")
+    def test_a_cut_port_is_named_on_the_program_it_keys(self, secrets, monkeypatch):
+        # AI review on #42, round 2: the program is keyed by the finding's port, so its cut is named there too.
+        console = Console()
+        console.plugins["22964"] = {"id": "22964", "name": "Service Detection", "type": "remote"}
+        console.views["cumulative"] = [record(plugin="22964", port="8" * 40, pluginText=SERVICE)]
+        run(monkeypatch, console)
+        program = TenableObservedProgram.objects.get()
+        assert len(program.port_number) == 32 and "~" in program.port_number and program.truncated_fields == ["port_number"]
+        assert program.port_number == TenableFinding.objects.get().port
+
     @pytest.mark.spec("req-tenable-parsers-7")
     @pytest.mark.spec("req-tenable-parsers-5")
     def test_a_failed_parse_is_counted_and_keeps_the_raw_text(self, secrets, monkeypatch):

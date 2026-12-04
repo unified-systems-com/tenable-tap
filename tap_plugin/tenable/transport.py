@@ -100,7 +100,9 @@ FORBIDDEN_FIELDS = frozenset({"password", "username", "cert", "accessKey", "secr
 # Response headers that can carry a credential or a session; never kept.
 _DROPPED_HEADERS = frozenset({"set-cookie", "authorization", "proxy-authorization", "x-apikey", "x-securitycenter"})
 
-_ID = r"[0-9]{1,18}"
+#: A path id is digits only, which is what keeps it from steering the path; Tenable documents no length for an id, so none
+#: is assumed (req-tenable-response-contract-8; the former 18-digit cap refused a long plugin id before it was read).
+_ID = r"[0-9]+"
 
 #: Who may send an operation: the main credential, the administrator credential, or both.
 MAIN = "main"

@@ -21,7 +21,7 @@ class TenableRecastRiskRule(TenableRiskRule):
 
     ENTITY_TYPE: ClassVar[str] = "tenable__tenable_recast_risk_rule"
     # 2: no edge joins a run to its console or what it read (owner ruling 2026-11-25); see model_links.
-    MODEL_VERSION: ClassVar[int] = 2
+    MODEL_VERSION: ClassVar[int] = 3
     ENTITY_NAME: ClassVar[str] = "Tenable Recast Risk Rule"
     ENTITY_DESCRIPTION: ClassVar[str] = "An operator's recast-risk rule in Tenable Security Center: which plugin, hosts and port it re-rates, to what severity, and why."
     ENTITY_ICON: ClassVar[str] = "tenable-recast-risk-rule"
@@ -39,8 +39,8 @@ class TenableRecastRiskRule(TenableRiskRule):
     FIELD_VALIDATION_SCHEMA: ClassVar[dict[str, Any]] = {**RULE_VALIDATION_SCHEMA, **validated(_RECAST_ONLY)}
     CREATE_REQUIRED: ClassVar[list[str]] = RULE_CREATE_REQUIRED
 
-    new_severity = models.CharField(max_length=16, null=True, blank=True, default=None, help_text="newSeverity as returned.")
-    rule_order = models.CharField(max_length=16, null=True, blank=True, default=None, help_text="The rule's order as returned.")
+    new_severity = models.TextField(null=True, blank=True, default=None, help_text="newSeverity as returned.")
+    rule_order = models.TextField(null=True, blank=True, default=None, help_text="The rule's order as returned.")
 
     class Meta(TenableRiskRule.Meta):
         db_table = "tenable_recast_risk_rule"

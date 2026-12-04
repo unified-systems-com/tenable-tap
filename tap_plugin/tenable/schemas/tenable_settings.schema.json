@@ -29,7 +29,7 @@
           "type": "array",
           "items": {
             "type": "string",
-            "pattern": "^[0-9]{1,18}$"
+            "pattern": "^[0-9]+$"
           },
           "minItems": 1,
           "uniqueItems": true
@@ -39,7 +39,7 @@
           "type": "array",
           "items": {
             "type": "string",
-            "pattern": "^[0-9]{1,18}$"
+            "pattern": "^[0-9]+$"
           },
           "minItems": 1,
           "uniqueItems": true
@@ -55,7 +55,7 @@
           "type": "array",
           "items": {
             "type": "string",
-            "pattern": "^[0-9]{1,18}$"
+            "pattern": "^[0-9]+$"
           },
           "minItems": 1,
           "uniqueItems": true
@@ -65,7 +65,7 @@
           "type": "array",
           "items": {
             "type": "string",
-            "pattern": "^[0-9]{1,18}$"
+            "pattern": "^[0-9]+$"
           },
           "minItems": 1,
           "uniqueItems": true
@@ -75,7 +75,7 @@
           "type": "array",
           "items": {
             "type": "string",
-            "pattern": "^[0-9]{1,18}$"
+            "pattern": "^[0-9]+$"
           },
           "minItems": 1,
           "uniqueItems": true

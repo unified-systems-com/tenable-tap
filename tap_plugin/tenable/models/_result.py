@@ -97,31 +97,29 @@ class TenableResult(TenableNode):
         db_index=True,
         help_text="The observed host's key, derived from host_uniqueness and the component columns (identity.host_key), validated against them.",
     )
-    host_uniqueness = models.CharField(max_length=255, help_text="The record's hostUniqueness list as returned: which fields tell its host apart.")
-    host_uuid = models.CharField(max_length=64, null=True, blank=True, default=None, db_index=True, help_text="hostUUID as returned.")
-    agent_uuid = models.CharField(max_length=64, null=True, blank=True, default=None, db_index=True, help_text="The agent UUID (the record's uuid) as returned.")
-    ip = models.CharField(max_length=64, null=True, blank=True, default=None, db_index=True, help_text="The reported IP as returned.")
-    dns_name = models.CharField(max_length=255, null=True, blank=True, default=None, db_index=True, help_text="dnsName as returned.")
-    netbios_name = models.CharField(max_length=255, null=True, blank=True, default=None, help_text="netbiosName as returned.")
-    mac_address = models.CharField(max_length=64, null=True, blank=True, default=None, help_text="macAddress as returned.")
+    host_uniqueness = models.TextField(help_text="The record's hostUniqueness list as returned: which fields tell its host apart.")
+    host_uuid = models.TextField(null=True, blank=True, default=None, db_index=True, help_text="hostUUID as returned.")
+    agent_uuid = models.TextField(null=True, blank=True, default=None, db_index=True, help_text="The agent UUID (the record's uuid) as returned.")
+    ip = models.TextField(null=True, blank=True, default=None, db_index=True, help_text="The reported IP as returned.")
+    dns_name = models.TextField(null=True, blank=True, default=None, db_index=True, help_text="dnsName as returned.")
+    netbios_name = models.TextField(null=True, blank=True, default=None, help_text="netbiosName as returned.")
+    mac_address = models.TextField(null=True, blank=True, default=None, help_text="macAddress as returned.")
     operating_system = models.TextField(null=True, blank=True, default=None, help_text="operatingSystem as returned: Tenable's guess.")
     plugin_id = models.CharField(max_length=32, db_index=True, help_text="pluginID as returned.")
-    port = models.CharField(max_length=16, help_text="The port as returned; \"0\" is an observed value meaning no port.")
-    protocol = models.CharField(max_length=16, help_text="The protocol as returned (for example \"TCP\").")
-    severity_id = models.CharField(max_length=8, null=True, blank=True, default=None, help_text="severity.id as returned (after any recast).")
-    severity_name = models.CharField(max_length=32, null=True, blank=True, default=None, help_text="severity.name as returned.")
-    first_seen = models.CharField(max_length=32, null=True, blank=True, default=None, help_text="firstSeen as returned (epoch seconds as a string).")
-    last_seen = models.CharField(max_length=32, null=True, blank=True, default=None, help_text="lastSeen as returned (epoch seconds as a string).")
-    last_mitigated = models.CharField(
-        max_length=32, null=True, blank=True, default=None, help_text="lastMitigated as returned; documented only as a filter name, so null until observed."
-    )
-    has_been_mitigated = models.CharField(max_length=8, null=True, blank=True, default=None, help_text="hasBeenMitigated as returned.")
-    accept_risk = models.CharField(max_length=8, null=True, blank=True, default=None, help_text="acceptRisk as returned: whether an accept-risk rule covers the result.")
-    recast_risk = models.CharField(max_length=8, null=True, blank=True, default=None, help_text="recastRisk as returned: whether a recast-risk rule covers the result.")
+    port = models.CharField(max_length=32, help_text="The port as returned; \"0\" is an observed value meaning no port.")
+    protocol = models.CharField(max_length=32, help_text="The protocol as returned (for example \"TCP\").")
+    severity_id = models.TextField(null=True, blank=True, default=None, help_text="severity.id as returned (after any recast).")
+    severity_name = models.TextField(null=True, blank=True, default=None, help_text="severity.name as returned.")
+    first_seen = models.TextField(null=True, blank=True, default=None, help_text="firstSeen as returned (epoch seconds as a string).")
+    last_seen = models.TextField(null=True, blank=True, default=None, help_text="lastSeen as returned (epoch seconds as a string).")
+    last_mitigated = models.TextField(null=True, blank=True, default=None, help_text="lastMitigated as returned; documented only as a filter name, so null until observed.")
+    has_been_mitigated = models.TextField(null=True, blank=True, default=None, help_text="hasBeenMitigated as returned.")
+    accept_risk = models.TextField(null=True, blank=True, default=None, help_text="acceptRisk as returned: whether an accept-risk rule covers the result.")
+    recast_risk = models.TextField(null=True, blank=True, default=None, help_text="recastRisk as returned: whether a recast-risk rule covers the result.")
     accept_risk_comment = models.TextField(null=True, blank=True, default=None, help_text="acceptRiskRuleComment as returned: operator text, up to the ceiling.")
     recast_risk_comment = models.TextField(null=True, blank=True, default=None, help_text="recastRiskRuleComment as returned: operator text, up to the ceiling.")
-    vuln_uuid = models.CharField(max_length=64, null=True, blank=True, default=None, help_text="vulnUUID as returned; stored, never keyed (only 6.7+ guarantees it).")
-    vuln_uniqueness = models.CharField(max_length=255, null=True, blank=True, default=None, help_text="vulnUniqueness as returned; stored, never keyed.")
+    vuln_uuid = models.TextField(null=True, blank=True, default=None, help_text="vulnUUID as returned; stored, never keyed (only 6.7+ guarantees it).")
+    vuln_uniqueness = models.TextField(null=True, blank=True, default=None, help_text="vulnUniqueness as returned; stored, never keyed.")
     plugin_text = models.TextField(
         null=True,
         blank=True,
@@ -130,9 +128,6 @@ class TenableResult(TenableNode):
             "The plugin output as returned, whole up to 4 MiB. Scanner output: it can hold paths, configuration "
             "fragments or credentials; it is neither scanned nor redacted, and grid read authorization protects it."
         ),
-    )
-    truncated_fields = models.JSONField(
-        null=True, blank=True, default=None, help_text="Names of the free-text fields cut at the ceiling; [] when none, null when unobserved."
     )
     state = models.CharField(max_length=16, null=True, blank=True, default=None, help_text="current or resolved; null when never observed.")
     resolution_source = models.CharField(

@@ -24,7 +24,7 @@ class TenableSecurityCenter(TenableNode):
 
     ENTITY_TYPE: ClassVar[str] = "tenable__tenable_security_center"
     # 2: no edge joins a run to its console or what it read (owner ruling 2026-11-25); see model_links.
-    MODEL_VERSION: ClassVar[int] = 2
+    MODEL_VERSION: ClassVar[int] = 3
     ENTITY_NAME: ClassVar[str] = "Tenable Security Center"
     ENTITY_DESCRIPTION: ClassVar[str] = (
         "One Tenable Security Center console: the source every Tenable scan run, repository, scanner "
@@ -62,9 +62,7 @@ class TenableSecurityCenter(TenableNode):
         default="security_center",
         help_text="Which Tenable product this is; only security_center in v0 (vulnerability_management is reserved).",
     )
-    reported_version = models.CharField(
-        max_length=64, null=True, blank=True, default=None, help_text="The version the console reported when last probed; null when never observed. Not identity."
-    )
+    reported_version = models.TextField(null=True, blank=True, default=None, help_text="The version the console reported when last probed; null when never observed. Not identity.")
     network_name = models.CharField(
         max_length=255,
         help_text="The network this console's results come from, as declared in its run configuration's settings: a value of computing_core's tap.computing.network_name dimension.",

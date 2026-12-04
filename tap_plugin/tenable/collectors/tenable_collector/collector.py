@@ -66,7 +66,7 @@ from tap_plugin.tenable.credential import (
     settings_from,
     settings_schema,
 )
-from tap_plugin.tenable.identity import UnkeyableError, neutral_key, uniqueness_names
+from tap_plugin.tenable.identity import UnkeyableError, fit_key, neutral_key, uniqueness_names
 from tap_plugin.tenable.models import TenableScanRun, TenableSecurityCenter
 from tap_plugin.tenable.models.scan_run import COUNTER_NAMES, WARNING_CODES
 from tap_plugin.tenable.transport import ADMIN, ReadFailed, SecurityCenterClient, TransportError
@@ -77,6 +77,7 @@ _SITE_NO_CREDENTIAL = "dcfd"
 _SITE_CREDENTIAL_REFUSED = "86be"
 _SITE_INSTANCE_SKIPPED = "d0a6"
 _SITE_WARNING = "2dab"
+_SITE_KEY_CUT = "5c3e"
 _SITE_NOT_READ = "54a6"
 _SITE_NOTHING_WRITTEN = "8022"
 _SITE_RUN_FINISHED = "47ef"
@@ -124,6 +125,8 @@ class _Instance:
     ref_host: dict[str, str] = field(default_factory=dict)
     #: Repositories some, but not all, of whose host batches landed, each with the reason.
     partial: dict[str, str] = field(default_factory=dict)
+    #: (entity type, field, stored value, full length) of each key value cut to fit its column, warned once each.
+    cut: set[tuple[str, str, str, int]] = field(default_factory=set)
 
 
 def _bounded(call: Any, what: str) -> Any:
@@ -452,6 +455,17 @@ class TenableCollector(CollectorBase):
         out.nodes.insert(0, inventory.envelope(center_ref, TenableSecurityCenter.ENTITY_TYPE, instance_key, {"instance_key": instance_key, "platform": "security_center", "reported_version": probed.version, "network_name": credential.network_name}, dims))
         for code in sorted(set(warnings)):
             ctx.report.warn(_SITE_WARNING, code, f"{credential.qualified}: {code}", message_data={"credential": credential.qualified})
+        for entity_type, name, stored, length in sorted(out.cut):
+            # Owner ruling 2026-12-03: a key value too long for its column is cut with a digest, stored, named in the
+            # node's truncated_fields and warned here, so it can be traced to the record Security Center returned.
+            ctx.report.warn(
+                _SITE_KEY_CUT,
+                "KEY_VALUE_CUT",
+                f"{credential.qualified}: {entity_type}.{name} was {length} characters; stored as {stored}",
+                message_data={"credential": credential.qualified, "entity_type": entity_type, "field": name, "stored": stored, "length": length},
+            )
+        if out.cut:
+            counters["key_values_cut"] = len(out.cut)
         for name, value in sorted(counters.items()):
             ctx.report.count(name, value)
         run_fields = {
@@ -526,6 +540,7 @@ class TenableCollector(CollectorBase):
             counters["entries_not_stored"] = counters.get("entries_not_stored", 0) + staged.unkeyed
         out.nodes.extend(staged.nodes)
         out.edges.extend(staged.edges)
+        out.cut.update(staged.cut)
         read.append(f"inventory:{entry.id}")
         if entry.withdrawable and complete and not staged.unkeyed and not malformed:
             for number, row in enumerate(store.current_rows(entry.entity_type, instance_key, entry.constants)):
@@ -639,11 +654,16 @@ class TenableCollector(CollectorBase):
             # Every variant's CVEs, not the majority's: a host-specific CVE set must not vanish (AI review on #25).
             cve = results.cve_union(seen)
             fields = results.plugin_fields(response, instance_key, plugin_id, cve, names.get(plugin_id))
+            # The plugin is keyed as its results are: an id past the column is cut the same way, named and warned.
+            key_id = fit_key(plugin_id, inventory.ID_MAX)
+            if key_id != plugin_id:
+                fields.update(plugin_id=key_id, truncated_fields=[*(fields.get("truncated_fields") or ()), "plugin_id"])
+                out.cut.add((results.PLUGIN, "plugin_id", key_id, len(plugin_id)))
             ref = f"{tag}:plugin:{number}"
             out.nodes.append(inventory.envelope(ref, results.PLUGIN, fields.get("name") or f"plugin {plugin_id}", fields, dims))
             family = inventory.as_returned(inventory.lookup(response, "family.id")) if isinstance(response, dict) else None
             if family and family.isdigit():
-                out.edges.append(inventory.edge_to_key(f"{ref}:family", "IN_PLUGIN_FAMILY__tenable", ref, "tenable__tenable_plugin_family", {"instance_key": instance_key, "family_id": family}))
+                out.edges.append(inventory.edge_to_key(f"{ref}:family", "IN_PLUGIN_FAMILY__tenable", ref, "tenable__tenable_plugin_family", {"instance_key": instance_key, "family_id": fit_key(family, inventory.ID_MAX)}))
             ids = tuple(results.cve_ids(cve))
             for index, cve_id in enumerate(c for c in ids if neutral.usable(c)):
                 out.edges.append(inventory.edge_to_key(f"{ref}:cve:{index}", "ABOUT_VULNERABILITY__tenable", ref, neutral.VULNERABILITY, {"vuln_id": cve_id}))
@@ -651,7 +671,7 @@ class TenableCollector(CollectorBase):
                 if scores.get(cve_id) is None:
                     scores[cve_id] = neutral.score(fields)
             family_name = inventory.as_returned(inventory.lookup(response, "family.name")) if isinstance(response, dict) else None
-            out_map[plugin_id] = results.PluginSeen(ref, fields.get("plugin_type"), ids, fields.get("cpe"), family_name, disagreed)
+            out_map[key_id] = results.PluginSeen(ref, fields.get("plugin_type"), ids, fields.get("cpe"), family_name, disagreed)
         out.nodes.extend(neutral.vulnerability_nodes(scores, store.vulnerabilities(set(scores)), tag))
         return out_map
 
@@ -678,6 +698,7 @@ class TenableCollector(CollectorBase):
         lists: Counter[str] = Counter()
         unkeyable = 0
         repo_fields = {"active_vulns_lifetime": inventory.as_returned(repository.fields.get("activeVulnsLifetime")), "passive_vulns_lifetime": inventory.as_returned(repository.fields.get("passiveVulnsLifetime"))}
+        excluded = {fit_key(plugin_id, inventory.ID_MAX) for plugin_id in applied.exclude_plugin_ids}
         for view, done in ((results.CUMULATIVE, cumulative), (results.PATCHED, patched)):
             for record in done.records:
                 try:
@@ -686,10 +707,12 @@ class TenableCollector(CollectorBase):
                     unkeyable += 1
                     continue
                 fields = keyed.fields
-                if fields["plugin_id"] in applied.exclude_plugin_ids:
+                # The exclusion names the id as Security Center returns it; a long one is held cut, so compare cut forms.
+                if fields["plugin_id"] in excluded:
                     continue
                 plugin = plugins.get(fields["plugin_id"])
                 entity_type = results.COMPLIANCE if results.is_compliance(record, plugin.plugin_type if plugin else None) else results.FINDING
+                out.cut.update((entity_type, name, fields[name], length) for name, length in keyed.cut)
                 key = (entity_type, fields["assertion_key"])
                 if key in seen:
                     # Twice in one view is a duplicate (req-tenable-scanner-run-5); in both views the current
@@ -821,7 +844,11 @@ class TenableCollector(CollectorBase):
             service = parsed.services[0]
             program_key = {"instance_key": instance_key, "host_key": fields["host_key"], "transport": fields["protocol"], "port_number": fields["port"]}
             program_ref = f"{ref}:program"
-            program = {**program_key, "service_name": service.service_name[:255], "detecting_plugin_id": fields["plugin_id"], "evidence": service.evidence}
+            program = {**program_key, "service_name": service.service_name, "detecting_plugin_id": fields["plugin_id"], "evidence": service.evidence}
+            # The program is keyed by the finding's port and protocol, so a cut there is named on the program too.
+            program_cut = [ours for theirs, ours in (("protocol", "transport"), ("port", "port_number")) if theirs in (fields.get("truncated_fields") or ())]
+            if program_cut:
+                program["truncated_fields"] = program_cut
             name = f"{service.service_name} on {neutral.label(fields)}:{fields['port']}/{fields['protocol']}"
             out.nodes.append(inventory.envelope(program_ref, results.PROGRAM, name, program, _dimensions(_model(results.PROGRAM), instance_key)))
             out.edges.append(inventory.edge_between(f"{program_ref}:hosted", "HOSTS_PROGRAM__tenable", hosts[fields["host_key"]], program_ref))

@@ -7,7 +7,7 @@ from django.db import models
 from tap_grid.event_time import NO_EVENT_TIME
 
 from ._base import TenableNode
-from ._schemas import SHA256_HEX, STR, STR_OR_NULL, validated
+from ._schemas import ARRAY_OR_NULL, SHA256_HEX, STR, STR_OR_NULL, validated
 
 
 class TenableObservedProgram(TenableNode):
@@ -23,7 +23,7 @@ class TenableObservedProgram(TenableNode):
 
     ENTITY_TYPE: ClassVar[str] = "tenable__tenable_observed_program"
     # 2: no edge joins a run to its console or what it read (owner ruling 2026-11-25); see model_links.
-    MODEL_VERSION: ClassVar[int] = 2
+    MODEL_VERSION: ClassVar[int] = 3
     ENTITY_NAME: ClassVar[str] = "Tenable Observed Program"
     ENTITY_DESCRIPTION: ClassVar[str] = (
         "A service Tenable detected listening on one port of one observed host, with the plugin output "
@@ -42,6 +42,7 @@ class TenableObservedProgram(TenableNode):
     ]
 
     FIELD_CRUD_SCHEMA: ClassVar[dict[str, Any]] = {
+        "truncated_fields": ARRAY_OR_NULL,
         "instance_key": STR,
         "host_key": SHA256_HEX,
         "transport": STR,
@@ -55,10 +56,10 @@ class TenableObservedProgram(TenableNode):
 
     instance_key = models.CharField(max_length=1024, db_index=True, help_text="The Security Center that reported this program.")
     host_key = models.CharField(max_length=64, db_index=True, help_text="The observed host's key (identity.host_key).")
-    transport = models.CharField(max_length=16, help_text="The result's protocol exactly as returned (for example \"TCP\").")
-    port_number = models.CharField(max_length=16, help_text="The result's port exactly as returned.")
-    service_name = models.CharField(max_length=255, null=True, blank=True, default=None, help_text="The service the detection plugin named (for example \"www\").")
-    detecting_plugin_id = models.CharField(max_length=32, null=True, blank=True, default=None, help_text="The plugin whose output named the service (22964 in v0).")
+    transport = models.CharField(max_length=32, help_text="The result's protocol exactly as returned (for example \"TCP\").")
+    port_number = models.CharField(max_length=32, help_text="The result's port exactly as returned.")
+    service_name = models.TextField(null=True, blank=True, default=None, help_text="The service the detection plugin named (for example \"www\").")
+    detecting_plugin_id = models.TextField(null=True, blank=True, default=None, help_text="The plugin whose output named the service (22964 in v0).")
     evidence = models.TextField(null=True, blank=True, default=None, help_text="The exact segment of the plugin output the service was read from.")
 
     class Meta(TenableNode.Meta):

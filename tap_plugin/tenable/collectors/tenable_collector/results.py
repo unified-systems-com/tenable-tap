@@ -29,7 +29,7 @@ from typing import Any
 
 from tap_plugin.tenable import analysis, contract
 from tap_plugin.tenable.collectors.tenable_collector import inventory
-from tap_plugin.tenable.identity import FREE_TEXT_CEILING_BYTES, UnkeyableError, assertion_key, host_key, uniqueness_names
+from tap_plugin.tenable.identity import FREE_TEXT_CEILING_BYTES, UnkeyableError, assertion_key, fit_key, host_key, uniqueness_names
 from tap_plugin.tenable.models.compliance_result import CM_COLUMNS
 from tap_plugin.tenable.parsers import compliance as compliance_parser
 from tap_plugin.tenable.scope import Scope
@@ -169,6 +169,25 @@ class Keyed:
     fields: dict[str, Any]
     host_fields: dict[str, Any]
     uniqueness: str
+    #: (field, full length) of every key value cut to fit its column (identity.fit_key).
+    cut: list[tuple[str, int]] = field(default_factory=list)
+
+
+def key_column_bounds() -> dict[str, int]:
+    """The finding columns a result's keys rest on that have a length, read from the model.
+
+    Tenable documents no length for any string it returns, so every other column is unbounded. These are
+    the repository and plugin ids and the port and protocol, which key other nodes as they stand.
+    """
+    from tap_grid.registry import get_model_class
+
+    model = get_model_class(FINDING)
+    out = {}
+    for name in ("repository_id", "plugin_id", "port", "protocol", *HOST_FIELDS):
+        bound = model._meta.get_field(name).max_length
+        if bound is not None:
+            out[name] = bound
+    return out
 
 
 def key_record(record: dict[str, Any], instance_key: str) -> Keyed:
@@ -177,6 +196,14 @@ def key_record(record: dict[str, Any], instance_key: str) -> Keyed:
     uniqueness = inventory.as_returned(record.get("hostUniqueness") or record.get("uniqueness"))
     if not uniqueness or not uniqueness_names(uniqueness):
         raise UnkeyableError("the record names no hostUniqueness list")
+    cut = []
+    for name, bound in key_column_bounds().items():
+        value = fields.get(name)
+        if isinstance(value, str) and len(value) > bound:
+            # Owner ruling 2026-12-03: a key value longer than its column is cut with a digest, named and warned.
+            cut.append((name, len(value)))
+            fields[name] = fit_key(value, bound)
+    fields["truncated_fields"] = [name for name, _ in cut]
     columns = {name: fields.get(name) for name in HOST_FIELDS}
     hk = host_key(uniqueness, columns)
     for part in ("repository_id", "plugin_id", "port", "protocol"):
@@ -185,7 +212,9 @@ def key_record(record: dict[str, Any], instance_key: str) -> Keyed:
     fields.update(instance_key=instance_key, host_uniqueness=uniqueness, host_key=hk)
     fields["assertion_key"] = assertion_key(fields["repository_id"], hk, fields["plugin_id"], fields["port"], fields["protocol"])
     host = {"instance_key": instance_key, "host_key": hk, "host_uniqueness": uniqueness, **{name: fields.get(name) for name in HOST_FIELDS}}
-    return Keyed(fields, host, uniqueness)
+    if cut:
+        host["truncated_fields"] = [name for name, _ in cut if name in HOST_FIELDS]
+    return Keyed(fields, host, uniqueness, cut)
 
 
 def observation_path(plugin_type: str | None, data_format: str | None) -> str:
@@ -275,13 +304,14 @@ def as_compliance(fields: dict[str, Any]) -> None:
 
 def cut_text(fields: dict[str, Any]) -> bool:
     """Cut the result's free text (its output and any ``cm:`` column) at the ceiling, naming each field cut."""
-    cut = []
+    cut = [name for name in fields.get("truncated_fields") or () if name not in ("plugin_text", *CM_COLUMNS)]
     for name in ("plugin_text", *CM_COLUMNS):
         if name in fields:
             fields[name], was_cut = _cut(fields[name])
             if was_cut:
                 cut.append(name)
     fields["truncated_fields"] = cut
+    cut = [name for name in cut if name in ("plugin_text", *CM_COLUMNS)]
     if "plugin_text" in cut and "parse_state" in fields:
         # A compliance result was parsed before the cut; the cut output no longer vouches for it (req-tenable-findings-10).
         fields.update(dict.fromkeys(CM_COLUMNS), parse_state="parser_failed")

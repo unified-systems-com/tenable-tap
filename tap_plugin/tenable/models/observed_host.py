@@ -9,7 +9,7 @@ from tap_grid.event_time import NO_EVENT_TIME
 
 from ..identity import UnkeyableError, host_key
 from ._base import TenableNode
-from ._schemas import OBJECT_OR_NULL, SHA256_HEX, STR, STR_OR_NULL, validated
+from ._schemas import ARRAY_OR_NULL, OBJECT_OR_NULL, SHA256_HEX, STR, STR_OR_NULL, validated
 
 _REPORTED = ("host_uuid", "agent_uuid", "ip", "ips", "dns_name", "netbios_name", "mac_address", "operating_system")
 
@@ -28,7 +28,7 @@ class TenableObservedHost(TenableNode):
 
     ENTITY_TYPE: ClassVar[str] = "tenable__tenable_observed_host"
     # 2: no edge joins a run to its console or what it read (owner ruling 2026-11-25); see model_links.
-    MODEL_VERSION: ClassVar[int] = 2
+    MODEL_VERSION: ClassVar[int] = 3
     ENTITY_NAME: ClassVar[str] = "Tenable Observed Host"
     ENTITY_DESCRIPTION: ClassVar[str] = (
         "A host as one Tenable Security Center repository tells it apart: the identifiers it reported "
@@ -53,6 +53,7 @@ class TenableObservedHost(TenableNode):
     ]
 
     FIELD_CRUD_SCHEMA: ClassVar[dict[str, Any]] = {
+        "truncated_fields": ARRAY_OR_NULL,
         "instance_key": STR,
         "host_key": SHA256_HEX,
         "repository_id": STR,
@@ -68,14 +69,14 @@ class TenableObservedHost(TenableNode):
         max_length=64, db_index=True, help_text="Identity: derived from host_uniqueness and the component columns (identity.host_key), validated against them."
     )
     repository_id = models.CharField(max_length=32, db_index=True, help_text="The repository this host is recorded in, as returned; always part of the host key.")
-    host_uniqueness = models.CharField(max_length=255, help_text="The hostUniqueness list as returned: which fields tell this host apart in its repository.")
-    host_uuid = models.CharField(max_length=64, null=True, blank=True, default=None, db_index=True, help_text="hostUUID as last reported.")
-    agent_uuid = models.CharField(max_length=64, null=True, blank=True, default=None, db_index=True, help_text="The agent UUID (uuid) as last reported.")
-    ip = models.CharField(max_length=64, null=True, blank=True, default=None, db_index=True, help_text="The IP as last reported.")
+    host_uniqueness = models.TextField(help_text="The hostUniqueness list as returned: which fields tell this host apart in its repository.")
+    host_uuid = models.TextField(null=True, blank=True, default=None, db_index=True, help_text="hostUUID as last reported.")
+    agent_uuid = models.TextField(null=True, blank=True, default=None, db_index=True, help_text="The agent UUID (uuid) as last reported.")
+    ip = models.TextField(null=True, blank=True, default=None, db_index=True, help_text="The IP as last reported.")
     ips = models.TextField(null=True, blank=True, default=None, help_text="Every IP the host summary reported, as returned.")
-    dns_name = models.CharField(max_length=255, null=True, blank=True, default=None, db_index=True, help_text="dnsName as last reported.")
-    netbios_name = models.CharField(max_length=255, null=True, blank=True, default=None, help_text="netbiosName as last reported; held here until a NetBIOS node exists.")
-    mac_address = models.CharField(max_length=64, null=True, blank=True, default=None, help_text="macAddress as last reported.")
+    dns_name = models.TextField(null=True, blank=True, default=None, db_index=True, help_text="dnsName as last reported.")
+    netbios_name = models.TextField(null=True, blank=True, default=None, help_text="netbiosName as last reported; held here until a NetBIOS node exists.")
+    mac_address = models.TextField(null=True, blank=True, default=None, help_text="macAddress as last reported.")
     operating_system = models.TextField(null=True, blank=True, default=None, help_text="operatingSystem as last reported: Tenable's guess.")
     host_summary = models.JSONField(
         null=True,
