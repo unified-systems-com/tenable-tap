@@ -710,6 +710,9 @@ class TenableCollector(CollectorBase):
                 # The exclusion names the id as Security Center returns it; a long one is held cut, so compare cut forms.
                 if fields["plugin_id"] in excluded:
                     continue
+                # The host selector keeps only the hosts it names; the rest were read and are not written (req-tenable-scope-8).
+                if not applied.selects(keyed.host_fields):
+                    continue
                 plugin = plugins.get(fields["plugin_id"])
                 entity_type = results.COMPLIANCE if results.is_compliance(record, plugin.plugin_type if plugin else None) else results.FINDING
                 out.cut.update((entity_type, name, fields[name], length) for name, length in keyed.cut)

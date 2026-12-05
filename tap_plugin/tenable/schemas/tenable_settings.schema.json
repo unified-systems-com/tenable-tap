@@ -80,6 +80,53 @@
           "minItems": 1,
           "uniqueItems": true
         },
+        "hosts": {
+          "description": "Scope filter over hosts: keep only results on hosts that satisfy every rule (req-tenable-scope-8). Applied by the collector to each record after the read, so results on other hosts are read but not written. Use it to reload chosen hosts and their findings. A stored finding can be resolved by absence only when every field the rules name is part of its host key (its repository's hostUniqueness); otherwise it keeps what it had (req-tenable-scope-9).",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "field",
+              "match",
+              "values"
+            ],
+            "description": "One rule: the host field, how it matches, and the values, any one of which satisfies the rule. A host without the field never satisfies it.",
+            "properties": {
+              "field": {
+                "description": "The host field as the finding stores it.",
+                "enum": [
+                  "ip",
+                  "dns_name",
+                  "netbios_name",
+                  "mac_address",
+                  "host_uuid",
+                  "agent_uuid",
+                  "operating_system"
+                ]
+              },
+              "match": {
+                "description": "exact: equal, ignoring case (ip compares addresses). cidr: the ip is in one of these networks. range: the ip is within one of these low-high ranges, both ends included. wildcard: * matches any run of characters and ? one character, everything else (brackets included) is literal, ignoring case. ip matches across address families never succeed. ip takes exact, cidr or range; host_uuid and agent_uuid take exact; the other fields take exact or wildcard. A match the field does not take is refused when the run applies its scope, before any read.",
+                "enum": [
+                  "exact",
+                  "cidr",
+                  "range",
+                  "wildcard"
+                ]
+              },
+              "values": {
+                "description": "The values to match; any one is enough.",
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            }
+          }
+        },
         "ports": {
           "description": "Scope filter: read only results on these ports, given as strings because Security Center reports ports as strings.",
           "type": "array",
