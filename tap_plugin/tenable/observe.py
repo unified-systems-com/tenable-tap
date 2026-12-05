@@ -460,31 +460,45 @@ def step_filters(ctx: Context) -> None:
 def _ip_filter(ctx: Context, version: Any) -> None:
     """Whether the ip filter takes the CIDR and range forms a host selector would send (req-tenable-scope-10; tenable Q93).
 
-    One observed address is asked for as a host-length block and as a one-address range; each form is settled only
-    when the query is accepted, returns records, and every record carries that address. The address is never printed.
+    One page is read unfiltered as the baseline, and one address on it is asked for as a host-length block and as a
+    one-address range. A form is settled only when the query is accepted, every record it returns is on that address,
+    and every result the baseline holds for that address (by plugin, port and protocol) came back, so a filter that
+    drops matching findings is caught as well as one that admits others. The address is never printed.
     """
-    reply, _ = query(ctx, "ip filter sample", analysis.body("vulndetails", "cumulative", start=0, end=1, version=version))
-    sample = next((str(r.get("ip")) for r in results_of(reply) if r.get("ip")), None)
-    try:
-        address = ipaddress.ip_address(sample) if sample else None
-    except ValueError:
-        address = None
+    reply, _ = query(ctx, "ip filter baseline", analysis.body("vulndetails", "cumulative", start=0, end=PAGE, version=version))
+    baseline = results_of(reply)
+    address = next((a for a in (_ip(r) for r in baseline) if a is not None), None)
     if address is None:
         for name in ("ip-filter-cidr", "ip-filter-range"):
             mark(ctx, name, NOT_REACHED, "no record with a readable ip to ask for")
         return
+    expected = {_result_key(r) for r in baseline if _ip(r) == address}
     forms = {"ip-filter-cidr": f"{address}/{address.max_prefixlen}", "ip-filter-range": f"{address}-{address}"}
     for name, value in forms.items():
         reply, failure = query(ctx, f"{name} form", analysis.body("vulndetails", "cumulative", start=0, end=PAGE, filters=[analysis.flt("ip", value)], version=version))
         records = results_of(reply)
+        others = sum(_ip(r) != address for r in records)
+        missing = len(expected - {_result_key(r) for r in records})
         if failure is not None:
             mark(ctx, name, CONTRADICTED, "the filter was refused")
-        elif not records:
-            mark(ctx, name, CONTRADICTED, "accepted, but no record came back for an address that has one")
-        elif any(str(r.get("ip")) != str(address) for r in records):
-            mark(ctx, name, CONTRADICTED, f"accepted, but {sum(str(r.get('ip')) != str(address) for r in records)} of {len(records)} records carry another address")
+        elif others:
+            mark(ctx, name, CONTRADICTED, f"accepted, but {others} of {len(records)} records carry another address")
+        elif missing:
+            mark(ctx, name, CONTRADICTED, f"accepted, but {missing} of the {len(expected)} results the unfiltered page holds for the address did not come back")
         else:
-            mark(ctx, name, SETTLED, f"{len(records)} record(s), all on the asked address")
+            mark(ctx, name, SETTLED, f"{len(records)} record(s), all on the asked address, including all {len(expected)} the unfiltered page holds for it")
+
+
+def _ip(record: dict[str, Any]) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
+    """A record's ip as an address, so differently spelled forms of one address compare equal."""
+    try:
+        return ipaddress.ip_address(str(record.get("ip")).strip())
+    except ValueError:
+        return None
+
+
+def _result_key(record: dict[str, Any]) -> tuple[str, str, str]:
+    return (str(record.get("pluginID")), str(record.get("port")), str(record.get("protocol")))
 
 
 def step_rank(ctx: Context) -> None:

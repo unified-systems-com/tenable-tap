@@ -77,7 +77,7 @@ def analysis(sent):
     asked = {f["filterName"]: f["value"] for f in query["filters"]}.get("ip")
     if tool == "vulndetails" and asked is not None:
         # Security Center answers only the forms it documents, for the one address the fake holds.
-        return ok({"results": [finding()]}) if asked in (f"{IP}/32", f"{IP}-{IP}") else ok({"results": []})
+        return ok({"results": [finding(), finding("10863")]}) if asked in (f"{IP}/32", f"{IP}-{IP}") else ok({"results": []})
     if tool == "vulndetails":
         return ok({"totalRecords": "2", "returnedRecords": 2, "results": [finding(), finding("10863")]})
     if tool == "sumid":
@@ -533,3 +533,31 @@ def test_an_ip_filter_that_returns_other_addresses_is_contradicted_and_the_addre
     verdicts = {e["id"]: e["verdict"] for e in json.loads((run_dir / "shapes.json").read_text())["ledger"]}
     assert verdicts["ip-filter-cidr"] == observe.CONTRADICTED and verdicts["ip-filter-range"] == observe.CONTRADICTED
     assert IP not in report and "10.99.99.99" not in report
+
+
+@pytest.mark.spec("req-tenable-scope-10")
+@pytest.mark.parametrize(
+    ("answer", "verdict"),
+    [
+        ([finding()], observe.CONTRADICTED),  # drops a result the unfiltered page holds for the address
+        ([finding(ip="10.020.030.040"), finding("10863")], observe.CONTRADICTED),  # not an address at all
+        ([finding(), finding("10863")], observe.SETTLED),
+    ],
+)
+def test_an_ip_filter_must_return_every_result_for_the_address(secrets, home, answer, verdict):
+    adapter = instance()
+    original = adapter.routes[("POST", "/rest/analysis")]
+
+    def answering(sent):
+        if "ip" in {f["filterName"] for f in sent.body["query"]["filters"]}:
+            return ok({"results": answer})
+        return original(sent)
+
+    adapter.routes[("POST", "/rest/analysis")] = answering
+    _report, run_dir = observe_run(secrets, home, adapter)
+    verdicts = {e["id"]: e["verdict"] for e in json.loads((run_dir / "shapes.json").read_text())["ledger"]}
+    assert verdicts["ip-filter-cidr"] == verdict and verdicts["ip-filter-range"] == verdict
+
+
+def test_an_address_spelled_another_way_is_the_same_address():
+    assert observe._ip({"ip": "2001:0DB8:0:0:0:0:0:1"}) == observe._ip({"ip": "2001:db8::1"})
