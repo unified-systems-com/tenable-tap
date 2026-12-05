@@ -48,6 +48,7 @@ from tap_cares.exceptions import InvalidSecretRegistryKeyError, SecretNotFoundEr
 from tap_cares.secrets.models import SecretRef
 from tap_cares.secrets.registry import resolve_secret, secret_registry
 from tap_plugin.tenable import contract, parsers
+from tap_plugin.tenable import foreign as foreign_module
 from tap_plugin.tenable import probe as probe_module
 from tap_plugin.tenable import scope as scope_module
 from tap_plugin.tenable.collectors.tenable_collector import inventory, layers, neutral, results, store
@@ -78,6 +79,7 @@ _SITE_CREDENTIAL_REFUSED = "86be"
 _SITE_INSTANCE_SKIPPED = "d0a6"
 _SITE_WARNING = "2dab"
 _SITE_KEY_CUT = "5c3e"
+_SITE_FOREIGN = "9a71"
 _SITE_NOT_READ = "54a6"
 _SITE_NOTHING_WRITTEN = "8022"
 _SITE_RUN_FINISHED = "47ef"
@@ -123,6 +125,8 @@ class _Instance:
     planned: dict[str, set[tuple[str, str | None, int]]] | None = None
     #: The host of each neutral finding by ref, which carries no host field (req-tenable-layered-batches-5).
     ref_host: dict[str, str] = field(default_factory=dict)
+    #: Values too long for another plugin's column, each skipped or cut and warned (req-tenable-response-contract-9).
+    foreign: set[foreign_module.TooLong] = field(default_factory=set)
     #: Repositories some, but not all, of whose host batches landed, each with the reason.
     partial: dict[str, str] = field(default_factory=dict)
     #: (entity type, field, stored value, full length) of each key value cut to fit its column, warned once each.
@@ -466,6 +470,16 @@ class TenableCollector(CollectorBase):
             )
         if out.cut:
             counters["key_values_cut"] = len(out.cut)
+        for miss in sorted(out.foreign):
+            # Owner ruling 2026-12-04 (Q91a): a value another plugin's column cannot hold is never dropped quietly.
+            ctx.report.warn(
+                _SITE_FOREIGN,
+                "FOREIGN_VALUE_TOO_LONG",
+                f"{credential.qualified}: a value of {miss.length} characters for {miss.entity_type}.{miss.field} (at most {miss.bound}) was {miss.action}",
+                message_data={"credential": credential.qualified, "entity_type": miss.entity_type, "field": miss.field, "length": miss.length, "bound": miss.bound, "action": miss.action, "sha256_head": miss.digest},
+            )
+        if out.foreign:
+            counters["foreign_values_too_long"] = len(out.foreign)
         for name, value in sorted(counters.items()):
             ctx.report.count(name, value)
         run_fields = {
@@ -665,11 +679,11 @@ class TenableCollector(CollectorBase):
             if family and family.isdigit():
                 out.edges.append(inventory.edge_to_key(f"{ref}:family", "IN_PLUGIN_FAMILY__tenable", ref, "tenable__tenable_plugin_family", {"instance_key": instance_key, "family_id": fit_key(family, inventory.ID_MAX)}))
             ids = tuple(results.cve_ids(cve))
-            for index, cve_id in enumerate(c for c in ids if neutral.usable(c)):
+            for index, cve_id in enumerate(c for c in ids if neutral.usable(c, out.foreign)):
                 out.edges.append(inventory.edge_to_key(f"{ref}:cve:{index}", "ABOUT_VULNERABILITY__tenable", ref, neutral.VULNERABILITY, {"vuln_id": cve_id}))
                 # The lowest plugin id with a score scores the record, so the choice does not depend on read order.
                 if scores.get(cve_id) is None:
-                    scores[cve_id] = neutral.score(fields)
+                    scores[cve_id] = neutral.score(fields, out.foreign)
             family_name = inventory.as_returned(inventory.lookup(response, "family.name")) if isinstance(response, dict) else None
             out_map[key_id] = results.PluginSeen(ref, fields.get("plugin_type"), ids, fields.get("cpe"), family_name, disagreed)
         out.nodes.extend(neutral.vulnerability_nodes(scores, store.vulnerabilities(set(scores)), tag))
@@ -825,7 +839,7 @@ class TenableCollector(CollectorBase):
         linked = []
         edged: set[tuple[tuple[str, str], ...]] = set()
         for index, observation in enumerate(parsed.packages or []):
-            key = observation.package_key()
+            key = observation.package_key(out.foreign)
             if key is None:
                 continue
             ident = tuple(sorted(key.items()))

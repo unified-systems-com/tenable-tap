@@ -58,12 +58,19 @@ class PackageObservation:
     evidence: str | None
     mapping_unambiguous: bool = False
 
-    def package_key(self) -> dict[str, str] | None:
+    def package_key(self, misses: set[Any] | None = None) -> dict[str, str] | None:
         """The computing_core package key, only when the parser vouches for it and supplies all three parts (req-tenable-package-link-1)."""
         if not (self.mapping_unambiguous and self.ecosystem and self.name and self.version):
             return None
-        # computing_core's column limits: a key it would refuse is no key, so the batch is never refused for it.
-        if _PURL_TYPE.match(self.ecosystem) and len(self.name) <= 255 and len(self.version) <= 128:
+        if not _PURL_TYPE.match(self.ecosystem):
+            return None
+        from tap_plugin.tenable import foreign
+
+        # computing_core's columns as they stand: a key it would refuse is no key, so the batch is never refused for
+        # it, and each part too long is recorded so the run warns (req-tenable-response-contract-9).
+        name_fits = foreign.fits(self.name, "computing_core__package", "name", misses)
+        version_fits = foreign.fits(self.version, "computing_core__package", "version", misses)
+        if name_fits and version_fits:
             return {"ecosystem": self.ecosystem, "name": self.name, "version": self.version}
         return None
 

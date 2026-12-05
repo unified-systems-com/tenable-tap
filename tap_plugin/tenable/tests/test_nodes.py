@@ -314,3 +314,20 @@ def test_fit_key_leaves_a_fitting_value_and_cuts_a_long_one_with_a_digest():
     assert cut_a.startswith("1" * 15 + "~")
     port = fit_key("4" * 20, 16)
     assert len(port) == 16 and port.startswith("4" * 7 + "~") and port != fit_key("4" * 19 + "5", 16)
+
+
+@pytest.mark.django_db
+@pytest.mark.spec("req-tenable-response-contract-9")
+def test_another_plugins_bound_is_read_from_its_model_and_every_miss_is_recorded():
+    import tap_plugin.compliance_core.models  # noqa: F401
+    from tap_grid.registry import get_model_class
+    from tap_plugin.tenable import foreign
+
+    bound = get_model_class("compliance_core__compliance_vulnerability")._meta.get_field("vuln_id").max_length
+    assert foreign.bound("compliance_core__compliance_vulnerability", "vuln_id") == bound
+    misses: set = set()
+    assert foreign.fits("CVE-1", "compliance_core__compliance_vulnerability", "vuln_id", misses) and not misses
+    assert not foreign.fits("C" * (bound + 1), "compliance_core__compliance_vulnerability", "vuln_id", misses)
+    name_bound = foreign.bound("compliance_core__compliance_finding", "name")
+    assert foreign.cut("n" * (name_bound + 5), "compliance_core__compliance_finding", "name", misses) == "n" * name_bound
+    assert sorted((m.field, m.length, m.action) for m in misses) == [("name", name_bound + 5, "cut"), ("vuln_id", bound + 1, "skipped")]

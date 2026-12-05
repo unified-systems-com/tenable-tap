@@ -193,9 +193,21 @@ class TestVulnerabilityRecord:
         long_id = "CVE-" + "9" * 130
         console = Console()
         console.views["cumulative"] = [record(cve=f"{CVE},{long_id}")]
-        run(monkeypatch, console)
+        done = run(monkeypatch, console)
         assert set(ComplianceVulnerability.objects.values_list("vuln_id", flat=True)) == {CVE}
         assert live("ABOUT_VULNERABILITY__tenable").count() == 1 and neutral_rows().count() == 1
+        # Never dropped quietly (Q91a): the skip is warned and counted once.
+        assert {"code": "FOREIGN_VALUE_TOO_LONG"} in done.warnings and done.counters["foreign_values_too_long"] == 1
+
+    @pytest.mark.spec("req-tenable-response-contract-9")
+    def test_a_vector_too_long_for_the_record_is_left_out_and_warned(self, secrets, monkeypatch):
+        console = Console()
+        console.plugins["19506"]["cvssV3Vector"] = "CVSS:3.1/" + "AV:N/" * 60
+        console.views["cumulative"] = [record(cve=CVE)]
+        done = run(monkeypatch, console)
+        held = ComplianceVulnerability.objects.get(vuln_id=CVE)
+        assert (held.cvss_score, held.cvss_vector) == (7.5, None)
+        assert {"code": "FOREIGN_VALUE_TOO_LONG"} in done.warnings and done.counters["foreign_values_too_long"] == 1
 
     @pytest.mark.spec("req-tenable-neutral-5")
     def test_a_held_record_with_no_score_is_filled_and_keeps_its_other_fields(self, secrets, monkeypatch):
