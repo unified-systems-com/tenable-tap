@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.3.8](https://github.com/unified-systems-com/tenable-tap/compare/v0.3.7...v0.3.8) (2026-12-05)
+
+
+### Features
+
+* unbounded key columns; cut only past what the index holds (Q94) ([e83162f](https://github.com/unified-systems-com/tenable-tap/commit/e83162f7667760f3cd946a0d08f76eb337578791))
+* unbounded key columns; cut only past what the index holds (Q94) ([ebb4060](https://github.com/unified-systems-com/tenable-tap/commit/ebb406022e0b3b4e3119f20ec1cb974e36b278cf))
+
+
+### Bug Fixes
+
+* count unique constraints in the key bound; make the instance key ASCII ([275045d](https://github.com/unified-systems-com/tenable-tap/commit/275045d297fa971f6dfc6b0d3afb484d655a59f9))
+* pin the key cut lengths, give host facts their own, cap the schemas ([97e0584](https://github.com/unified-systems-com/tenable-tap/commit/97e0584317a1ec8d6c15f5e73fe526261d372cb4))
+
 ## [0.3.7](https://github.com/unified-systems-com/tenable-tap/compare/v0.3.6...v0.3.7) (2026-12-05)
 
 
