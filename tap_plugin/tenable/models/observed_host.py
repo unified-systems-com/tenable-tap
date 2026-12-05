@@ -28,7 +28,7 @@ class TenableObservedHost(TenableNode):
 
     ENTITY_TYPE: ClassVar[str] = "tenable__tenable_observed_host"
     # 2: no edge joins a run to its console or what it read (owner ruling 2026-11-25); see model_links.
-    MODEL_VERSION: ClassVar[int] = 3
+    MODEL_VERSION: ClassVar[int] = 4
     ENTITY_NAME: ClassVar[str] = "Tenable Observed Host"
     ENTITY_DESCRIPTION: ClassVar[str] = (
         "A host as one Tenable Security Center repository tells it apart: the identifiers it reported "
@@ -68,7 +68,7 @@ class TenableObservedHost(TenableNode):
     host_key = models.CharField(
         max_length=64, db_index=True, help_text="Identity: derived from host_uniqueness and the component columns (identity.host_key), validated against them."
     )
-    repository_id = models.CharField(max_length=32, db_index=True, help_text="The repository this host is recorded in, as returned; always part of the host key.")
+    repository_id = models.TextField(db_index=True, help_text="The repository this host is recorded in, as returned; always part of the host key.")
     host_uniqueness = models.TextField(help_text="The hostUniqueness list as returned: which fields tell this host apart in its repository.")
     host_uuid = models.TextField(null=True, blank=True, default=None, db_index=True, help_text="hostUUID as last reported.")
     agent_uuid = models.TextField(null=True, blank=True, default=None, db_index=True, help_text="The agent UUID (uuid) as last reported.")

@@ -174,20 +174,14 @@ class Keyed:
 
 
 def key_column_bounds() -> dict[str, int]:
-    """The finding columns a result's keys rest on that have a length, read from the model.
+    """The finding columns a result's keys rest on, each with the index-safe length a value is cut past.
 
-    Tenable documents no length for any string it returns, so every other column is unbounded. These are
-    the repository and plugin ids and the port and protocol, which key other nodes as they stand.
+    Tenable documents no length for any string it returns, so these columns are unbounded text (tenable Q94); the
+    one limit left is the index over them (``inventory.key_max``). They are the repository and plugin ids, the port
+    and protocol, which key other nodes as they stand, and the host facts a host key hashes.
     """
-    from tap_grid.registry import get_model_class
-
-    model = get_model_class(FINDING)
-    out = {}
-    for name in ("repository_id", "plugin_id", "port", "protocol", *HOST_FIELDS):
-        bound = model._meta.get_field(name).max_length
-        if bound is not None:
-            out[name] = bound
-    return out
+    bound = inventory.key_max()
+    return {name: bound for name in ("repository_id", "plugin_id", "port", "protocol", *HOST_FIELDS)}
 
 
 def key_record(record: dict[str, Any], instance_key: str) -> Keyed:

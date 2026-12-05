@@ -91,7 +91,7 @@ class TenableResult(TenableNode):
         db_index=True,
         help_text="Identity: sha256 of [repository_id, host_key, plugin_id, port, protocol] (identity.assertion_key), validated against those columns.",
     )
-    repository_id = models.CharField(max_length=32, db_index=True, help_text="The repository the result is recorded in (repository.id), as returned.")
+    repository_id = models.TextField(db_index=True, help_text="The repository the result is recorded in (repository.id), as returned.")
     host_key = models.CharField(
         max_length=64,
         db_index=True,
@@ -105,9 +105,9 @@ class TenableResult(TenableNode):
     netbios_name = models.TextField(null=True, blank=True, default=None, help_text="netbiosName as returned.")
     mac_address = models.TextField(null=True, blank=True, default=None, help_text="macAddress as returned.")
     operating_system = models.TextField(null=True, blank=True, default=None, help_text="operatingSystem as returned: Tenable's guess.")
-    plugin_id = models.CharField(max_length=32, db_index=True, help_text="pluginID as returned.")
-    port = models.CharField(max_length=32, help_text="The port as returned; \"0\" is an observed value meaning no port.")
-    protocol = models.CharField(max_length=32, help_text="The protocol as returned (for example \"TCP\").")
+    plugin_id = models.TextField(db_index=True, help_text="pluginID as returned.")
+    port = models.TextField(help_text="The port as returned; \"0\" is an observed value meaning no port.")
+    protocol = models.TextField(help_text="The protocol as returned (for example \"TCP\").")
     severity_id = models.TextField(null=True, blank=True, default=None, help_text="severity.id as returned (after any recast).")
     severity_name = models.TextField(null=True, blank=True, default=None, help_text="severity.name as returned.")
     first_seen = models.TextField(null=True, blank=True, default=None, help_text="firstSeen as returned (epoch seconds as a string).")

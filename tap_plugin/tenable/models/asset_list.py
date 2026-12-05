@@ -26,7 +26,7 @@ class TenableAssetList(TenableNode):
 
     ENTITY_TYPE: ClassVar[str] = "tenable__tenable_asset_list"
     # 2: no edge joins a run to its console or what it read (owner ruling 2026-11-25); see model_links.
-    MODEL_VERSION: ClassVar[int] = 3
+    MODEL_VERSION: ClassVar[int] = 4
     ENTITY_NAME: ClassVar[str] = "Tenable Asset List"
     ENTITY_DESCRIPTION: ClassVar[str] = "A Tenable Security Center asset list: a named host group, by its type and definition, as returned."
     ENTITY_ICON: ClassVar[str] = "tenable-asset-list"
@@ -60,7 +60,7 @@ class TenableAssetList(TenableNode):
     CREATE_REQUIRED: ClassVar[list[str]] = ["instance_key", "asset_id"]
 
     instance_key = models.CharField(max_length=1024, db_index=True, help_text="The Security Center that holds this asset list.")
-    asset_id = models.CharField(max_length=32, help_text="The asset list's id as returned.")
+    asset_id = models.TextField(help_text="The asset list's id as returned.")
     asset_uuid = models.TextField(null=True, blank=True, default=None, help_text="The asset list's uuid as returned; stored, not keyed.")
     name = models.TextField(null=True, blank=True, default=None, help_text="The asset list's name as returned.")
     description = models.TextField(null=True, blank=True, default=None, help_text="The description as returned.")

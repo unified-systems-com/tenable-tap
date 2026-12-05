@@ -29,7 +29,7 @@ class TenableFinding(TenableResult):
 
     ENTITY_TYPE: ClassVar[str] = "tenable__tenable_finding"
     # 2: no edge joins a run to its console or what it read (owner ruling 2026-11-25); see model_links.
-    MODEL_VERSION: ClassVar[int] = 3
+    MODEL_VERSION: ClassVar[int] = 4
     ENTITY_NAME: ClassVar[str] = "Tenable Finding"
     ENTITY_DESCRIPTION: ClassVar[str] = (
         "One Tenable plugin result (vulnerability or informational) on one host, as Security Center "

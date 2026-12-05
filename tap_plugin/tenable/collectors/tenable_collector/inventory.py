@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, field
-from functools import lru_cache
+from functools import cache, lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -30,8 +30,40 @@ CURRENT, WITHDRAWN = "current", "withdrawn"
 
 #: The longest name the grid's entity spine holds (``Entity.name``).
 SPINE_NAME_LIMIT = 255
-#: Every inventory key column's length. Ids are numbers; a longer one is cut by ``identity.fit_key``, never refused.
-ID_MAX = 32
+#: PostgreSQL's btree (version 4) refuses an index entry over 2704 bytes, a third of an 8 kB page ("index row size
+#: exceeds btree version 4 maximum 2704"). The only length a key value has to respect (tenable Q94).
+BTREE_ENTRY_MAX = 2704
+#: Room in an entry for its tuple header, null bitmap and each column's length header and alignment.
+_INDEX_ENTRY_OVERHEAD = 64
+#: The most bytes one character takes in UTF-8.
+_UTF8_MAX = 4
+
+
+@cache
+def key_max() -> int:
+    """The longest key value, in characters, that every tenable index over it can hold; a longer one is cut.
+
+    Security Center documents no length for an id, port or protocol, so their columns are unbounded text (tenable
+    Q94). What still bounds them is the index: for each index over an unbounded column, the bytes PostgreSQL allows
+    an entry, less the overhead and the bounded columns beside it (which hold values this plugin derives, one byte a
+    character), shared among its unbounded columns at four bytes a character. The smallest is the bound for every key
+    value, so an id cuts the same way in every type that holds it (``identity.fit_key``), and is never refused.
+    """
+    from django.apps import apps
+    from django.db import models
+
+    budgets = []
+    for model in apps.get_app_config("tenable").get_models():
+        indexed = [list(index.fields) for index in model._meta.indexes]
+        indexed += [[f.name] for f in model._meta.get_fields() if getattr(f, "db_index", False) and not f.is_relation]
+        for names in indexed:
+            columns = [model._meta.get_field(name.lstrip("-")) for name in names]
+            free = [c for c in columns if isinstance(c, models.TextField)]
+            if not free:
+                continue
+            fixed = sum(c.max_length or 0 for c in columns if c not in free)
+            budgets.append((BTREE_ENTRY_MAX - _INDEX_ENTRY_OVERHEAD - fixed) // (_UTF8_MAX * len(free)))
+    return min(budgets)
 
 #: Where each edge kind points, as (entity type, the key field holding the target's id).
 TARGETS = {
@@ -228,9 +260,9 @@ def stage(entry: Entry, records: list[dict[str, Any]], *, instance_key: str, cen
         if not ident or not str(ident).isdigit():
             out.unkeyed += 1
             continue
-        if len(ident) > ID_MAX:
+        if len(ident) > key_max():
             full = len(ident)
-            fields[entry.key_field] = ident = fit_key(ident, ID_MAX)
+            fields[entry.key_field] = ident = fit_key(ident, key_max())
             fields["truncated_fields"] = [entry.key_field]
             out.cut.append((entry.entity_type, entry.key_field, ident, full))
         if entry.withdrawable:
@@ -260,7 +292,7 @@ def _edges(spec: dict[str, Any], record: dict[str, Any], *, ref: str, from_ref: 
     # A target the record names twice is one relationship; two edges to it would fail the whole batch in GRIFT.
     for number, target in enumerate(dict.fromkeys(t for t in targets if t and t.isdigit())):
         assert key_field is not None
-        out.append(edge_to_key(f"{ref}:{number}", spec["edge_type"], from_ref, entity_type, {"instance_key": instance_key, key_field: fit_key(target, ID_MAX)}))
+        out.append(edge_to_key(f"{ref}:{number}", spec["edge_type"], from_ref, entity_type, {"instance_key": instance_key, key_field: fit_key(target, key_max())}))
     return out
 
 

@@ -361,7 +361,9 @@ def test_a_cut_on_a_compliance_result_is_warned_as_a_compliance_result(secrets, 
 
     console = Console()
     console.plugins["1000001"] = {"id": "1000001", "name": "1.1.1 cramfs", "type": "compliance"}
-    console.views["cumulative"] = [record(plugin="1000001", port="4" * 40, cve=None, pluginText=CHECK)]
+    from tap_plugin.tenable.collectors.tenable_collector.inventory import key_max
+
+    console.views["cumulative"] = [record(plugin="1000001", port="4" * (key_max() + 6), cve=None, pluginText=CHECK)]
     last = run(monkeypatch, console)
     result = TenableComplianceResult.objects.get()
     assert result.truncated_fields == ["port"]

@@ -45,7 +45,7 @@ class TenableRiskRule(TenableNode):
     EVENT_TIME = Interval(start="created_time", kind="created", end="expires", reader=TENABLE_EPOCH, end_reader=TENABLE_EPOCH)
 
     instance_key = models.CharField(max_length=1024, db_index=True, help_text="The Security Center that holds this rule.")
-    rule_id = models.CharField(max_length=32, help_text="The rule's id as returned.")
+    rule_id = models.TextField(help_text="The rule's id as returned.")
     repository_id = models.TextField(null=True, blank=True, default=None, help_text="The repository the rule applies to (repository.id), as returned.")
     organization_id = models.TextField(null=True, blank=True, default=None, help_text="The organisation's id as returned.")
     user_id = models.TextField(null=True, blank=True, default=None, help_text="The creating user's id only; never a name.")

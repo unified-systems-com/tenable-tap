@@ -59,7 +59,7 @@ class TenablePlugin(TenableNode):
     Spec: specs/spec-tenable-v0.md (req-tenable-plugin).
     """
 
-    MODEL_VERSION: ClassVar[int] = 2
+    MODEL_VERSION: ClassVar[int] = 3
 
     ENTITY_TYPE: ClassVar[str] = "tenable__tenable_plugin"
     ENTITY_NAME: ClassVar[str] = "Tenable Plugin"
@@ -98,7 +98,7 @@ class TenablePlugin(TenableNode):
     CREATE_REQUIRED: ClassVar[list[str]] = ["instance_key", "plugin_id"]
 
     instance_key = models.CharField(max_length=1024, db_index=True, help_text="The Security Center whose feed this plugin belongs to.")
-    plugin_id = models.CharField(max_length=32, db_index=True, help_text="The plugin id as returned (audit checks are above 1,000,000 in Security Center).")
+    plugin_id = models.TextField(db_index=True, help_text="The plugin id as returned (audit checks are above 1,000,000 in Security Center).")
     name = models.TextField(null=True, blank=True, default=None, help_text="The plugin's name as returned.")
     description = models.TextField(null=True, blank=True, default=None, help_text="The plugin's description as returned.")
     synopsis = models.TextField(null=True, blank=True, default=None, help_text="The plugin's synopsis as returned.")

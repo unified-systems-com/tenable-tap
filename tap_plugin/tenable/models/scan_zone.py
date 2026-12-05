@@ -23,7 +23,7 @@ class TenableScanZone(TenableNode):
 
     ENTITY_TYPE: ClassVar[str] = "tenable__tenable_scan_zone"
     # 2: no edge joins a run to its console or what it read (owner ruling 2026-11-25); see model_links.
-    MODEL_VERSION: ClassVar[int] = 3
+    MODEL_VERSION: ClassVar[int] = 4
     ENTITY_NAME: ClassVar[str] = "Tenable Scan Zone"
     ENTITY_DESCRIPTION: ClassVar[str] = "A Security Center scan zone: a named group of scanners and the address ranges it covers."
     ENTITY_ICON: ClassVar[str] = "tenable-scan-zone"
@@ -52,7 +52,7 @@ class TenableScanZone(TenableNode):
     CREATE_REQUIRED: ClassVar[list[str]] = ["instance_key", "zone_id"]
 
     instance_key = models.CharField(max_length=1024, db_index=True, help_text="The Security Center that holds this zone.")
-    zone_id = models.CharField(max_length=32, help_text="The zone's id as returned.")
+    zone_id = models.TextField(help_text="The zone's id as returned.")
     zone_uuid = models.TextField(null=True, blank=True, default=None, help_text="The zone's uuid as returned; stored, not keyed.")
     name = models.TextField(null=True, blank=True, default=None, help_text="The zone's name as returned.")
     description = models.TextField(null=True, blank=True, default=None, help_text="The zone's description as returned.")

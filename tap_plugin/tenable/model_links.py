@@ -57,25 +57,30 @@ def _edges_only() -> TypeLinks:
     return TypeLinks({2: Step(_same, tightens_edges=_RUN_EDGES), 3: _widened()})
 
 
+def _keys_widened() -> TypeLinks:
+    """Version 4: the Security Center id, port and protocol columns are unbounded text (tenable Q94)."""
+    return TypeLinks({2: Step(_same, tightens_edges=_RUN_EDGES), 3: _widened(), 4: _widened()})
+
+
+#: The types whose key columns hold a Security Center id, port or protocol as returned.
+_KEYED = (
+    "scanner",
+    "scan_zone",
+    "plugin_family",
+    "repository",
+    "scan_result",
+    "observed_host",
+    "observed_program",
+    "finding",
+    "compliance_result",
+    "accept_risk_rule",
+    "recast_risk_rule",
+    "asset_list",
+)
+
 LINKS: dict[str, TypeLinks] = {
-    **{
-        f"tenable__tenable_{slug}": _edges_only()
-        for slug in (
-            "security_center",
-            "scanner",
-            "scan_zone",
-            "plugin_family",
-            "repository",
-            "scan_result",
-            "observed_host",
-            "observed_program",
-            "finding",
-            "compliance_result",
-            "accept_risk_rule",
-            "recast_risk_rule",
-            "asset_list",
-        )
-    },
+    "tenable__tenable_security_center": _edges_only(),
+    **{f"tenable__tenable_{slug}": _keys_widened() for slug in _KEYED},
     "tenable__tenable_scan_run": TypeLinks({2: Step(_scan_run_2, drops=_SCAN_RUN_STATUS, tightens_edges=_RUN_EDGES), 3: _widened()}),
-    "tenable__tenable_plugin": TypeLinks({2: _widened()}),
+    "tenable__tenable_plugin": TypeLinks({2: _widened(), 3: _widened()}),
 }
