@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.3.6](https://github.com/unified-systems-com/tenable-tap/compare/v0.3.5...v0.3.6) (2026-12-05)
+
+
+### Features
+
+* observe the ip filter's CIDR and range forms (Q93) ([67f7518](https://github.com/unified-systems-com/tenable-tap/commit/67f7518c56d733a0d32d6b7bee1f28561ec3ab9c))
+* observe the ip filter's CIDR and range forms (Q93) ([fa91f06](https://github.com/unified-systems-com/tenable-tap/commit/fa91f06f8e9c6927a2e9bcedc43d60720680d0c5))
+
+
+### Bug Fixes
+
+* compare the ip-filter baseline as a multiset over the full result identity ([d398eeb](https://github.com/unified-systems-com/tenable-tap/commit/d398eebbaf66a14c5f6fd7367ec5efd934dcbe5d))
+* settle the ip filter only when it returns every result for the address ([75dc5a1](https://github.com/unified-systems-com/tenable-tap/commit/75dc5a1229551ffe5f4d7e35f8b022bb88b9d1d3))
+
 ## [0.3.5](https://github.com/unified-systems-com/tenable-tap/compare/v0.3.4...v0.3.5) (2026-12-05)
 
 
