@@ -46,7 +46,8 @@ def canonical_root(base_url: str) -> str:
     key however its URL is spelled. A spelling that could name the same console another way is
     refused rather than guessed at: userinfo, a query or a fragment, a scheme other than http or
     https, port 0, a host with a trailing dot, and a path with empty, `.`, `..` or percent-encoded
-    segments (req-tenable-connection-5).
+    segments (req-tenable-connection-5). The key is ASCII: an internationalised host is written in its IDNA form,
+    and a non-ASCII path is refused.
     """
     parts = urlsplit(base_url)
     scheme = parts.scheme.lower()
@@ -59,6 +60,15 @@ def canonical_root(base_url: str) -> str:
     host = (parts.hostname or "").lower()
     if not host:
         raise ValueError("base_url must name a host")
+    # The key is ASCII, so an index over it and a Security Center id is sized in bytes it can rely on (tenable Q94,
+    # inventory.key_max): an internationalised host is written in its ASCII (IDNA) form, and a path must be ASCII.
+    if not host.isascii():
+        try:
+            host = host.encode("idna").decode("ascii")
+        except UnicodeError:
+            raise ValueError("base_url host is not a valid internationalised domain name") from None
+    if not parts.path.isascii():
+        raise ValueError("base_url path must be ASCII")
     if host.endswith("."):
         raise ValueError("base_url host must not end with a dot")
     segments = parts.path.rstrip("/").split("/")[1:]

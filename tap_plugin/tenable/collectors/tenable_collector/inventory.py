@@ -45,8 +45,8 @@ def key_max() -> int:
 
     Security Center documents no length for an id, port or protocol, so their columns are unbounded text (tenable
     Q94). What still bounds them is the index: for each index over an unbounded column, the bytes PostgreSQL allows
-    an entry, less the overhead and the bounded columns beside it (which hold values this plugin derives, one byte a
-    character), shared among its unbounded columns at four bytes a character. The smallest is the bound for every key
+    an entry, less the overhead and the bounded columns beside it (which hold values this plugin derives, ASCII by
+    construction, so one byte a character: ``identity.canonical_root`` refuses a non-ASCII instance key), shared among its unbounded columns at four bytes a character. The smallest is the bound for every key
     value, so an id cuts the same way in every type that holds it (``identity.fit_key``), and is never refused.
     """
     from django.apps import apps
@@ -54,8 +54,12 @@ def key_max() -> int:
 
     budgets = []
     for model in apps.get_app_config("tenable").get_models():
+        # Every btree an insert can be refused by: declared indexes, unique constraints, and single-column indexes
+        # (db_index or unique, which Django indexes without setting db_index). A unique together is a constraint.
         indexed = [list(index.fields) for index in model._meta.indexes]
-        indexed += [[f.name] for f in model._meta.get_fields() if getattr(f, "db_index", False) and not f.is_relation]
+        indexed += [list(c.fields) for c in model._meta.constraints if isinstance(c, models.UniqueConstraint) and c.fields]
+        indexed += [list(names) for names in model._meta.unique_together]
+        indexed += [[f.name] for f in model._meta.get_fields() if not f.is_relation and (getattr(f, "db_index", False) or getattr(f, "unique", False))]
         for names in indexed:
             columns = [model._meta.get_field(name.lstrip("-")) for name in names]
             free = [c for c in columns if isinstance(c, models.TextField)]

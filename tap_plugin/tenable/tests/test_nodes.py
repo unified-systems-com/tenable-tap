@@ -331,3 +331,23 @@ def test_another_plugins_bound_is_read_from_its_model_and_every_miss_is_recorded
     name_bound = foreign.bound("compliance_core__compliance_finding", "name")
     assert foreign.cut("n" * (name_bound + 5), "compliance_core__compliance_finding", "name", misses) == "n" * name_bound
     assert sorted((m.field, m.length, m.action) for m in misses) == [("name", name_bound + 5, "cut"), ("vuln_id", bound + 1, "skipped")]
+
+
+@pytest.mark.django_db
+@pytest.mark.spec("req-tenable-response-contract-8")
+def test_the_key_bound_holds_in_every_tenable_index_at_four_bytes_a_character():
+    # tenable Q94: a key value at key_max(), at four bytes a character beside the longest instance key, fits every
+    # btree an insert can meet; the observed program's index, with two unbounded columns, is the tightest.
+    from django.apps import apps
+    from django.db import models
+
+    from tap_plugin.tenable.collectors.tenable_collector import inventory
+
+    bound = inventory.key_max()
+    assert bound == (inventory.BTREE_ENTRY_MAX - 64 - 1024 - 64) // (4 * 2)
+    for model in apps.get_app_config("tenable").get_models():
+        groups = [list(i.fields) for i in model._meta.indexes] + [list(c.fields) for c in model._meta.constraints if isinstance(c, models.UniqueConstraint)]
+        for names in groups:
+            columns = [model._meta.get_field(n) for n in names]
+            entry = sum((c.max_length if not isinstance(c, models.TextField) else 4 * bound) for c in columns)
+            assert entry + 64 <= inventory.BTREE_ENTRY_MAX, (model.__name__, names)

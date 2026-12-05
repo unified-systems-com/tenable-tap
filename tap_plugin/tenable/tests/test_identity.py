@@ -30,6 +30,11 @@ class TestCanonicalRoot:
     def test_path_is_kept_without_trailing_slash(self):
         assert canonical_root("https://sc.example/tenable/") == "https://sc.example:443/tenable"
 
+    def test_an_internationalised_host_is_keyed_in_its_ascii_form(self):
+        # The key is ASCII, so the indexes over it and an id are sized in bytes they can rely on (tenable Q94).
+        key = canonical_root("https://bücher.example/sc")
+        assert key == "https://xn--bcher-kva.example:443/sc" and key.isascii()
+
     def test_plain_http_defaults_to_80(self):
         assert canonical_root("http://sc.example") == "http://sc.example:80"
 
@@ -48,6 +53,7 @@ class TestCanonicalRoot:
             "https://sc.example/./a",
             "https://sc.example//a",
             "https://sc.example/a%2Fb",
+            "https://sc.example/tén",
         ],
     )
     def test_refused_before_any_request(self, url):
