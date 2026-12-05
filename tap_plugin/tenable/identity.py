@@ -46,7 +46,8 @@ def canonical_root(base_url: str) -> str:
     key however its URL is spelled. A spelling that could name the same console another way is
     refused rather than guessed at: userinfo, a query or a fragment, a scheme other than http or
     https, port 0, a host with a trailing dot, and a path with empty, `.`, `..` or percent-encoded
-    segments (req-tenable-connection-5).
+    segments (req-tenable-connection-5). The key is ASCII: an internationalised host is written in its IDNA form,
+    and a non-ASCII path is refused.
     """
     parts = urlsplit(base_url)
     scheme = parts.scheme.lower()
@@ -59,6 +60,15 @@ def canonical_root(base_url: str) -> str:
     host = (parts.hostname or "").lower()
     if not host:
         raise ValueError("base_url must name a host")
+    # The key is ASCII, so an index over it and a Security Center id is sized in bytes it can rely on (tenable Q94,
+    # identity.KEY_MAX): an internationalised host is written in its ASCII (IDNA) form, and a path must be ASCII.
+    if not host.isascii():
+        try:
+            host = host.encode("idna").decode("ascii")
+        except UnicodeError:
+            raise ValueError("base_url host is not a valid internationalised domain name") from None
+    if not parts.path.isascii():
+        raise ValueError("base_url path must be ASCII")
     if host.endswith("."):
         raise ValueError("base_url host must not end with a dot")
     segments = parts.path.rstrip("/").split("/")[1:]
@@ -113,6 +123,16 @@ def assertion_key(repository_id: str, host_key_value: str, plugin_id: str, port:
 
 
 #: What a cut key value carries between its kept head and the digest of the whole value.
+#: The longest Security Center id, port or protocol a key column holds before it is cut (tenable Q94). Pinned, so the
+#: same value cuts the same way in every release; a test checks every tenable index can hold it at four bytes a
+#: character (PostgreSQL's btree refuses an entry over 2704 bytes), and a schema change that breaks that must move
+#: this constant, and rekey, on purpose. 194 is the observed program's index budget: two of these beside the
+#: 1024-character instance key and the 64-character host key.
+KEY_MAX = 194
+#: The longest indexed host fact (ip, dns_name, host_uuid, agent_uuid) before it is cut; each sits alone in its index,
+#: so (2704 - 64) / 4. A DNS name is at most 253 octets (RFC 1035), so no valid one is ever cut. Pinned like KEY_MAX.
+HOST_FACT_MAX = 660
+
 KEY_CUT_MARK = "~"
 _KEY_CUT_DIGEST = 16
 

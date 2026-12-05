@@ -8,7 +8,7 @@ from tap_grid.event_time import Interval
 
 from ..event_time import TENABLE_EPOCH
 from ._base import TenableNode
-from ._schemas import ARRAY_OR_NULL, STR, STR_OR_NULL, validated
+from ._schemas import ARRAY_OR_NULL, KEY_STR, STR, STR_OR_NULL, validated
 
 #: The scan-result fields stored as returned, by column name.
 _RETURNED = (
@@ -55,7 +55,7 @@ class TenableScanResult(TenableNode):
 
     ENTITY_TYPE: ClassVar[str] = "tenable__tenable_scan_result"
     # 2: no edge joins a run to its console or what it read (owner ruling 2026-11-25); see model_links.
-    MODEL_VERSION: ClassVar[int] = 3
+    MODEL_VERSION: ClassVar[int] = 4
     ENTITY_NAME: ClassVar[str] = "Tenable Scan Result"
     ENTITY_DESCRIPTION: ClassVar[str] = (
         "A scan a Tenable Security Center ran: its status, timing, coverage and import outcome, and "
@@ -76,14 +76,14 @@ class TenableScanResult(TenableNode):
     FIELD_CRUD_SCHEMA: ClassVar[dict[str, Any]] = {
         "truncated_fields": ARRAY_OR_NULL,
         "instance_key": STR,
-        "scan_result_id": STR,
+        "scan_result_id": KEY_STR,
         **dict.fromkeys(_RETURNED, STR_OR_NULL),
     }
     FIELD_VALIDATION_SCHEMA: ClassVar[dict[str, Any]] = validated(FIELD_CRUD_SCHEMA)
     CREATE_REQUIRED: ClassVar[list[str]] = ["instance_key", "scan_result_id"]
 
     instance_key = models.CharField(max_length=1024, db_index=True, help_text="The Security Center that ran this scan.")
-    scan_result_id = models.CharField(max_length=32, help_text="The scan result's id as returned.")
+    scan_result_id = models.TextField(help_text="The scan result's id as returned.")
     name = models.TextField(null=True, blank=True, default=None, help_text="The scan result's name as returned.")
     description = models.TextField(null=True, blank=True, default=None, help_text="The description as returned.")
     status = models.TextField(null=True, blank=True, default=None, help_text="status as returned (for example Completed, Running, Error).")

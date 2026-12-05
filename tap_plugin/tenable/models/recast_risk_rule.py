@@ -21,7 +21,7 @@ class TenableRecastRiskRule(TenableRiskRule):
 
     ENTITY_TYPE: ClassVar[str] = "tenable__tenable_recast_risk_rule"
     # 2: no edge joins a run to its console or what it read (owner ruling 2026-11-25); see model_links.
-    MODEL_VERSION: ClassVar[int] = 3
+    MODEL_VERSION: ClassVar[int] = 4
     ENTITY_NAME: ClassVar[str] = "Tenable Recast Risk Rule"
     ENTITY_DESCRIPTION: ClassVar[str] = "An operator's recast-risk rule in Tenable Security Center: which plugin, hosts and port it re-rates, to what severity, and why."
     ENTITY_ICON: ClassVar[str] = "tenable-recast-risk-rule"

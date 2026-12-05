@@ -56,12 +56,14 @@ class TestParseStates:
     @pytest.mark.spec("req-tenable-response-contract-8")
     def test_a_cut_port_is_named_on_the_program_it_keys(self, secrets, monkeypatch):
         # AI review on #42, round 2: the program is keyed by the finding's port, so its cut is named there too.
+        from tap_plugin.tenable.identity import KEY_MAX
+
         console = Console()
         console.plugins["22964"] = {"id": "22964", "name": "Service Detection", "type": "remote"}
-        console.views["cumulative"] = [record(plugin="22964", port="8" * 40, pluginText=SERVICE)]
+        console.views["cumulative"] = [record(plugin="22964", port="8" * (KEY_MAX + 6), pluginText=SERVICE)]
         run(monkeypatch, console)
         program = TenableObservedProgram.objects.get()
-        assert len(program.port_number) == 32 and "~" in program.port_number and program.truncated_fields == ["port_number"]
+        assert len(program.port_number) == KEY_MAX and "~" in program.port_number and program.truncated_fields == ["port_number"]
         assert program.port_number == TenableFinding.objects.get().port
 
     @pytest.mark.spec("req-tenable-parsers-7")

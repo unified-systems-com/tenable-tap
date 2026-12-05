@@ -16,34 +16,24 @@ from tap_grid.event_time import Interval
 from ..event_time import TENABLE_EPOCH
 from ..identity import UnkeyableError, assertion_key, host_key
 from ._base import TenableNode
-from ._schemas import (
-    ARRAY_OR_NULL,
-    OBSERVATION_PATH,
-    PARSE_STATE,
-    RESOLUTION_SOURCE,
-    RESULT_STATE,
-    SHA256_HEX,
-    STR,
-    STR_OR_NULL,
-    validated,
-)
+from ._schemas import ARRAY_OR_NULL, HOST_FACT_STR_OR_NULL, KEY_STR, OBSERVATION_PATH, PARSE_STATE, RESOLUTION_SOURCE, RESULT_STATE, SHA256_HEX, STR, STR_OR_NULL, validated
 
 RESULT_CRUD_SCHEMA: dict[str, Any] = {
     "instance_key": STR,
     "assertion_key": SHA256_HEX,
-    "repository_id": STR,
+    "repository_id": KEY_STR,
     "host_key": SHA256_HEX,
     "host_uniqueness": STR,
-    "host_uuid": STR_OR_NULL,
-    "agent_uuid": STR_OR_NULL,
-    "ip": STR_OR_NULL,
-    "dns_name": STR_OR_NULL,
+    "host_uuid": HOST_FACT_STR_OR_NULL,
+    "agent_uuid": HOST_FACT_STR_OR_NULL,
+    "ip": HOST_FACT_STR_OR_NULL,
+    "dns_name": HOST_FACT_STR_OR_NULL,
     "netbios_name": STR_OR_NULL,
     "mac_address": STR_OR_NULL,
     "operating_system": STR_OR_NULL,
-    "plugin_id": STR,
-    "port": STR,
-    "protocol": STR,
+    "plugin_id": KEY_STR,
+    "port": KEY_STR,
+    "protocol": KEY_STR,
     "severity_id": STR_OR_NULL,
     "severity_name": STR_OR_NULL,
     "first_seen": STR_OR_NULL,
@@ -91,7 +81,7 @@ class TenableResult(TenableNode):
         db_index=True,
         help_text="Identity: sha256 of [repository_id, host_key, plugin_id, port, protocol] (identity.assertion_key), validated against those columns.",
     )
-    repository_id = models.CharField(max_length=32, db_index=True, help_text="The repository the result is recorded in (repository.id), as returned.")
+    repository_id = models.TextField(db_index=True, help_text="The repository the result is recorded in (repository.id), as returned.")
     host_key = models.CharField(
         max_length=64,
         db_index=True,
@@ -105,9 +95,9 @@ class TenableResult(TenableNode):
     netbios_name = models.TextField(null=True, blank=True, default=None, help_text="netbiosName as returned.")
     mac_address = models.TextField(null=True, blank=True, default=None, help_text="macAddress as returned.")
     operating_system = models.TextField(null=True, blank=True, default=None, help_text="operatingSystem as returned: Tenable's guess.")
-    plugin_id = models.CharField(max_length=32, db_index=True, help_text="pluginID as returned.")
-    port = models.CharField(max_length=32, help_text="The port as returned; \"0\" is an observed value meaning no port.")
-    protocol = models.CharField(max_length=32, help_text="The protocol as returned (for example \"TCP\").")
+    plugin_id = models.TextField(db_index=True, help_text="pluginID as returned.")
+    port = models.TextField(help_text="The port as returned; \"0\" is an observed value meaning no port.")
+    protocol = models.TextField(help_text="The protocol as returned (for example \"TCP\").")
     severity_id = models.TextField(null=True, blank=True, default=None, help_text="severity.id as returned (after any recast).")
     severity_name = models.TextField(null=True, blank=True, default=None, help_text="severity.name as returned.")
     first_seen = models.TextField(null=True, blank=True, default=None, help_text="firstSeen as returned (epoch seconds as a string).")

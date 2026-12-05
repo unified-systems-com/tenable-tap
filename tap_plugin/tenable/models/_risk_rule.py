@@ -13,11 +13,11 @@ from tap_grid.event_time import Interval
 
 from ..event_time import TENABLE_EPOCH
 from ._base import TenableNode
-from ._schemas import ARRAY_OR_NULL, STATEMENT_STATE, STR, STR_OR_NULL, validated
+from ._schemas import ARRAY_OR_NULL, KEY_STR, STATEMENT_STATE, STR, STR_OR_NULL, validated
 
 RULE_CRUD_SCHEMA: dict[str, Any] = {
     "instance_key": STR,
-    "rule_id": STR,
+    "rule_id": KEY_STR,
     "truncated_fields": ARRAY_OR_NULL,
     "repository_id": STR_OR_NULL,
     "organization_id": STR_OR_NULL,
@@ -45,7 +45,7 @@ class TenableRiskRule(TenableNode):
     EVENT_TIME = Interval(start="created_time", kind="created", end="expires", reader=TENABLE_EPOCH, end_reader=TENABLE_EPOCH)
 
     instance_key = models.CharField(max_length=1024, db_index=True, help_text="The Security Center that holds this rule.")
-    rule_id = models.CharField(max_length=32, help_text="The rule's id as returned.")
+    rule_id = models.TextField(help_text="The rule's id as returned.")
     repository_id = models.TextField(null=True, blank=True, default=None, help_text="The repository the rule applies to (repository.id), as returned.")
     organization_id = models.TextField(null=True, blank=True, default=None, help_text="The organisation's id as returned.")
     user_id = models.TextField(null=True, blank=True, default=None, help_text="The creating user's id only; never a name.")

@@ -7,9 +7,16 @@ null: null when Tenable did not report the field, the string when it did.
 
 from typing import Any
 
+from tap_plugin.tenable.identity import HOST_FACT_MAX, KEY_MAX
+
 STR = {"type": "string", "minLength": 1}
 STR_OR_NULL = {"type": ["string", "null"]}
 OBJECT_OR_NULL = {"type": ["object", "null"]}
+#: A Security Center id, port or protocol in a key column: unbounded text, capped at the index-safe length the
+#: collector cuts at, so any other writer is refused cleanly instead of in the index (tenable Q94).
+KEY_STR = {"type": "string", "minLength": 1, "maxLength": KEY_MAX}
+#: An indexed host fact (ip, dns_name, host_uuid, agent_uuid), capped the same way (tenable Q94).
+HOST_FACT_STR_OR_NULL = {"type": ["string", "null"], "maxLength": HOST_FACT_MAX}
 ARRAY_OR_NULL = {"type": ["array", "null"]}
 
 #: A record Tenable may stop reporting (req-tenable-states-7).

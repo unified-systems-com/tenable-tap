@@ -331,3 +331,35 @@ def test_another_plugins_bound_is_read_from_its_model_and_every_miss_is_recorded
     name_bound = foreign.bound("compliance_core__compliance_finding", "name")
     assert foreign.cut("n" * (name_bound + 5), "compliance_core__compliance_finding", "name", misses) == "n" * name_bound
     assert sorted((m.field, m.length, m.action) for m in misses) == [("name", name_bound + 5, "cut"), ("vuln_id", bound + 1, "skipped")]
+
+
+@pytest.mark.django_db
+@pytest.mark.spec("req-tenable-response-contract-8")
+def test_the_pinned_cut_lengths_fit_every_tenable_index_at_four_bytes_a_character():
+    # tenable Q94: KEY_MAX and HOST_FACT_MAX are pinned so a value always cuts the same way; this holds them to what
+    # PostgreSQL's btree accepts. A schema change that fails here must move a constant, and rekey, on purpose.
+    from tap_plugin.tenable.collectors.tenable_collector import inventory
+    from tap_plugin.tenable.collectors.tenable_collector.results import INDEXED_HOST_FACTS
+    from tap_plugin.tenable.identity import HOST_FACT_MAX, KEY_MAX
+
+    budgets = inventory.index_budgets(lambda column: HOST_FACT_MAX if column in INDEXED_HOST_FACTS else KEY_MAX)
+    assert budgets and all(size <= inventory.BTREE_ENTRY_MAX for _model, _names, size in budgets), [b for b in budgets if b[2] > inventory.BTREE_ENTRY_MAX]
+    # The tightest is the observed program's natural key: KEY_MAX is exactly its budget.
+    assert max(size for _m, names, size in budgets if "transport" in names) > inventory.BTREE_ENTRY_MAX - 8
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.spec("req-tenable-response-contract-8")
+def test_values_at_the_pinned_lengths_insert_into_postgres_whole():
+    # Against the real database, not the formula: the widest entries the cut lengths allow are accepted.
+    from tap_plugin.tenable.identity import HOST_FACT_MAX, KEY_MAX
+
+    wide = "\U0001d538"  # four bytes in UTF-8
+    instance = "https://" + "s" * (1024 - len("https://") - len(":443")) + ":443"
+    program = {"instance_key": instance, "host_key": HOST_KEY, "transport": wide * KEY_MAX, "port_number": wide * KEY_MAX, "service_name": "www"}
+    assert _create("tenable__tenable_observed_program", program).port_number == wide * KEY_MAX
+    from tap_plugin.tenable.identity import host_key
+
+    host = {**PAYLOADS["tenable__tenable_observed_host"][0], "instance_key": instance, "dns_name": wide * HOST_FACT_MAX, "ip": wide * HOST_FACT_MAX}
+    host["host_key"] = host_key(host["host_uniqueness"], host)
+    assert _create("tenable__tenable_observed_host", host).dns_name == wide * HOST_FACT_MAX

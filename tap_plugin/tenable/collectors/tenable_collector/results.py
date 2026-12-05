@@ -29,7 +29,7 @@ from typing import Any
 
 from tap_plugin.tenable import analysis, contract
 from tap_plugin.tenable.collectors.tenable_collector import inventory
-from tap_plugin.tenable.identity import FREE_TEXT_CEILING_BYTES, UnkeyableError, assertion_key, fit_key, host_key, uniqueness_names
+from tap_plugin.tenable.identity import FREE_TEXT_CEILING_BYTES, HOST_FACT_MAX, KEY_MAX, UnkeyableError, assertion_key, fit_key, host_key, uniqueness_names
 from tap_plugin.tenable.models.compliance_result import CM_COLUMNS
 from tap_plugin.tenable.parsers import compliance as compliance_parser
 from tap_plugin.tenable.scope import Scope
@@ -173,21 +173,19 @@ class Keyed:
     cut: list[tuple[str, int]] = field(default_factory=list)
 
 
+#: The host facts that sit in an index, and so have a length a value is cut past (tenable Q90b, Q94).
+INDEXED_HOST_FACTS = ("ip", "dns_name", "host_uuid", "agent_uuid")
+
+
 def key_column_bounds() -> dict[str, int]:
-    """The finding columns a result's keys rest on that have a length, read from the model.
+    """The finding columns a value is cut past, each with its pinned index-safe length (tenable Q94).
 
-    Tenable documents no length for any string it returns, so every other column is unbounded. These are
-    the repository and plugin ids and the port and protocol, which key other nodes as they stand.
+    Tenable documents no length for any string it returns, so these columns are unbounded text; the one limit left
+    is the index over them. The repository and plugin ids, the port and protocol key other nodes as they stand and
+    cut at ``KEY_MAX``; the indexed host facts cut at ``HOST_FACT_MAX``, past any valid DNS name. The other host facts
+    are in no index and are never cut.
     """
-    from tap_grid.registry import get_model_class
-
-    model = get_model_class(FINDING)
-    out = {}
-    for name in ("repository_id", "plugin_id", "port", "protocol", *HOST_FIELDS):
-        bound = model._meta.get_field(name).max_length
-        if bound is not None:
-            out[name] = bound
-    return out
+    return {**dict.fromkeys(("repository_id", "plugin_id", "port", "protocol"), KEY_MAX), **dict.fromkeys(INDEXED_HOST_FACTS, HOST_FACT_MAX)}
 
 
 def key_record(record: dict[str, Any], instance_key: str) -> Keyed:

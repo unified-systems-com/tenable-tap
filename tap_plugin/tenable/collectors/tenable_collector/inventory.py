@@ -20,7 +20,7 @@ from typing import Any
 
 import jsonschema
 
-from tap_plugin.tenable.identity import fit_key
+from tap_plugin.tenable.identity import KEY_MAX, fit_key
 
 HERE = Path(__file__).resolve().parent
 MANIFEST_PATH = HERE / "inventory.json"
@@ -30,8 +30,38 @@ CURRENT, WITHDRAWN = "current", "withdrawn"
 
 #: The longest name the grid's entity spine holds (``Entity.name``).
 SPINE_NAME_LIMIT = 255
-#: Every inventory key column's length. Ids are numbers; a longer one is cut by ``identity.fit_key``, never refused.
-ID_MAX = 32
+#: PostgreSQL's btree (version 4) refuses an index entry over 2704 bytes, a third of an 8 kB page ("index row size
+#: exceeds btree version 4 maximum 2704"). The only length a key value has to respect (tenable Q94).
+BTREE_ENTRY_MAX = 2704
+#: Room in an entry for its tuple header, null bitmap and each column's length header and alignment.
+_INDEX_ENTRY_OVERHEAD = 64
+#: The most bytes one character takes in UTF-8.
+_UTF8_MAX = 4
+
+
+def index_budgets(bound_of: Any) -> list[tuple[str, tuple[str, ...], int]]:
+    """Every btree an insert into a tenable table can meet, with the bytes its widest entry can take (tenable Q94).
+
+    ``bound_of(column)`` gives an unbounded column's cut length in characters, counted at four bytes each; a bounded
+    column counts at its ``max_length`` in bytes, because it holds a value this plugin derives, ASCII by construction
+    (``identity.canonical_root`` refuses a non-ASCII instance key). Declared indexes, unique constraints,
+    ``unique_together`` and single columns that are ``db_index`` or ``unique`` are all walked. Used by the test that
+    holds ``identity.KEY_MAX`` and ``identity.HOST_FACT_MAX`` to what PostgreSQL accepts.
+    """
+    from django.apps import apps
+    from django.db import models
+
+    out = []
+    for model in apps.get_app_config("tenable").get_models():
+        indexed = [list(index.fields) for index in model._meta.indexes]
+        indexed += [list(c.fields) for c in model._meta.constraints if isinstance(c, models.UniqueConstraint) and c.fields]
+        indexed += [list(names) for names in model._meta.unique_together]
+        indexed += [[f.name] for f in model._meta.get_fields() if not f.is_relation and (getattr(f, "db_index", False) or getattr(f, "unique", False))]
+        for names in indexed:
+            columns = [model._meta.get_field(name.lstrip("-")) for name in names]
+            size = sum(_UTF8_MAX * bound_of(c.name) if isinstance(c, models.TextField) else (c.max_length or 0) for c in columns)
+            out.append((model.__name__, tuple(names), size + _INDEX_ENTRY_OVERHEAD))
+    return out
 
 #: Where each edge kind points, as (entity type, the key field holding the target's id).
 TARGETS = {
@@ -228,9 +258,9 @@ def stage(entry: Entry, records: list[dict[str, Any]], *, instance_key: str, cen
         if not ident or not str(ident).isdigit():
             out.unkeyed += 1
             continue
-        if len(ident) > ID_MAX:
+        if len(ident) > KEY_MAX:
             full = len(ident)
-            fields[entry.key_field] = ident = fit_key(ident, ID_MAX)
+            fields[entry.key_field] = ident = fit_key(ident, KEY_MAX)
             fields["truncated_fields"] = [entry.key_field]
             out.cut.append((entry.entity_type, entry.key_field, ident, full))
         if entry.withdrawable:
@@ -260,7 +290,7 @@ def _edges(spec: dict[str, Any], record: dict[str, Any], *, ref: str, from_ref: 
     # A target the record names twice is one relationship; two edges to it would fail the whole batch in GRIFT.
     for number, target in enumerate(dict.fromkeys(t for t in targets if t and t.isdigit())):
         assert key_field is not None
-        out.append(edge_to_key(f"{ref}:{number}", spec["edge_type"], from_ref, entity_type, {"instance_key": instance_key, key_field: fit_key(target, ID_MAX)}))
+        out.append(edge_to_key(f"{ref}:{number}", spec["edge_type"], from_ref, entity_type, {"instance_key": instance_key, key_field: fit_key(target, KEY_MAX)}))
     return out
 
 

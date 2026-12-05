@@ -8,7 +8,7 @@ from tap_grid.event_time import Moment
 
 from ..event_time import TENABLE_EPOCH
 from ._base import TenableNode
-from ._schemas import ARRAY_OR_NULL, STR, STR_OR_NULL, validated
+from ._schemas import ARRAY_OR_NULL, KEY_STR, STR, STR_OR_NULL, validated
 
 #: Plugin fields that hold free text or lists of Tenable's own, stored whole as returned.
 _TEXT = ("description", "synopsis", "solution", "see_also", "xrefs", "dependencies", "cpe", "cve", "vpr_context")
@@ -59,7 +59,7 @@ class TenablePlugin(TenableNode):
     Spec: specs/spec-tenable-v0.md (req-tenable-plugin).
     """
 
-    MODEL_VERSION: ClassVar[int] = 2
+    MODEL_VERSION: ClassVar[int] = 3
 
     ENTITY_TYPE: ClassVar[str] = "tenable__tenable_plugin"
     ENTITY_NAME: ClassVar[str] = "Tenable Plugin"
@@ -90,7 +90,7 @@ class TenablePlugin(TenableNode):
     FIELD_CRUD_SCHEMA: ClassVar[dict[str, Any]] = {
         "truncated_fields": ARRAY_OR_NULL,
         "instance_key": STR,
-        "plugin_id": STR,
+        "plugin_id": KEY_STR,
         **dict.fromkeys((*_SHORT, *_TEXT), STR_OR_NULL),
         "read_state": {"type": ["string", "null"], "enum": ["read", "not_read", None]},
     }
@@ -98,7 +98,7 @@ class TenablePlugin(TenableNode):
     CREATE_REQUIRED: ClassVar[list[str]] = ["instance_key", "plugin_id"]
 
     instance_key = models.CharField(max_length=1024, db_index=True, help_text="The Security Center whose feed this plugin belongs to.")
-    plugin_id = models.CharField(max_length=32, db_index=True, help_text="The plugin id as returned (audit checks are above 1,000,000 in Security Center).")
+    plugin_id = models.TextField(db_index=True, help_text="The plugin id as returned (audit checks are above 1,000,000 in Security Center).")
     name = models.TextField(null=True, blank=True, default=None, help_text="The plugin's name as returned.")
     description = models.TextField(null=True, blank=True, default=None, help_text="The plugin's description as returned.")
     synopsis = models.TextField(null=True, blank=True, default=None, help_text="The plugin's synopsis as returned.")

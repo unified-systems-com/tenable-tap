@@ -7,7 +7,7 @@ from django.db import models
 from tap_grid.event_time import NO_EVENT_TIME
 
 from ._base import TenableNode
-from ._schemas import ARRAY_OR_NULL, STATEMENT_STATE, STR, STR_OR_NULL, validated
+from ._schemas import ARRAY_OR_NULL, KEY_STR, STATEMENT_STATE, STR, STR_OR_NULL, validated
 
 _LIFETIMES = ("active_vulns_lifetime", "passive_vulns_lifetime", "compliance_vulns_lifetime", "mitigated_vulns_lifetime")
 
@@ -26,7 +26,7 @@ class TenableRepository(TenableNode):
 
     ENTITY_TYPE: ClassVar[str] = "tenable__tenable_repository"
     # 2: no edge joins a run to its console or what it read (owner ruling 2026-11-25); see model_links.
-    MODEL_VERSION: ClassVar[int] = 3
+    MODEL_VERSION: ClassVar[int] = 4
     ENTITY_NAME: ClassVar[str] = "Tenable Repository"
     ENTITY_DESCRIPTION: ClassVar[str] = (
         "A Security Center repository: where results are kept, its data format and data lifetimes, "
@@ -52,7 +52,7 @@ class TenableRepository(TenableNode):
     FIELD_CRUD_SCHEMA: ClassVar[dict[str, Any]] = {
         "truncated_fields": ARRAY_OR_NULL,
         "instance_key": STR,
-        "repository_id": STR,
+        "repository_id": KEY_STR,
         "repository_uuid": STR_OR_NULL,
         "name": STR_OR_NULL,
         "description": STR_OR_NULL,
@@ -69,7 +69,7 @@ class TenableRepository(TenableNode):
     CREATE_REQUIRED: ClassVar[list[str]] = ["instance_key", "repository_id"]
 
     instance_key = models.CharField(max_length=1024, db_index=True, help_text="The Security Center that holds this repository.")
-    repository_id = models.CharField(max_length=32, help_text="The repository's id as returned.")
+    repository_id = models.TextField(help_text="The repository's id as returned.")
     repository_uuid = models.TextField(null=True, blank=True, default=None, help_text="The repository's uuid as returned; stored, not keyed.")
     name = models.TextField(null=True, blank=True, default=None, help_text="The repository's name as returned.")
     description = models.TextField(null=True, blank=True, default=None, help_text="The repository's description as returned.")
