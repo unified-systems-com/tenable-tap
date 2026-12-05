@@ -8,7 +8,7 @@ from tap_grid.event_time import Interval
 
 from ..event_time import TENABLE_EPOCH
 from ._base import TenableNode
-from ._schemas import ARRAY_OR_NULL, STR, STR_OR_NULL, validated
+from ._schemas import ARRAY_OR_NULL, KEY_STR, STR, STR_OR_NULL, validated
 
 #: The scan-result fields stored as returned, by column name.
 _RETURNED = (
@@ -76,7 +76,7 @@ class TenableScanResult(TenableNode):
     FIELD_CRUD_SCHEMA: ClassVar[dict[str, Any]] = {
         "truncated_fields": ARRAY_OR_NULL,
         "instance_key": STR,
-        "scan_result_id": STR,
+        "scan_result_id": KEY_STR,
         **dict.fromkeys(_RETURNED, STR_OR_NULL),
     }
     FIELD_VALIDATION_SCHEMA: ClassVar[dict[str, Any]] = validated(FIELD_CRUD_SCHEMA)

@@ -7,7 +7,7 @@ from django.db import models
 from tap_grid.event_time import NO_EVENT_TIME
 
 from ._base import TenableNode
-from ._schemas import ARRAY_OR_NULL, STATEMENT_STATE, STR, STR_OR_NULL, validated
+from ._schemas import ARRAY_OR_NULL, KEY_STR, STATEMENT_STATE, STR, STR_OR_NULL, validated
 
 _LIFETIMES = ("active_vulns_lifetime", "passive_vulns_lifetime", "compliance_vulns_lifetime", "mitigated_vulns_lifetime")
 
@@ -52,7 +52,7 @@ class TenableRepository(TenableNode):
     FIELD_CRUD_SCHEMA: ClassVar[dict[str, Any]] = {
         "truncated_fields": ARRAY_OR_NULL,
         "instance_key": STR,
-        "repository_id": STR,
+        "repository_id": KEY_STR,
         "repository_uuid": STR_OR_NULL,
         "name": STR_OR_NULL,
         "description": STR_OR_NULL,

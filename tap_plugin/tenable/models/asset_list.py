@@ -8,7 +8,7 @@ from tap_grid.event_time import Interval
 
 from ..event_time import TENABLE_EPOCH
 from ._base import TenableNode
-from ._schemas import ARRAY_OR_NULL, STATEMENT_STATE, STR, STR_OR_NULL, validated
+from ._schemas import ARRAY_OR_NULL, KEY_STR, STATEMENT_STATE, STR, STR_OR_NULL, validated
 
 _DEFINITION = ("defined_ips", "defined_dns_names", "rules", "combinations")
 
@@ -45,7 +45,7 @@ class TenableAssetList(TenableNode):
     FIELD_CRUD_SCHEMA: ClassVar[dict[str, Any]] = {
         "truncated_fields": ARRAY_OR_NULL,
         "instance_key": STR,
-        "asset_id": STR,
+        "asset_id": KEY_STR,
         "asset_uuid": STR_OR_NULL,
         "name": STR_OR_NULL,
         "description": STR_OR_NULL,

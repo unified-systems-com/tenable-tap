@@ -1945,6 +1945,7 @@
                 ]
               },
               "rule_id": {
+                "maxLength": 194,
                 "minLength": 1,
                 "type": "string"
               },
@@ -2087,6 +2088,7 @@
               },
               "rule_id": {
                 "schema": {
+                  "maxLength": 194,
                   "minLength": 1,
                   "type": "string"
                 },
@@ -2136,7 +2138,7 @@
             }
           }
         },
-        "fingerprint": "ab8b9084ca659b706cafeb9b2c0fda92f084c7f5965e87ea9f33d0635e56ec1a",
+        "fingerprint": "fac142171266596628b776a5f7d0724e66b7d40a2010a96db2fdf8e9bd8cecf2",
         "version": 4
       }
     ],
@@ -3273,6 +3275,7 @@
             ],
             "fields": {
               "asset_id": {
+                "maxLength": 194,
                 "minLength": 1,
                 "type": "string"
               },
@@ -3367,6 +3370,7 @@
             "validation": {
               "asset_id": {
                 "schema": {
+                  "maxLength": 194,
                   "minLength": 1,
                   "type": "string"
                 },
@@ -3504,7 +3508,7 @@
             }
           }
         },
-        "fingerprint": "0219881509b0f1daf10a37efa4ff564edae0bff99521a54db733ee203bacb2f9",
+        "fingerprint": "712991695f50b29a2772ae02a2579c3622c8189b5637401fa6fbfbee197d8f49",
         "version": 4
       }
     ],
@@ -7171,6 +7175,7 @@
                 ]
               },
               "agent_uuid": {
+                "maxLength": 660,
                 "type": [
                   "string",
                   "null"
@@ -7295,6 +7300,7 @@
                 ]
               },
               "dns_name": {
+                "maxLength": 660,
                 "type": [
                   "string",
                   "null"
@@ -7321,6 +7327,7 @@
                 "type": "string"
               },
               "host_uuid": {
+                "maxLength": 660,
                 "type": [
                   "string",
                   "null"
@@ -7331,6 +7338,7 @@
                 "type": "string"
               },
               "ip": {
+                "maxLength": 660,
                 "type": [
                   "string",
                   "null"
@@ -7398,6 +7406,7 @@
                 ]
               },
               "plugin_id": {
+                "maxLength": 194,
                 "minLength": 1,
                 "type": "string"
               },
@@ -7408,10 +7417,12 @@
                 ]
               },
               "port": {
+                "maxLength": 194,
                 "minLength": 1,
                 "type": "string"
               },
               "protocol": {
+                "maxLength": 194,
                 "minLength": 1,
                 "type": "string"
               },
@@ -7428,6 +7439,7 @@
                 ]
               },
               "repository_id": {
+                "maxLength": 194,
                 "minLength": 1,
                 "type": "string"
               },
@@ -7507,6 +7519,7 @@
               },
               "agent_uuid": {
                 "schema": {
+                  "maxLength": 660,
                   "type": [
                     "string",
                     "null"
@@ -7694,6 +7707,7 @@
               },
               "dns_name": {
                 "schema": {
+                  "maxLength": 660,
                   "type": [
                     "string",
                     "null"
@@ -7735,6 +7749,7 @@
               },
               "host_uuid": {
                 "schema": {
+                  "maxLength": 660,
                   "type": [
                     "string",
                     "null"
@@ -7751,6 +7766,7 @@
               },
               "ip": {
                 "schema": {
+                  "maxLength": 660,
                   "type": [
                     "string",
                     "null"
@@ -7845,6 +7861,7 @@
               },
               "plugin_id": {
                 "schema": {
+                  "maxLength": 194,
                   "minLength": 1,
                   "type": "string"
                 },
@@ -7861,6 +7878,7 @@
               },
               "port": {
                 "schema": {
+                  "maxLength": 194,
                   "minLength": 1,
                   "type": "string"
                 },
@@ -7868,6 +7886,7 @@
               },
               "protocol": {
                 "schema": {
+                  "maxLength": 194,
                   "minLength": 1,
                   "type": "string"
                 },
@@ -7893,6 +7912,7 @@
               },
               "repository_id": {
                 "schema": {
+                  "maxLength": 194,
                   "minLength": 1,
                   "type": "string"
                 },
@@ -7976,7 +7996,7 @@
             }
           }
         },
-        "fingerprint": "43a1034d08c078630ddf10a9b3e9de7e18fad9f1610315cda220148bd204718d",
+        "fingerprint": "f178b8079b3d87584f6284fb66b447ab9ed490786fe7d8cee8e7c69e471808ef",
         "version": 4
       }
     ],
@@ -10857,6 +10877,7 @@
                 ]
               },
               "agent_uuid": {
+                "maxLength": 660,
                 "type": [
                   "string",
                   "null"
@@ -10873,6 +10894,7 @@
                 ]
               },
               "dns_name": {
+                "maxLength": 660,
                 "type": [
                   "string",
                   "null"
@@ -10899,6 +10921,7 @@
                 "type": "string"
               },
               "host_uuid": {
+                "maxLength": 660,
                 "type": [
                   "string",
                   "null"
@@ -10909,6 +10932,7 @@
                 "type": "string"
               },
               "ip": {
+                "maxLength": 660,
                 "type": [
                   "string",
                   "null"
@@ -10982,6 +11006,7 @@
                 ]
               },
               "plugin_id": {
+                "maxLength": 194,
                 "minLength": 1,
                 "type": "string"
               },
@@ -10992,10 +11017,12 @@
                 ]
               },
               "port": {
+                "maxLength": 194,
                 "minLength": 1,
                 "type": "string"
               },
               "protocol": {
+                "maxLength": 194,
                 "minLength": 1,
                 "type": "string"
               },
@@ -11012,6 +11039,7 @@
                 ]
               },
               "repository_id": {
+                "maxLength": 194,
                 "minLength": 1,
                 "type": "string"
               },
@@ -11100,6 +11128,7 @@
               },
               "agent_uuid": {
                 "schema": {
+                  "maxLength": 660,
                   "type": [
                     "string",
                     "null"
@@ -11125,6 +11154,7 @@
               },
               "dns_name": {
                 "schema": {
+                  "maxLength": 660,
                   "type": [
                     "string",
                     "null"
@@ -11166,6 +11196,7 @@
               },
               "host_uuid": {
                 "schema": {
+                  "maxLength": 660,
                   "type": [
                     "string",
                     "null"
@@ -11182,6 +11213,7 @@
               },
               "ip": {
                 "schema": {
+                  "maxLength": 660,
                   "type": [
                     "string",
                     "null"
@@ -11285,6 +11317,7 @@
               },
               "plugin_id": {
                 "schema": {
+                  "maxLength": 194,
                   "minLength": 1,
                   "type": "string"
                 },
@@ -11301,6 +11334,7 @@
               },
               "port": {
                 "schema": {
+                  "maxLength": 194,
                   "minLength": 1,
                   "type": "string"
                 },
@@ -11308,6 +11342,7 @@
               },
               "protocol": {
                 "schema": {
+                  "maxLength": 194,
                   "minLength": 1,
                   "type": "string"
                 },
@@ -11333,6 +11368,7 @@
               },
               "repository_id": {
                 "schema": {
+                  "maxLength": 194,
                   "minLength": 1,
                   "type": "string"
                 },
@@ -11416,7 +11452,7 @@
             }
           }
         },
-        "fingerprint": "5a26d776a4962120cc6f1dfd22af9ed8f721b047b905189496cd4a4e1d170f3b",
+        "fingerprint": "8e1fddf9358554d5c54fd62f52baf117d5781e86793f5547a8e1b1694b267621",
         "version": 4
       }
     ],
@@ -12627,12 +12663,14 @@
             ],
             "fields": {
               "agent_uuid": {
+                "maxLength": 660,
                 "type": [
                   "string",
                   "null"
                 ]
               },
               "dns_name": {
+                "maxLength": 660,
                 "type": [
                   "string",
                   "null"
@@ -12653,6 +12691,7 @@
                 "type": "string"
               },
               "host_uuid": {
+                "maxLength": 660,
                 "type": [
                   "string",
                   "null"
@@ -12663,6 +12702,7 @@
                 "type": "string"
               },
               "ip": {
+                "maxLength": 660,
                 "type": [
                   "string",
                   "null"
@@ -12693,6 +12733,7 @@
                 ]
               },
               "repository_id": {
+                "maxLength": 194,
                 "minLength": 1,
                 "type": "string"
               },
@@ -12706,6 +12747,7 @@
             "validation": {
               "agent_uuid": {
                 "schema": {
+                  "maxLength": 660,
                   "type": [
                     "string",
                     "null"
@@ -12715,6 +12757,7 @@
               },
               "dns_name": {
                 "schema": {
+                  "maxLength": 660,
                   "type": [
                     "string",
                     "null"
@@ -12747,6 +12790,7 @@
               },
               "host_uuid": {
                 "schema": {
+                  "maxLength": 660,
                   "type": [
                     "string",
                     "null"
@@ -12763,6 +12807,7 @@
               },
               "ip": {
                 "schema": {
+                  "maxLength": 660,
                   "type": [
                     "string",
                     "null"
@@ -12808,6 +12853,7 @@
               },
               "repository_id": {
                 "schema": {
+                  "maxLength": 194,
                   "minLength": 1,
                   "type": "string"
                 },
@@ -12825,7 +12871,7 @@
             }
           }
         },
-        "fingerprint": "306bc02059c3bc0fb426fe86fe8ff46c92fc33a023ff67f9df36348702cd3707",
+        "fingerprint": "bcfdbab623ac74b813f8267f04f0f74340567abde9b4984be3a951a7364bcf6e",
         "version": 4
       }
     ],
@@ -13535,6 +13581,7 @@
                 "type": "string"
               },
               "port_number": {
+                "maxLength": 194,
                 "minLength": 1,
                 "type": "string"
               },
@@ -13545,6 +13592,7 @@
                 ]
               },
               "transport": {
+                "maxLength": 194,
                 "minLength": 1,
                 "type": "string"
               },
@@ -13590,6 +13638,7 @@
               },
               "port_number": {
                 "schema": {
+                  "maxLength": 194,
                   "minLength": 1,
                   "type": "string"
                 },
@@ -13606,6 +13655,7 @@
               },
               "transport": {
                 "schema": {
+                  "maxLength": 194,
                   "minLength": 1,
                   "type": "string"
                 },
@@ -13623,7 +13673,7 @@
             }
           }
         },
-        "fingerprint": "e31a76f8458fccb38f3a6831b92d40d54b25589f43c44600390bd463e0c4b0ae",
+        "fingerprint": "02b1574ca2ce7ac0a15fb53956b3a62be93a089fad66321ecbe15f8f0ff03e11",
         "version": 4
       }
     ],
@@ -15770,6 +15820,7 @@
                 ]
               },
               "plugin_id": {
+                "maxLength": 194,
                 "minLength": 1,
                 "type": "string"
               },
@@ -16083,6 +16134,7 @@
               },
               "plugin_id": {
                 "schema": {
+                  "maxLength": 194,
                   "minLength": 1,
                   "type": "string"
                 },
@@ -16267,7 +16319,7 @@
             }
           }
         },
-        "fingerprint": "4a5f3ca2bb09750b816acc82c77cb4570c3f0bcc46d113c3925610c3f9a5d0f7",
+        "fingerprint": "d632cbd023f2e912bfdedf032630446e57d572c080e14601b4f1a13d59baef09",
         "version": 3
       }
     ],
@@ -16882,6 +16934,7 @@
             ],
             "fields": {
               "family_id": {
+                "maxLength": 194,
                 "minLength": 1,
                 "type": "string"
               },
@@ -16928,6 +16981,7 @@
             "validation": {
               "family_id": {
                 "schema": {
+                  "maxLength": 194,
                   "minLength": 1,
                   "type": "string"
                 },
@@ -16993,7 +17047,7 @@
             }
           }
         },
-        "fingerprint": "c33630583c70cc67543de28f64795c5ccc2d9b9dafaa6c0e857f7ec0a8aec327",
+        "fingerprint": "02d538b9339479b6d421ea78911c704e9d19bba4bda192c1e50281f7c124127b",
         "version": 4
       }
     ],
@@ -18551,6 +18605,7 @@
                 ]
               },
               "rule_id": {
+                "maxLength": 194,
                 "minLength": 1,
                 "type": "string"
               },
@@ -18708,6 +18763,7 @@
               },
               "rule_id": {
                 "schema": {
+                  "maxLength": 194,
                   "minLength": 1,
                   "type": "string"
                 },
@@ -18766,7 +18822,7 @@
             }
           }
         },
-        "fingerprint": "c7826e7f8aa202c4546f98c558276576413956d63b94d3146ab655c5e1686daf",
+        "fingerprint": "424a1ca73d3ed352e47b66fe94173bbb1d60891eaeb848d0f999cbaad5dcd12b",
         "version": 4
       }
     ],
@@ -20232,6 +20288,7 @@
                 ]
               },
               "repository_id": {
+                "maxLength": 194,
                 "minLength": 1,
                 "type": "string"
               },
@@ -20371,6 +20428,7 @@
               },
               "repository_id": {
                 "schema": {
+                  "maxLength": 194,
                   "minLength": 1,
                   "type": "string"
                 },
@@ -20429,7 +20487,7 @@
             }
           }
         },
-        "fingerprint": "64f0ddc6361a45c4ef8b6841d21c0fc6d6e2ea084e019071686215d174ffbcf6",
+        "fingerprint": "0f6ac6c71e74059b1c2e13006c70f25a462e96acc89a12c89636c9ca5fba9802",
         "version": 4
       }
     ],
@@ -22704,6 +22762,7 @@
                 ]
               },
               "scan_result_id": {
+                "maxLength": 194,
                 "minLength": 1,
                 "type": "string"
               },
@@ -22952,6 +23011,7 @@
               },
               "scan_result_id": {
                 "schema": {
+                  "maxLength": 194,
                   "minLength": 1,
                   "type": "string"
                 },
@@ -23014,7 +23074,7 @@
             }
           }
         },
-        "fingerprint": "68d72d3b455327df76e536e353342bb79d52f988c1a553997eb3022d2de1fdc5",
+        "fingerprint": "5a473d73378f7d37b2b12b2b76e79416dc862d55ffca311bc11c1f4cf128070a",
         "version": 4
       }
     ],
@@ -25187,6 +25247,7 @@
                 ]
               },
               "zone_id": {
+                "maxLength": 194,
                 "minLength": 1,
                 "type": "string"
               },
@@ -25275,6 +25336,7 @@
               },
               "zone_id": {
                 "schema": {
+                  "maxLength": 194,
                   "minLength": 1,
                   "type": "string"
                 },
@@ -25292,7 +25354,7 @@
             }
           }
         },
-        "fingerprint": "d61452ef37bfdefd149be4486634731eca3642ae69424b801f4fbcb468556129",
+        "fingerprint": "8b0afa6679db78a379753461ae4d4968b15f9f15f901407dc8aaf9a80af01eb6",
         "version": 4
       }
     ],
@@ -26771,6 +26833,7 @@
                 ]
               },
               "scanner_id": {
+                "maxLength": 194,
                 "minLength": 1,
                 "type": "string"
               },
@@ -26914,6 +26977,7 @@
               },
               "scanner_id": {
                 "schema": {
+                  "maxLength": 194,
                   "minLength": 1,
                   "type": "string"
                 },
@@ -26991,7 +27055,7 @@
             }
           }
         },
-        "fingerprint": "88921788ae41691cb42d112729003c276fc347f6e3c5a09cfe90b3fdbd280fae",
+        "fingerprint": "ba05d2568fc07c42d01b7d2f84b7ccd40e734405fc27266dba0b14efbd4c0894",
         "version": 4
       }
     ],

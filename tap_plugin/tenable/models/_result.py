@@ -16,34 +16,24 @@ from tap_grid.event_time import Interval
 from ..event_time import TENABLE_EPOCH
 from ..identity import UnkeyableError, assertion_key, host_key
 from ._base import TenableNode
-from ._schemas import (
-    ARRAY_OR_NULL,
-    OBSERVATION_PATH,
-    PARSE_STATE,
-    RESOLUTION_SOURCE,
-    RESULT_STATE,
-    SHA256_HEX,
-    STR,
-    STR_OR_NULL,
-    validated,
-)
+from ._schemas import ARRAY_OR_NULL, HOST_FACT_STR_OR_NULL, KEY_STR, OBSERVATION_PATH, PARSE_STATE, RESOLUTION_SOURCE, RESULT_STATE, SHA256_HEX, STR, STR_OR_NULL, validated
 
 RESULT_CRUD_SCHEMA: dict[str, Any] = {
     "instance_key": STR,
     "assertion_key": SHA256_HEX,
-    "repository_id": STR,
+    "repository_id": KEY_STR,
     "host_key": SHA256_HEX,
     "host_uniqueness": STR,
-    "host_uuid": STR_OR_NULL,
-    "agent_uuid": STR_OR_NULL,
-    "ip": STR_OR_NULL,
-    "dns_name": STR_OR_NULL,
+    "host_uuid": HOST_FACT_STR_OR_NULL,
+    "agent_uuid": HOST_FACT_STR_OR_NULL,
+    "ip": HOST_FACT_STR_OR_NULL,
+    "dns_name": HOST_FACT_STR_OR_NULL,
     "netbios_name": STR_OR_NULL,
     "mac_address": STR_OR_NULL,
     "operating_system": STR_OR_NULL,
-    "plugin_id": STR,
-    "port": STR,
-    "protocol": STR,
+    "plugin_id": KEY_STR,
+    "port": KEY_STR,
+    "protocol": KEY_STR,
     "severity_id": STR_OR_NULL,
     "severity_name": STR_OR_NULL,
     "first_seen": STR_OR_NULL,

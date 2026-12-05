@@ -13,11 +13,11 @@ from tap_grid.event_time import Interval
 
 from ..event_time import TENABLE_EPOCH
 from ._base import TenableNode
-from ._schemas import ARRAY_OR_NULL, STATEMENT_STATE, STR, STR_OR_NULL, validated
+from ._schemas import ARRAY_OR_NULL, KEY_STR, STATEMENT_STATE, STR, STR_OR_NULL, validated
 
 RULE_CRUD_SCHEMA: dict[str, Any] = {
     "instance_key": STR,
-    "rule_id": STR,
+    "rule_id": KEY_STR,
     "truncated_fields": ARRAY_OR_NULL,
     "repository_id": STR_OR_NULL,
     "organization_id": STR_OR_NULL,

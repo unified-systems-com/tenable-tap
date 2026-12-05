@@ -14,13 +14,13 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, field
-from functools import cache, lru_cache
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
 import jsonschema
 
-from tap_plugin.tenable.identity import fit_key
+from tap_plugin.tenable.identity import KEY_MAX, fit_key
 
 HERE = Path(__file__).resolve().parent
 MANIFEST_PATH = HERE / "inventory.json"
@@ -39,35 +39,29 @@ _INDEX_ENTRY_OVERHEAD = 64
 _UTF8_MAX = 4
 
 
-@cache
-def key_max() -> int:
-    """The longest key value, in characters, that every tenable index over it can hold; a longer one is cut.
+def index_budgets(bound_of: Any) -> list[tuple[str, tuple[str, ...], int]]:
+    """Every btree an insert into a tenable table can meet, with the bytes its widest entry can take (tenable Q94).
 
-    Security Center documents no length for an id, port or protocol, so their columns are unbounded text (tenable
-    Q94). What still bounds them is the index: for each index over an unbounded column, the bytes PostgreSQL allows
-    an entry, less the overhead and the bounded columns beside it (which hold values this plugin derives, ASCII by
-    construction, so one byte a character: ``identity.canonical_root`` refuses a non-ASCII instance key), shared among its unbounded columns at four bytes a character. The smallest is the bound for every key
-    value, so an id cuts the same way in every type that holds it (``identity.fit_key``), and is never refused.
+    ``bound_of(column)`` gives an unbounded column's cut length in characters, counted at four bytes each; a bounded
+    column counts at its ``max_length`` in bytes, because it holds a value this plugin derives, ASCII by construction
+    (``identity.canonical_root`` refuses a non-ASCII instance key). Declared indexes, unique constraints,
+    ``unique_together`` and single columns that are ``db_index`` or ``unique`` are all walked. Used by the test that
+    holds ``identity.KEY_MAX`` and ``identity.HOST_FACT_MAX`` to what PostgreSQL accepts.
     """
     from django.apps import apps
     from django.db import models
 
-    budgets = []
+    out = []
     for model in apps.get_app_config("tenable").get_models():
-        # Every btree an insert can be refused by: declared indexes, unique constraints, and single-column indexes
-        # (db_index or unique, which Django indexes without setting db_index). A unique together is a constraint.
         indexed = [list(index.fields) for index in model._meta.indexes]
         indexed += [list(c.fields) for c in model._meta.constraints if isinstance(c, models.UniqueConstraint) and c.fields]
         indexed += [list(names) for names in model._meta.unique_together]
         indexed += [[f.name] for f in model._meta.get_fields() if not f.is_relation and (getattr(f, "db_index", False) or getattr(f, "unique", False))]
         for names in indexed:
             columns = [model._meta.get_field(name.lstrip("-")) for name in names]
-            free = [c for c in columns if isinstance(c, models.TextField)]
-            if not free:
-                continue
-            fixed = sum(c.max_length or 0 for c in columns if c not in free)
-            budgets.append((BTREE_ENTRY_MAX - _INDEX_ENTRY_OVERHEAD - fixed) // (_UTF8_MAX * len(free)))
-    return min(budgets)
+            size = sum(_UTF8_MAX * bound_of(c.name) if isinstance(c, models.TextField) else (c.max_length or 0) for c in columns)
+            out.append((model.__name__, tuple(names), size + _INDEX_ENTRY_OVERHEAD))
+    return out
 
 #: Where each edge kind points, as (entity type, the key field holding the target's id).
 TARGETS = {
@@ -264,9 +258,9 @@ def stage(entry: Entry, records: list[dict[str, Any]], *, instance_key: str, cen
         if not ident or not str(ident).isdigit():
             out.unkeyed += 1
             continue
-        if len(ident) > key_max():
+        if len(ident) > KEY_MAX:
             full = len(ident)
-            fields[entry.key_field] = ident = fit_key(ident, key_max())
+            fields[entry.key_field] = ident = fit_key(ident, KEY_MAX)
             fields["truncated_fields"] = [entry.key_field]
             out.cut.append((entry.entity_type, entry.key_field, ident, full))
         if entry.withdrawable:
@@ -296,7 +290,7 @@ def _edges(spec: dict[str, Any], record: dict[str, Any], *, ref: str, from_ref: 
     # A target the record names twice is one relationship; two edges to it would fail the whole batch in GRIFT.
     for number, target in enumerate(dict.fromkeys(t for t in targets if t and t.isdigit())):
         assert key_field is not None
-        out.append(edge_to_key(f"{ref}:{number}", spec["edge_type"], from_ref, entity_type, {"instance_key": instance_key, key_field: fit_key(target, key_max())}))
+        out.append(edge_to_key(f"{ref}:{number}", spec["edge_type"], from_ref, entity_type, {"instance_key": instance_key, key_field: fit_key(target, KEY_MAX)}))
     return out
 
 

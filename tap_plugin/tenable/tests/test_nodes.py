@@ -335,19 +335,31 @@ def test_another_plugins_bound_is_read_from_its_model_and_every_miss_is_recorded
 
 @pytest.mark.django_db
 @pytest.mark.spec("req-tenable-response-contract-8")
-def test_the_key_bound_holds_in_every_tenable_index_at_four_bytes_a_character():
-    # tenable Q94: a key value at key_max(), at four bytes a character beside the longest instance key, fits every
-    # btree an insert can meet; the observed program's index, with two unbounded columns, is the tightest.
-    from django.apps import apps
-    from django.db import models
-
+def test_the_pinned_cut_lengths_fit_every_tenable_index_at_four_bytes_a_character():
+    # tenable Q94: KEY_MAX and HOST_FACT_MAX are pinned so a value always cuts the same way; this holds them to what
+    # PostgreSQL's btree accepts. A schema change that fails here must move a constant, and rekey, on purpose.
     from tap_plugin.tenable.collectors.tenable_collector import inventory
+    from tap_plugin.tenable.collectors.tenable_collector.results import INDEXED_HOST_FACTS
+    from tap_plugin.tenable.identity import HOST_FACT_MAX, KEY_MAX
 
-    bound = inventory.key_max()
-    assert bound == (inventory.BTREE_ENTRY_MAX - 64 - 1024 - 64) // (4 * 2)
-    for model in apps.get_app_config("tenable").get_models():
-        groups = [list(i.fields) for i in model._meta.indexes] + [list(c.fields) for c in model._meta.constraints if isinstance(c, models.UniqueConstraint)]
-        for names in groups:
-            columns = [model._meta.get_field(n) for n in names]
-            entry = sum((c.max_length if not isinstance(c, models.TextField) else 4 * bound) for c in columns)
-            assert entry + 64 <= inventory.BTREE_ENTRY_MAX, (model.__name__, names)
+    budgets = inventory.index_budgets(lambda column: HOST_FACT_MAX if column in INDEXED_HOST_FACTS else KEY_MAX)
+    assert budgets and all(size <= inventory.BTREE_ENTRY_MAX for _model, _names, size in budgets), [b for b in budgets if b[2] > inventory.BTREE_ENTRY_MAX]
+    # The tightest is the observed program's natural key: KEY_MAX is exactly its budget.
+    assert max(size for _m, names, size in budgets if "transport" in names) > inventory.BTREE_ENTRY_MAX - 8
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.spec("req-tenable-response-contract-8")
+def test_values_at_the_pinned_lengths_insert_into_postgres_whole():
+    # Against the real database, not the formula: the widest entries the cut lengths allow are accepted.
+    from tap_plugin.tenable.identity import HOST_FACT_MAX, KEY_MAX
+
+    wide = "\U0001d538"  # four bytes in UTF-8
+    instance = "https://" + "s" * (1024 - len("https://") - len(":443")) + ":443"
+    program = {"instance_key": instance, "host_key": HOST_KEY, "transport": wide * KEY_MAX, "port_number": wide * KEY_MAX, "service_name": "www"}
+    assert _create("tenable__tenable_observed_program", program).port_number == wide * KEY_MAX
+    from tap_plugin.tenable.identity import host_key
+
+    host = {**PAYLOADS["tenable__tenable_observed_host"][0], "instance_key": instance, "dns_name": wide * HOST_FACT_MAX, "ip": wide * HOST_FACT_MAX}
+    host["host_key"] = host_key(host["host_uniqueness"], host)
+    assert _create("tenable__tenable_observed_host", host).dns_name == wide * HOST_FACT_MAX

@@ -7,7 +7,7 @@ from django.db import models
 from tap_grid.event_time import NO_EVENT_TIME
 
 from ._base import TenableNode
-from ._schemas import ARRAY_OR_NULL, STATEMENT_STATE, STR, STR_OR_NULL, validated
+from ._schemas import ARRAY_OR_NULL, KEY_STR, STATEMENT_STATE, STR, STR_OR_NULL, validated
 
 
 class TenablePluginFamily(TenableNode):
@@ -37,7 +37,7 @@ class TenablePluginFamily(TenableNode):
     FIELD_CRUD_SCHEMA: ClassVar[dict[str, Any]] = {
         "truncated_fields": ARRAY_OR_NULL,
         "instance_key": STR,
-        "family_id": STR,
+        "family_id": KEY_STR,
         "name": STR_OR_NULL,
         "family_type": STR_OR_NULL,
         "plugin_count": STR_OR_NULL,

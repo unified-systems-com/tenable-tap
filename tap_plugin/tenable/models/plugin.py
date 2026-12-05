@@ -8,7 +8,7 @@ from tap_grid.event_time import Moment
 
 from ..event_time import TENABLE_EPOCH
 from ._base import TenableNode
-from ._schemas import ARRAY_OR_NULL, STR, STR_OR_NULL, validated
+from ._schemas import ARRAY_OR_NULL, KEY_STR, STR, STR_OR_NULL, validated
 
 #: Plugin fields that hold free text or lists of Tenable's own, stored whole as returned.
 _TEXT = ("description", "synopsis", "solution", "see_also", "xrefs", "dependencies", "cpe", "cve", "vpr_context")
@@ -90,7 +90,7 @@ class TenablePlugin(TenableNode):
     FIELD_CRUD_SCHEMA: ClassVar[dict[str, Any]] = {
         "truncated_fields": ARRAY_OR_NULL,
         "instance_key": STR,
-        "plugin_id": STR,
+        "plugin_id": KEY_STR,
         **dict.fromkeys((*_SHORT, *_TEXT), STR_OR_NULL),
         "read_state": {"type": ["string", "null"], "enum": ["read", "not_read", None]},
     }

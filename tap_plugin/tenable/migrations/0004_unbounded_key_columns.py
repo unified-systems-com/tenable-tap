@@ -3,7 +3,7 @@
 #
 # Version 4 of each type keyed by a Security Center id, port or protocol, and version 3 of the plugin
 # (model_links.py): Security Center documents no length for any of them, so their columns are unbounded text
-# (tenable Q94, req-tenable-response-contract-8); a value past what an index can hold is cut (inventory.key_max).
+# (tenable Q94, req-tenable-response-contract-8); a value past what an index can hold is cut (identity.KEY_MAX).
 
 from django.db import migrations, models
 

@@ -7,7 +7,7 @@ from django.db import models
 from tap_grid.event_time import NO_EVENT_TIME
 
 from ._base import TenableNode
-from ._schemas import ARRAY_OR_NULL, SHA256_HEX, STR, STR_OR_NULL, validated
+from ._schemas import ARRAY_OR_NULL, KEY_STR, SHA256_HEX, STR, STR_OR_NULL, validated
 
 
 class TenableObservedProgram(TenableNode):
@@ -45,8 +45,8 @@ class TenableObservedProgram(TenableNode):
         "truncated_fields": ARRAY_OR_NULL,
         "instance_key": STR,
         "host_key": SHA256_HEX,
-        "transport": STR,
-        "port_number": STR,
+        "transport": KEY_STR,
+        "port_number": KEY_STR,
         "service_name": STR_OR_NULL,
         "detecting_plugin_id": STR_OR_NULL,
         "evidence": STR_OR_NULL,

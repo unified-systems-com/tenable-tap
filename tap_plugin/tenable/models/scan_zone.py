@@ -8,7 +8,7 @@ from tap_grid.event_time import Interval
 
 from ..event_time import TENABLE_EPOCH
 from ._base import TenableNode
-from ._schemas import ARRAY_OR_NULL, STATEMENT_STATE, STR, STR_OR_NULL, validated
+from ._schemas import ARRAY_OR_NULL, KEY_STR, STATEMENT_STATE, STR, STR_OR_NULL, validated
 
 
 class TenableScanZone(TenableNode):
@@ -39,7 +39,7 @@ class TenableScanZone(TenableNode):
     FIELD_CRUD_SCHEMA: ClassVar[dict[str, Any]] = {
         "truncated_fields": ARRAY_OR_NULL,
         "instance_key": STR,
-        "zone_id": STR,
+        "zone_id": KEY_STR,
         "zone_uuid": STR_OR_NULL,
         "name": STR_OR_NULL,
         "description": STR_OR_NULL,

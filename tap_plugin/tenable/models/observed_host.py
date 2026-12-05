@@ -9,7 +9,7 @@ from tap_grid.event_time import NO_EVENT_TIME
 
 from ..identity import UnkeyableError, host_key
 from ._base import TenableNode
-from ._schemas import ARRAY_OR_NULL, OBJECT_OR_NULL, SHA256_HEX, STR, STR_OR_NULL, validated
+from ._schemas import ARRAY_OR_NULL, HOST_FACT_STR_OR_NULL, KEY_STR, OBJECT_OR_NULL, SHA256_HEX, STR, STR_OR_NULL, validated
 
 _REPORTED = ("host_uuid", "agent_uuid", "ip", "ips", "dns_name", "netbios_name", "mac_address", "operating_system")
 
@@ -56,9 +56,10 @@ class TenableObservedHost(TenableNode):
         "truncated_fields": ARRAY_OR_NULL,
         "instance_key": STR,
         "host_key": SHA256_HEX,
-        "repository_id": STR,
+        "repository_id": KEY_STR,
         "host_uniqueness": STR,
         **dict.fromkeys(_REPORTED, STR_OR_NULL),
+        **dict.fromkeys(("host_uuid", "agent_uuid", "ip", "dns_name"), HOST_FACT_STR_OR_NULL),
         "host_summary": OBJECT_OR_NULL,
     }
     FIELD_VALIDATION_SCHEMA: ClassVar[dict[str, Any]] = validated(FIELD_CRUD_SCHEMA)

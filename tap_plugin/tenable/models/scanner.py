@@ -7,7 +7,7 @@ from django.db import models
 from tap_grid.event_time import NO_EVENT_TIME
 
 from ._base import TenableNode
-from ._schemas import ARRAY_OR_NULL, STATEMENT_STATE, STR, STR_OR_NULL, validated
+from ._schemas import ARRAY_OR_NULL, KEY_STR, STATEMENT_STATE, STR, STR_OR_NULL, validated
 
 
 class TenableScanner(TenableNode):
@@ -48,7 +48,7 @@ class TenableScanner(TenableNode):
         "truncated_fields": ARRAY_OR_NULL,
         "instance_key": STR,
         "scanner_kind": {"type": "string", "enum": ["active", "passive"]},
-        "scanner_id": STR,
+        "scanner_id": KEY_STR,
         "name": STR_OR_NULL,
         "description": STR_OR_NULL,
         "ip": STR_OR_NULL,
