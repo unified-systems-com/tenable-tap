@@ -148,6 +148,13 @@ class TestHostSelector:
             ("dns_name", "exact", ["web01.corp.example"], {"dns_name": None}, False),
             ("operating_system", "wildcard", ["*windows*"], {"operating_system": "Microsoft Windows Server 2022"}, True),
             ("agent_uuid", "exact", ["ABC-1"], {"agent_uuid": "abc-1"}, True),
+            ("dns_name", "wildcard", ["db[1]"], {"dns_name": "db1"}, False),
+            ("dns_name", "wildcard", ["db[1]"], {"dns_name": "DB[1]"}, True),
+            ("dns_name", "wildcard", ["web0?.*"], {"dns_name": "web01.corp"}, True),
+            ("dns_name", "wildcard", ["a.b"], {"dns_name": "axb"}, False),
+            ("ip", "cidr", ["10.0.0.0/8"], {"ip": "2001:db8::1"}, False),
+            ("ip", "cidr", ["2001:db8::/32", "10.0.0.0/8"], {"ip": "10.1.2.3"}, True),
+            ("ip", "range", ["10.0.0.1-10.0.0.9"], {"ip": "2001:db8::1"}, False),
         ],
     )
     def test_each_match_selects_the_hosts_it_names(self, field, match, values, host, selected):

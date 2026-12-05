@@ -107,7 +107,7 @@
                 ]
               },
               "match": {
-                "description": "exact: equal, ignoring case (ip compares addresses). cidr: the ip is in one of these networks. range: the ip is within one of these low-high ranges, both ends included. wildcard: a shell-style pattern (* and ?), ignoring case. ip takes exact, cidr or range; host_uuid and agent_uuid take exact; the other fields take exact or wildcard. A match the field does not take is refused when the run applies its scope, before any read.",
+                "description": "exact: equal, ignoring case (ip compares addresses). cidr: the ip is in one of these networks. range: the ip is within one of these low-high ranges, both ends included. wildcard: * matches any run of characters and ? one character, everything else (brackets included) is literal, ignoring case. ip matches across address families never succeed. ip takes exact, cidr or range; host_uuid and agent_uuid take exact; the other fields take exact or wildcard. A match the field does not take is refused when the run applies its scope, before any read.",
                 "enum": [
                   "exact",
                   "cidr",

@@ -26,8 +26,8 @@ reports whether Security Center accepted it.
 
 from __future__ import annotations
 
-import fnmatch
 import ipaddress
+import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
@@ -93,6 +93,16 @@ _UNIQUENESS_FIELD = {name: column for name, column in HOST_UNIQUENESS_COLUMNS.it
 Address = ipaddress.IPv4Address | ipaddress.IPv6Address
 
 
+def _wildcard(pattern: str) -> re.Pattern[str]:
+    """A wildcard as documented: ``*`` any run of characters, ``?`` one character, everything else literal.
+
+    fnmatch would also read ``[...]`` as a character class, so ``db[1]`` would select ``db1``; brackets are
+    literal here (AI review on #45).
+    """
+    body = "".join(".*" if ch == "*" else "." if ch == "?" else re.escape(ch) for ch in pattern.casefold())
+    return re.compile(body, re.DOTALL)
+
+
 def _address(text: Any) -> Address | None:
     try:
         return ipaddress.ip_address(str(text).strip())
@@ -119,11 +129,12 @@ class HostRule:
                 return address is not None and any(_address(v) == address for v in self.values)
             return text.casefold() in {v.casefold() for v in self.values}
         if self.match == "wildcard":
-            return any(fnmatch.fnmatchcase(text.casefold(), v.casefold()) for v in self.values)
+            return any(_wildcard(v).fullmatch(text.casefold()) for v in self.values)
         address = _address(text)
         if address is None:
             return False
         if self.match == "cidr":
+            # Containment across families is False, not an error, so a v6 host never matches a v4 network.
             return any(address in ipaddress.ip_network(v, strict=False) for v in self.values)
         for bounds in self.values:
             low, high = (_address(part) for part in bounds.split("-", 1))
