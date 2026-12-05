@@ -23,6 +23,7 @@ from __future__ import annotations
 import argparse
 import contextvars
 import io
+import ipaddress
 import json
 import os
 import re
@@ -446,6 +447,7 @@ def step_filters(ctx: Context) -> None:
         mark(ctx, "valid-filter-names", NOT_REACHED, "the refusal did not list filter names in a form this command reads; see the saved shape")
     _, failure = query(ctx, "lastSeen documented form", analysis.body("vulndetails", "cumulative", start=0, end=1, filters=[analysis.flt("lastSeen", "0:30")], version=version))
     mark(ctx, "lastseen-format", SETTLED if failure is None else CONTRADICTED)
+    _ip_filter(ctx, version)
     parsed = compat.version_tuple(version)
     if parsed is None or parsed < analysis.WAS_FILTER_FROM:
         mark(ctx, "wasvuln-filter", NOT_REACHED, "version below 6.2 or unreadable: the filter is not sent")
@@ -453,6 +455,36 @@ def step_filters(ctx: Context) -> None:
         ok = any(line.operation == "analysis" and line.status.startswith("HTTP") for line in ctx.lines)
         mark(ctx, "wasvuln-filter", SETTLED if ok else NOT_REACHED, "every cumulative query above carried it")
     mark(ctx, "accepted-default", NOT_REACHED, "the transport sends acceptRiskStatus=all on every query (req-tenable-transport-9), so the default cannot be observed; compare in the query UI")
+
+
+def _ip_filter(ctx: Context, version: Any) -> None:
+    """Whether the ip filter takes the CIDR and range forms a host selector would send (req-tenable-scope-10; tenable Q93).
+
+    One observed address is asked for as a host-length block and as a one-address range; each form is settled only
+    when the query is accepted, returns records, and every record carries that address. The address is never printed.
+    """
+    reply, _ = query(ctx, "ip filter sample", analysis.body("vulndetails", "cumulative", start=0, end=1, version=version))
+    sample = next((str(r.get("ip")) for r in results_of(reply) if r.get("ip")), None)
+    try:
+        address = ipaddress.ip_address(sample) if sample else None
+    except ValueError:
+        address = None
+    if address is None:
+        for name in ("ip-filter-cidr", "ip-filter-range"):
+            mark(ctx, name, NOT_REACHED, "no record with a readable ip to ask for")
+        return
+    forms = {"ip-filter-cidr": f"{address}/{address.max_prefixlen}", "ip-filter-range": f"{address}-{address}"}
+    for name, value in forms.items():
+        reply, failure = query(ctx, f"{name} form", analysis.body("vulndetails", "cumulative", start=0, end=PAGE, filters=[analysis.flt("ip", value)], version=version))
+        records = results_of(reply)
+        if failure is not None:
+            mark(ctx, name, CONTRADICTED, "the filter was refused")
+        elif not records:
+            mark(ctx, name, CONTRADICTED, "accepted, but no record came back for an address that has one")
+        elif any(str(r.get("ip")) != str(address) for r in records):
+            mark(ctx, name, CONTRADICTED, f"accepted, but {sum(str(r.get('ip')) != str(address) for r in records)} of {len(records)} records carry another address")
+        else:
+            mark(ctx, name, SETTLED, f"{len(records)} record(s), all on the asked address")
 
 
 def step_rank(ctx: Context) -> None:

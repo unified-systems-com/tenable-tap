@@ -3,6 +3,8 @@
   "assumptions": [
     {"id": "paging-offsets", "acid": "req-tenable-response-contract-7", "claim": "An analysis page asked for [0, N) returns at most N records, with offsets sent both at the request root (documentation) and inside query (pyTenable)."},
     {"id": "wasvuln-filter", "acid": "req-tenable-transport-7", "claim": "On Security Center 6.2 and later, wasVuln=excludeWas is accepted as a filter."},
+    {"id": "ip-filter-cidr", "acid": "req-tenable-scope-10", "claim": "The ip filter takes a CIDR block and returns exactly the records whose ip lies in it (checked with one observed address as a host-length block)."},
+    {"id": "ip-filter-range", "acid": "req-tenable-scope-10", "claim": "The ip filter takes a low-high range and returns exactly the records whose ip lies in it (checked with one observed address as a one-address range)."},
     {"id": "lastseen-format", "acid": "req-tenable-response-contract-7", "claim": "The lastSeen filter takes the documented <minDaysBack>:<maxDaysBack> form."},
     {"id": "valid-filter-names", "acid": "req-tenable-scope", "claim": "A query with an unknown filter is refused with a message listing the valid filter names, which include repositoryIDs, pluginID, port, protocol, severity, familyID, exploitAvailable, cveID, asset, recastRiskStatus and lastSeen."},
     {"id": "host-uniqueness", "acid": "req-tenable-findings-11", "claim": "Every vulndetails record carries hostUniqueness (or uniqueness before 5.14), naming only fields from the known set."},

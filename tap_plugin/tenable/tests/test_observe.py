@@ -74,6 +74,10 @@ def analysis(sent):
     if "tapProbeUnknownFilter" in names:
         return raw(403, json.dumps({"error_code": 146, "error_msg": FILTERS_MSG}))
     tool = query["tool"]
+    asked = {f["filterName"]: f["value"] for f in query["filters"]}.get("ip")
+    if tool == "vulndetails" and asked is not None:
+        # Security Center answers only the forms it documents, for the one address the fake holds.
+        return ok({"results": [finding()]}) if asked in (f"{IP}/32", f"{IP}-{IP}") else ok({"results": []})
     if tool == "vulndetails":
         return ok({"totalRecords": "2", "returnedRecords": 2, "results": [finding(), finding("10863")]})
     if tool == "sumid":
@@ -291,6 +295,7 @@ def test_the_ledger_names_every_assumption_and_each_gets_a_verdict(secrets, home
     assert verdicts["valid-filter-names"] == observe.SETTLED
     assert verdicts["host-uniqueness"] == observe.SETTLED
     assert verdicts["accepted-default"] == observe.NOT_REACHED
+    assert verdicts["ip-filter-cidr"] == observe.SETTLED and verdicts["ip-filter-range"] == observe.SETTLED
     for entry in ledger:
         assert entry["id"] in report
 
@@ -510,3 +515,21 @@ def test_two_runs_in_one_second_get_separate_directories(secrets, home, monkeypa
     for _ in range(2):
         observe_main(["--key", "sc-one"], stdout=io.StringIO(), out_root=home, secrets=secrets, transport=instance(), sleep=no_sleep())
     assert sorted(p.name for p in (home / observe.RECORDINGS_DIRNAME).iterdir()) == ["sc-one-20261113T050000Z", "sc-one-20261113T050000Z-2"]
+
+
+@pytest.mark.spec("req-tenable-scope-10")
+def test_an_ip_filter_that_returns_other_addresses_is_contradicted_and_the_address_is_never_printed(secrets, home):
+    adapter = instance()
+    original = adapter.routes[("POST", "/rest/analysis")]
+
+    def loose(sent):
+        names = {f["filterName"] for f in sent.body["query"]["filters"]}
+        if "ip" in names:
+            return ok({"results": [finding(), finding(ip="10.99.99.99")]})
+        return original(sent)
+
+    adapter.routes[("POST", "/rest/analysis")] = loose
+    report, run_dir = observe_run(secrets, home, adapter)
+    verdicts = {e["id"]: e["verdict"] for e in json.loads((run_dir / "shapes.json").read_text())["ledger"]}
+    assert verdicts["ip-filter-cidr"] == observe.CONTRADICTED and verdicts["ip-filter-range"] == observe.CONTRADICTED
+    assert IP not in report and "10.99.99.99" not in report
