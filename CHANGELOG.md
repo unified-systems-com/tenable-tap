@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.3.7](https://github.com/unified-systems-com/tenable-tap/compare/v0.3.6...v0.3.7) (2026-12-05)
+
+
+### Features
+
+* warn and count values too long for another plugin's column (Q91a) ([dd3d3d1](https://github.com/unified-systems-com/tenable-tap/commit/dd3d3d144cedc38e75160b102d2f1ce8044e1b7f))
+* warn and count values too long for another plugin's column (Q91a) ([0356705](https://github.com/unified-systems-com/tenable-tap/commit/0356705c735093c2fa9735393de7c20ea3aff046))
+
 ## [0.3.6](https://github.com/unified-systems-com/tenable-tap/compare/v0.3.5...v0.3.6) (2026-12-05)
 
 
