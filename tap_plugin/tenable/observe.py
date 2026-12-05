@@ -472,21 +472,23 @@ def _ip_filter(ctx: Context, version: Any) -> None:
         for name in ("ip-filter-cidr", "ip-filter-range"):
             mark(ctx, name, NOT_REACHED, "no record with a readable ip to ask for")
         return
-    expected = {_result_key(r) for r in baseline if _ip(r) == address}
+    # A multiset over the result's whole identity as returned, so two results sharing plugin, port and protocol (in two
+    # repositories, or repeated) are both expected back (AI review on #47).
+    expected = Counter(_result_key(r) for r in baseline if _ip(r) == address)
     forms = {"ip-filter-cidr": f"{address}/{address.max_prefixlen}", "ip-filter-range": f"{address}-{address}"}
     for name, value in forms.items():
         reply, failure = query(ctx, f"{name} form", analysis.body("vulndetails", "cumulative", start=0, end=PAGE, filters=[analysis.flt("ip", value)], version=version))
         records = results_of(reply)
         others = sum(_ip(r) != address for r in records)
-        missing = len(expected - {_result_key(r) for r in records})
+        missing = sum((expected - Counter(_result_key(r) for r in records)).values())
         if failure is not None:
             mark(ctx, name, CONTRADICTED, "the filter was refused")
         elif others:
             mark(ctx, name, CONTRADICTED, f"accepted, but {others} of {len(records)} records carry another address")
         elif missing:
-            mark(ctx, name, CONTRADICTED, f"accepted, but {missing} of the {len(expected)} results the unfiltered page holds for the address did not come back")
+            mark(ctx, name, CONTRADICTED, f"accepted, but {missing} of the {expected.total()} results the unfiltered page holds for the address did not come back")
         else:
-            mark(ctx, name, SETTLED, f"{len(records)} record(s), all on the asked address, including all {len(expected)} the unfiltered page holds for it")
+            mark(ctx, name, SETTLED, f"{len(records)} record(s), all on the asked address, including all {expected.total()} the unfiltered page holds for it")
 
 
 def _ip(record: dict[str, Any]) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
@@ -497,8 +499,10 @@ def _ip(record: dict[str, Any]) -> ipaddress.IPv4Address | ipaddress.IPv6Address
         return None
 
 
-def _result_key(record: dict[str, Any]) -> tuple[str, str, str]:
-    return (str(record.get("pluginID")), str(record.get("port")), str(record.get("protocol")))
+def _result_key(record: dict[str, Any]) -> tuple[str, ...]:
+    repository = record.get("repository")
+    repository_id = repository.get("id") if isinstance(repository, dict) else record.get("repositoryID")
+    return (str(repository_id), str(record.get("pluginID")), str(record.get("port")), str(record.get("protocol")), str(record.get("hostUUID")), str(record.get("uuid")))
 
 
 def step_rank(ctx: Context) -> None:

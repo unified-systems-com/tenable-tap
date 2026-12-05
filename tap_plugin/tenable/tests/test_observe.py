@@ -537,20 +537,26 @@ def test_an_ip_filter_that_returns_other_addresses_is_contradicted_and_the_addre
 
 @pytest.mark.spec("req-tenable-scope-10")
 @pytest.mark.parametrize(
-    ("answer", "verdict"),
+    ("answer", "verdict", "baseline"),
     [
-        ([finding()], observe.CONTRADICTED),  # drops a result the unfiltered page holds for the address
-        ([finding(ip="10.020.030.040"), finding("10863")], observe.CONTRADICTED),  # not an address at all
-        ([finding(), finding("10863")], observe.SETTLED),
+        ([finding()], observe.CONTRADICTED, None),  # drops a result the unfiltered page holds for the address
+        ([finding(ip="10.020.030.040"), finding("10863")], observe.CONTRADICTED, None),  # not an address at all
+        ([finding(), finding("10863")], observe.SETTLED, None),
+        # Same plugin, port and protocol in two repositories: both are expected back.
+        ([finding(), finding("10863")], observe.CONTRADICTED, [finding(), finding("10863"), finding(repository={"id": "2", "name": "b"})]),
+        ([finding(), finding("10863"), finding(repository={"id": "2", "name": "b"})], observe.SETTLED, [finding(), finding("10863"), finding(repository={"id": "2", "name": "b"})]),
     ],
 )
-def test_an_ip_filter_must_return_every_result_for_the_address(secrets, home, answer, verdict):
+def test_an_ip_filter_must_return_every_result_for_the_address(secrets, home, answer, verdict, baseline):
     adapter = instance()
     original = adapter.routes[("POST", "/rest/analysis")]
 
     def answering(sent):
-        if "ip" in {f["filterName"] for f in sent.body["query"]["filters"]}:
+        query = sent.body["query"]
+        if "ip" in {f["filterName"] for f in query["filters"]}:
             return ok({"results": answer})
+        if baseline is not None and query["tool"] == "vulndetails":
+            return ok({"results": baseline})
         return original(sent)
 
     adapter.routes[("POST", "/rest/analysis")] = answering
