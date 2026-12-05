@@ -33,6 +33,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from tap_plugin.tenable.analysis import flt
+from tap_plugin.tenable.identity import HOST_UNIQUENESS_COLUMNS
 
 SCOPE, NON_RESOLVING, WINDOW, SAFETY = "scope", "non-resolving", "window", "safety"
 DOCUMENTED, ASSUMED = "documented", "assumed"
@@ -86,8 +87,8 @@ HOST_SELECTOR_FIELDS: dict[str, tuple[str, ...]] = {
     "agent_uuid": ("exact",),
     "operating_system": ("exact", "wildcard"),
 }
-#: The stored host-key column each hostUniqueness name stands for (identity.HOST_UNIQUENESS_COLUMNS, inverted for lookup).
-_UNIQUENESS_FIELD = {"ip": "ip", "dnsName": "dns_name", "netbiosName": "netbios_name", "macAddress": "mac_address", "uuid": "agent_uuid", "hostUUID": "host_uuid"}
+#: The stored host-key column each hostUniqueness name stands for, from the one table host keys are built from.
+_UNIQUENESS_FIELD = {name: column for name, column in HOST_UNIQUENESS_COLUMNS.items() if column in HOST_SELECTOR_FIELDS}
 
 Address = ipaddress.IPv4Address | ipaddress.IPv6Address
 
@@ -124,8 +125,8 @@ class HostRule:
             return False
         if self.match == "cidr":
             return any(address in ipaddress.ip_network(v, strict=False) for v in self.values)
-        for value in self.values:
-            low, high = (_address(part) for part in value.split("-", 1))
+        for bounds in self.values:
+            low, high = (_address(part) for part in bounds.split("-", 1))
             if low is not None and high is not None and low.version == address.version and low <= address <= high:
                 return True
         return False
@@ -146,7 +147,8 @@ def _host_rules(rules: list[dict[str, Any]]) -> tuple[HostRule, ...]:
             raise ScopeError(f"scope.hosts rule {number}: field must be one of {', '.join(HOST_SELECTOR_FIELDS)}")
         if match not in HOST_SELECTOR_FIELDS[name]:
             raise ScopeError(f"scope.hosts rule {number}: {name} takes match {', '.join(HOST_SELECTOR_FIELDS[name])}")
-        if not isinstance(values, list) or not values or not all(isinstance(v, str) and v for v in values):
+        # A value is checked as it will be applied, stripped, so whitespace alone is refused (AI review on #45).
+        if not isinstance(values, list) or not values or not all(isinstance(v, str) and v.strip() for v in values):
             raise ScopeError(f"scope.hosts rule {number}: values must be a non-empty list of non-empty strings")
         for value in values:
             if name == "ip" and match == "exact" and _address(value) is None:

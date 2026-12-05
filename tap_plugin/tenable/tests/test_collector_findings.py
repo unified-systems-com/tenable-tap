@@ -391,6 +391,21 @@ class TestResolution:
         states = {f.ip: (f.state, f.resolution_source) for f in TenableFinding.objects.all()}
         assert states == {"10.0.0.5": ("resolved", "not_reported"), "10.0.0.6": ("current", None)}
 
+    @pytest.mark.spec("req-tenable-scope-8")
+    @pytest.mark.spec("req-tenable-scope-9")
+    def test_a_dns_name_selector_writes_and_resolves_by_the_same_field(self, tmp_path, monkeypatch):
+        write_envelope(tmp_path, envelope_payload("sc-one"))
+        install_secrets(monkeypatch, tmp_path, collector_module)
+        console = Console()
+        console.views["cumulative"] = [record(), record(ip="10.0.0.6", dnsName="db01.lab.example")]
+        run(monkeypatch, console)
+        write_envelope(tmp_path, envelope_payload("sc-one", scope={"hosts": [{"field": "dns_name", "match": "wildcard", "values": ["*.CORP.example"]}]}))
+        install_secrets(monkeypatch, tmp_path, collector_module)
+        console.views["cumulative"] = [record(ip="10.0.0.6", dnsName="db01.lab.example")]
+        run(monkeypatch, console)
+        states = {f.dns_name: (f.state, f.resolution_source) for f in TenableFinding.objects.all()}
+        assert states == {"web01.corp.example": ("resolved", "not_reported"), "db01.lab.example": ("current", None)}
+
     @pytest.mark.spec("req-tenable-scope-9")
     def test_a_selector_on_a_field_outside_the_host_key_resolves_nothing_by_absence(self, tmp_path, monkeypatch):
         write_envelope(tmp_path, envelope_payload("sc-one"))

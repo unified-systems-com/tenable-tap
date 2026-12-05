@@ -201,6 +201,7 @@ class TestHostSelectorCovers:
         ({"field": "host_uuid", "match": "wildcard", "values": ["a*"]}, "takes match"),
         ({"field": "os", "match": "exact", "values": ["x"]}, "field must be"),
         ({"field": "dns_name", "match": "exact", "values": []}, "non-empty"),
+        ({"field": "dns_name", "match": "exact", "values": ["   "]}, "non-empty"),
     ],
 )
 def test_a_host_rule_that_cannot_be_applied_refuses_without_echoing_it(rule, message):
@@ -222,3 +223,12 @@ def test_a_host_rule_that_cannot_be_applied_refuses_without_echoing_it(rule, mes
 def test_the_settings_schema_refuses_a_malformed_host_rule(rule):
     with pytest.raises(cred.SettingsError):
         cred.settings_from({"network_name": "corp", "scope": {"hosts": [rule]}, "scan_result_window_days": 30, "feed_stale_days": 7, "detail_concurrency": 1})
+
+
+def test_every_selector_field_is_a_host_field_the_write_and_the_store_both_carry():
+    # The write path tests keyed.host_fields and the resolve path a stored finding row; both are named by HOST_FIELDS.
+    from tap_plugin.tenable.collectors.tenable_collector.results import HOST_FIELDS
+    from tap_plugin.tenable.identity import HOST_UNIQUENESS_COLUMNS
+
+    assert set(scope.HOST_SELECTOR_FIELDS) <= set(HOST_FIELDS)
+    assert set(HOST_UNIQUENESS_COLUMNS.values()) - {"repository_id"} <= set(scope.HOST_SELECTOR_FIELDS)
