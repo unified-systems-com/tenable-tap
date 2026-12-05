@@ -22,6 +22,7 @@ WARNING_CODES = (
     "RECONCILE_NOT_ARMED",
     "INVENTORY_NOT_VISIBLE",
     "KEY_VALUE_CUT",
+    "FOREIGN_VALUE_TOO_LONG",
 )
 
 #: Every counter a run may record, from the same table.
@@ -34,6 +35,7 @@ COUNTER_NAMES = (
     "duplicate_assertions",
     "fields_truncated",
     "key_values_cut",
+    "foreign_values_too_long",
     "facts_refused",
     "cve_disagreements",
     "possibly_truncated",

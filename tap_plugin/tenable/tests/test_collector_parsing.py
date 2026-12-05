@@ -134,6 +134,13 @@ class TestPackageLink:
         assert (row.parse_state, row.package_observations, row.truncated_fields) == ("parser_failed", None, ["plugin_text"])
         assert not live("FOUND_IN_PACKAGE__tenable").exists() and last.counters["fields_truncated"] == 1
 
+    @pytest.mark.spec("req-tenable-response-contract-9")
+    def test_a_package_name_too_long_for_computing_core_links_nothing_and_is_warned(self, secrets, monkeypatch):
+        long_name = "openssl" + "x" * 300
+        last = run(monkeypatch, package_console(text=DEB_OUTPUT.replace("openssl_", f"{long_name}_")))
+        assert last.conclusion != "failed" and not Package.objects.exists()
+        assert {"code": "FOREIGN_VALUE_TOO_LONG"} in last.warnings and last.counters["foreign_values_too_long"] >= 1
+
     @pytest.mark.spec("req-tenable-package-link-1")
     def test_output_naming_one_package_twice_links_it_once(self, secrets, monkeypatch):
         twice = DEB_OUTPUT.replace("</plugin_output>", "  - Installed package : openssl_1.1.1f-1ubuntu2.16\n  - Fixed package     : openssl_1.1.1f-1ubuntu2.17\n</plugin_output>")

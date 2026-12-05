@@ -23,6 +23,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
+from tap_plugin.tenable import foreign
 from tap_plugin.tenable.collectors.tenable_collector import inventory
 from tap_plugin.tenable.identity import neutral_key
 
@@ -33,15 +34,13 @@ PACKAGE = "computing_core__package"
 CARRIES = "CARRIES_COMPLIANCE_FINDING__compliance_core"
 CONCERNS = "CONCERNS_COMPLIANCE_VULNERABILITY__compliance_core"
 DETAILS = "DETAILS_COMPLIANCE_FINDING__tenable"
-#: The record's vuln_id column; a longer id gets no record, no edge and no neutral finding.
-VULN_ID_MAX = 128
-_VECTOR_MAX = 255
 _CVSS_SOURCE = "NVD, as returned by Tenable"
 _CVSS_FIELDS = ("cvss_score", "cvss_vector", "cvss_version", "cvss_source")
 
 
-def usable(cve: str) -> bool:
-    return len(cve) <= VULN_ID_MAX
+def usable(cve: str, misses: set[foreign.TooLong] | None = None) -> bool:
+    """Whether the id fits the record's vuln_id column; a longer id gets no record, no edge and no neutral finding."""
+    return foreign.fits(cve, VULNERABILITY, "vuln_id", misses)
 
 
 def label(fields: dict[str, Any]) -> str:
@@ -49,7 +48,7 @@ def label(fields: dict[str, Any]) -> str:
     return fields.get("dns_name") or fields.get("ip") or fields["host_key"][:12]
 
 
-def score(plugin: dict[str, Any]) -> dict[str, Any] | None:
+def score(plugin: dict[str, Any], misses: set[foreign.TooLong] | None = None) -> dict[str, Any] | None:
     """The plugin's CVSS v3 base score, else its v2, as the record's cvss fields; None when it carries neither."""
     for score_field, vector_field, version in (("cvss_v3_base_score", "cvss_v3_vector", "3"), ("base_score", "cvss_vector", "2.0")):
         try:
@@ -59,7 +58,7 @@ def score(plugin: dict[str, Any]) -> dict[str, Any] | None:
         if not 0 <= value <= 10:
             continue
         vector = plugin.get(vector_field)
-        vector = vector if isinstance(vector, str) and vector and len(vector) <= _VECTOR_MAX else None
+        vector = vector if isinstance(vector, str) and vector and foreign.fits(vector, VULNERABILITY, "cvss_vector", misses) else None
         if vector is not None and vector.startswith("CVSS:"):
             version = vector.split("/", 1)[0].removeprefix("CVSS:") or version
         return {"cvss_score": value, "cvss_vector": vector, "cvss_version": version, "cvss_source": _CVSS_SOURCE}
@@ -146,7 +145,7 @@ def emit(out: Any, instance_key: str, tag: str, repository_id: str, open_: dict[
         ref = f"{tag}:neutral:{repository_id}:{number}"
         _note_host(out, ref, exposure.host_key)
         key = {"source": SOURCE, "source_key": neutral_key(instance_key, exposure.host_key, exposure.cve)}
-        fields: dict[str, Any] = {**key, "name": f"{exposure.cve} on {exposure.label}"[:255], "summary": exposure.severity[1] if exposure.severity else "", "status": "open"}
+        fields: dict[str, Any] = {**key, "name": foreign.cut(f"{exposure.cve} on {exposure.label}", NEUTRAL, "name", out.foreign), "summary": exposure.severity[1] if exposure.severity else "", "status": "open"}
         if exposure.first_seen is not None:
             fields["first_detected_at"] = datetime.fromtimestamp(exposure.first_seen, UTC).isoformat()
         out.nodes.append(inventory.envelope(ref, NEUTRAL, fields["name"], fields, dims))
@@ -163,7 +162,7 @@ def emit(out: Any, instance_key: str, tag: str, repository_id: str, open_: dict[
         out.edges.append(inventory.edge_to_key(f"{ref}:concerns", CONCERNS, ref, VULNERABILITY, {"vuln_id": exposure.cve}))
     for number, ((host, cve), name) in enumerate(sorted(resolved.items())):
         key = {"source": SOURCE, "source_key": neutral_key(instance_key, host, cve)}
-        fields = {**key, "name": f"{cve} on {name}"[:255], "status": "resolved"}
+        fields = {**key, "name": foreign.cut(f"{cve} on {name}", NEUTRAL, "name", out.foreign), "status": "resolved"}
         ref = f"{tag}:neutral-resolved:{repository_id}:{number}"
         _note_host(out, ref, host)
         out.nodes.append(inventory.envelope(ref, NEUTRAL, fields["name"], fields, dims))
