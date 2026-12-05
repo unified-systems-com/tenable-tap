@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.3.5](https://github.com/unified-systems-com/tenable-tap/compare/v0.3.4...v0.3.5) (2026-12-05)
+
+
+### Features
+
+* host selector in the run scope, for reloading chosen hosts ([ba1fc50](https://github.com/unified-systems-com/tenable-tap/commit/ba1fc50bc35013d158c9b28deffeaa8442e3cd6b))
+* host selector in the run scope, for reloading chosen hosts ([700ea9c](https://github.com/unified-systems-com/tenable-tap/commit/700ea9c81e3bcd2b36ad08c405c229c2e526c332))
+
+
+### Bug Fixes
+
+* host wildcards take only * and ?; pin mixed-family ip matches ([bb81a51](https://github.com/unified-systems-com/tenable-tap/commit/bb81a51b9198c8007661eadf63f731ee5a8cd742))
+* refuse whitespace-only host values; tie the selector to the host-key table ([d8e1315](https://github.com/unified-systems-com/tenable-tap/commit/d8e1315e5da2f5443dc3108bd1793792a5875013))
+
 ## [0.3.4](https://github.com/unified-systems-com/tenable-tap/compare/v0.3.3...v0.3.4) (2026-12-04)
 
 
