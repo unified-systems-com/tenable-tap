@@ -125,3 +125,100 @@ def test_every_settings_option_has_a_row_and_every_row_a_settings_option():
 )
 def test_each_option_encodes_as_documented(options, expected):
     assert filters_of(options) == expected
+
+
+@pytest.mark.spec("req-tenable-scope-8")
+class TestHostSelector:
+    def rule(self, field, match, *values):
+        return scope.build({"hosts": [{"field": field, "match": match, "values": list(values)}]})
+
+    @pytest.mark.parametrize(
+        ("field", "match", "values", "host", "selected"),
+        [
+            ("ip", "exact", ["10.0.0.5"], {"ip": "10.0.0.5"}, True),
+            ("ip", "exact", ["10.0.0.5"], {"ip": "10.0.0.6"}, False),
+            ("ip", "exact", ["2001:db8::1"], {"ip": "2001:DB8:0::1"}, True),
+            ("ip", "cidr", ["10.0.0.0/30", "192.168.0.0/16"], {"ip": "192.168.4.4"}, True),
+            ("ip", "cidr", ["10.0.0.0/30"], {"ip": "10.0.0.4"}, False),
+            ("ip", "range", ["10.0.0.5-10.0.0.9"], {"ip": "10.0.0.9"}, True),
+            ("ip", "range", ["10.0.0.5-10.0.0.9"], {"ip": "10.0.0.10"}, False),
+            ("ip", "cidr", ["10.0.0.0/8"], {"ip": "not an address"}, False),
+            ("dns_name", "wildcard", ["*.corp.example"], {"dns_name": "Web01.CORP.example"}, True),
+            ("dns_name", "wildcard", ["*.corp.example"], {"dns_name": "web01.lab.example"}, False),
+            ("dns_name", "exact", ["web01.corp.example"], {"dns_name": None}, False),
+            ("operating_system", "wildcard", ["*windows*"], {"operating_system": "Microsoft Windows Server 2022"}, True),
+            ("agent_uuid", "exact", ["ABC-1"], {"agent_uuid": "abc-1"}, True),
+        ],
+    )
+    def test_each_match_selects_the_hosts_it_names(self, field, match, values, host, selected):
+        assert self.rule(field, match, *values).selects(host) is selected
+
+    def test_every_rule_must_hold(self):
+        applied = scope.build({"hosts": [{"field": "ip", "match": "cidr", "values": ["10.0.0.0/24"]}, {"field": "dns_name", "match": "wildcard", "values": ["web*"]}]})
+        assert applied.selects({"ip": "10.0.0.5", "dns_name": "web01"})
+        assert not applied.selects({"ip": "10.0.0.5", "dns_name": "db01"})
+
+    def test_no_selector_selects_every_host(self):
+        assert scope.build({}).selects({})
+
+    def test_it_is_a_scope_filter_recorded_as_client_side(self):
+        applied = scope.build({"hosts": [{"field": "ip", "match": "cidr", "values": ["10.0.0.0/24"]}]})
+        assert applied.incremental is False and applied.filters == []
+        assert applied.record()["client_side"] == {"hosts": [{"field": "ip", "match": "cidr", "values": ["10.0.0.0/24"]}]}
+
+
+@pytest.mark.spec("req-tenable-scope-9")
+class TestHostSelectorCovers:
+    applied = scope.build({"hosts": [{"field": "ip", "match": "cidr", "values": ["10.0.0.0/24"]}]})
+
+    def stored(self, ip, uniqueness):
+        return {"repository_id": "1", "plugin_id": "19506", "port": "443", "protocol": "6", "ip": ip, "host_uniqueness": uniqueness}
+
+    def test_a_selected_host_keyed_on_the_field_is_covered(self):
+        assert self.applied.covers(self.stored("10.0.0.5", "repositoryID,ip,dnsName"))
+
+    def test_a_host_outside_the_selector_is_not(self):
+        assert not self.applied.covers(self.stored("10.0.1.5", "repositoryID,ip"))
+
+    def test_a_host_not_keyed_on_the_field_is_never_covered(self):
+        # The address can move while the uuid-keyed host keeps its key, so absence from this read proves nothing.
+        assert not self.applied.covers(self.stored("10.0.0.5", "repositoryID,hostUUID"))
+
+    def test_a_field_no_host_key_holds_never_covers(self):
+        applied = scope.build({"hosts": [{"field": "operating_system", "match": "wildcard", "values": ["*"]}]})
+        assert not applied.covers({**self.stored("10.0.0.5", "repositoryID,ip"), "operating_system": "Linux"})
+
+
+@pytest.mark.spec("req-tenable-scope-5")
+@pytest.mark.parametrize(
+    ("rule", "message"),
+    [
+        ({"field": "ip", "match": "cidr", "values": ["10.0.0.0/99"]}, "not a network"),
+        ({"field": "ip", "match": "range", "values": ["10.0.0.9-10.0.0.1"]}, "low-high"),
+        ({"field": "ip", "match": "range", "values": ["10.0.0.1-2001:db8::1"]}, "low-high"),
+        ({"field": "ip", "match": "exact", "values": ["10.0.0.999"]}, "not an IP"),
+        ({"field": "ip", "match": "wildcard", "values": ["10.*"]}, "takes match"),
+        ({"field": "host_uuid", "match": "wildcard", "values": ["a*"]}, "takes match"),
+        ({"field": "os", "match": "exact", "values": ["x"]}, "field must be"),
+        ({"field": "dns_name", "match": "exact", "values": []}, "non-empty"),
+    ],
+)
+def test_a_host_rule_that_cannot_be_applied_refuses_without_echoing_it(rule, message):
+    with pytest.raises(scope.ScopeError, match=message) as raised:
+        scope.build({"hosts": [rule]})
+    for value in rule["values"]:
+        assert value not in str(raised.value)
+
+
+@pytest.mark.parametrize(
+    "rule",
+    [
+        {"field": "os", "match": "exact", "values": ["a"]},
+        {"field": "dns_name", "match": "regex", "values": ["a"]},
+        {"field": "dns_name", "match": "exact", "values": [""]},
+        {"field": "dns_name", "match": "exact", "values": ["a"], "extra": 1},
+    ],
+)
+def test_the_settings_schema_refuses_a_malformed_host_rule(rule):
+    with pytest.raises(cred.SettingsError):
+        cred.settings_from({"network_name": "corp", "scope": {"hosts": [rule]}, "scan_result_window_days": 30, "feed_stale_days": 7, "detail_concurrency": 1})

@@ -366,6 +366,44 @@ class TestResolution:
         run(monkeypatch, console)
         assert {f.ip: (f.state, f.resolution_source) for f in TenableFinding.objects.all()} == {"10.0.0.5": ("current", None), "10.0.0.6": ("resolved", "tenable_mitigated")}
 
+    @pytest.mark.spec("req-tenable-scope-8")
+    def test_a_host_selector_writes_only_the_hosts_it_names(self, tmp_path, monkeypatch):
+        write_envelope(tmp_path, envelope_payload("sc-one", scope={"hosts": [{"field": "ip", "match": "cidr", "values": ["10.0.0.0/30", "10.0.0.4/30"]}]}))
+        install_secrets(monkeypatch, tmp_path, collector_module)
+        console = Console()
+        console.views["cumulative"] = [record(), record(ip="10.0.1.6", dnsName="b.corp.example")]
+        done = run(monkeypatch, console)
+        assert [f.ip for f in TenableFinding.objects.all()] == ["10.0.0.5"]
+        assert [h.ip for h in TenableObservedHost.objects.all()] == ["10.0.0.5"]
+        assert done.node.applied_filter["client_side"]["hosts"][0]["values"] == ["10.0.0.0/30", "10.0.0.4/30"] and done.node.applied_filter["incremental"] is False
+
+    @pytest.mark.spec("req-tenable-scope-9")
+    def test_a_host_selected_reload_resolves_only_selected_hosts_keyed_on_the_field(self, tmp_path, monkeypatch):
+        write_envelope(tmp_path, envelope_payload("sc-one"))
+        install_secrets(monkeypatch, tmp_path, collector_module)
+        console = Console()
+        console.views["cumulative"] = [record(), record(ip="10.0.0.6", dnsName="b.corp.example")]
+        run(monkeypatch, console)
+        write_envelope(tmp_path, envelope_payload("sc-one", scope={"hosts": [{"field": "ip", "match": "range", "values": ["10.0.0.5-10.0.0.5"]}]}))
+        install_secrets(monkeypatch, tmp_path, collector_module)
+        console.views["cumulative"] = []
+        run(monkeypatch, console)
+        states = {f.ip: (f.state, f.resolution_source) for f in TenableFinding.objects.all()}
+        assert states == {"10.0.0.5": ("resolved", "not_reported"), "10.0.0.6": ("current", None)}
+
+    @pytest.mark.spec("req-tenable-scope-9")
+    def test_a_selector_on_a_field_outside_the_host_key_resolves_nothing_by_absence(self, tmp_path, monkeypatch):
+        write_envelope(tmp_path, envelope_payload("sc-one"))
+        install_secrets(monkeypatch, tmp_path, collector_module)
+        console = Console()
+        console.views["cumulative"] = [record(uniqueness="repositoryID,hostUUID")]
+        run(monkeypatch, console)
+        write_envelope(tmp_path, envelope_payload("sc-one", scope={"hosts": [{"field": "ip", "match": "exact", "values": ["10.0.0.5"]}]}))
+        install_secrets(monkeypatch, tmp_path, collector_module)
+        console.views["cumulative"] = []
+        run(monkeypatch, console)
+        assert (finding().state, finding().resolution_source) == ("current", None)
+
     @pytest.mark.spec("req-tenable-states-8")
     @pytest.mark.spec("req-tenable-findings-12")
     def test_a_host_uniqueness_change_resolves_nothing_then_resolves_the_old_keys_as_identity_changed(self, secrets, monkeypatch):

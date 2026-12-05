@@ -11,6 +11,11 @@ has a kind:
 - **window**: excludes findings that are still open. Same consequence as non-resolving.
 - **safety**: a ceiling, not a filter; reaching it marks the repository possibly truncated.
 
+``hosts`` is a host selector applied to each record after the read (req-tenable-scope-8): rules over the
+host fields every result carries. It is a scope filter for a stored finding only where every field it
+selects on is part of that finding's host key; elsewhere the finding was not tested, so it keeps what it had
+(req-tenable-scope-9).
+
 Fail closed: an option this table does not know is refused before any read (req-tenable-scope-5);
 the envelope schema already refuses unknown keys, so that path is a second guard.
 
@@ -21,7 +26,9 @@ reports whether Security Center accepted it.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+import fnmatch
+import ipaddress
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -69,6 +76,95 @@ def _has_cve(value: bool) -> str:
     return "*"
 
 
+#: Host fields a selector may name, as the finding and observed host store them, and the matches each takes.
+HOST_SELECTOR_FIELDS: dict[str, tuple[str, ...]] = {
+    "ip": ("exact", "cidr", "range"),
+    "dns_name": ("exact", "wildcard"),
+    "netbios_name": ("exact", "wildcard"),
+    "mac_address": ("exact", "wildcard"),
+    "host_uuid": ("exact",),
+    "agent_uuid": ("exact",),
+    "operating_system": ("exact", "wildcard"),
+}
+#: The stored host-key column each hostUniqueness name stands for (identity.HOST_UNIQUENESS_COLUMNS, inverted for lookup).
+_UNIQUENESS_FIELD = {"ip": "ip", "dnsName": "dns_name", "netbiosName": "netbios_name", "macAddress": "mac_address", "uuid": "agent_uuid", "hostUUID": "host_uuid"}
+
+Address = ipaddress.IPv4Address | ipaddress.IPv6Address
+
+
+def _address(text: Any) -> Address | None:
+    try:
+        return ipaddress.ip_address(str(text).strip())
+    except ValueError:
+        return None
+
+
+@dataclass(frozen=True)
+class HostRule:
+    """One rule of a host selector: the field, how it matches, and the values, any of which matches."""
+
+    field: str
+    match: str
+    values: tuple[str, ...]
+
+    def matches(self, value: Any) -> bool:
+        """Whether a host's value of this field satisfies the rule. A host without the field never does."""
+        if value is None or value == "":
+            return False
+        text = str(value)
+        if self.match == "exact":
+            if self.field == "ip":
+                address = _address(text)
+                return address is not None and any(_address(v) == address for v in self.values)
+            return text.casefold() in {v.casefold() for v in self.values}
+        if self.match == "wildcard":
+            return any(fnmatch.fnmatchcase(text.casefold(), v.casefold()) for v in self.values)
+        address = _address(text)
+        if address is None:
+            return False
+        if self.match == "cidr":
+            return any(address in ipaddress.ip_network(v, strict=False) for v in self.values)
+        for value in self.values:
+            low, high = (_address(part) for part in value.split("-", 1))
+            if low is not None and high is not None and low.version == address.version and low <= address <= high:
+                return True
+        return False
+
+    def record(self) -> dict[str, Any]:
+        return {"field": self.field, "match": self.match, "values": list(self.values)}
+
+
+def _host_rules(rules: list[dict[str, Any]]) -> tuple[HostRule, ...]:
+    """The selector's rules, checked; a value that cannot be applied refuses the run before any read (req-tenable-scope-5).
+
+    Errors name the rule's position and field, never a value.
+    """
+    out = []
+    for number, rule in enumerate(rules, 1):
+        name, match, values = rule.get("field"), rule.get("match"), rule.get("values")
+        if name not in HOST_SELECTOR_FIELDS:
+            raise ScopeError(f"scope.hosts rule {number}: field must be one of {', '.join(HOST_SELECTOR_FIELDS)}")
+        if match not in HOST_SELECTOR_FIELDS[name]:
+            raise ScopeError(f"scope.hosts rule {number}: {name} takes match {', '.join(HOST_SELECTOR_FIELDS[name])}")
+        if not isinstance(values, list) or not values or not all(isinstance(v, str) and v for v in values):
+            raise ScopeError(f"scope.hosts rule {number}: values must be a non-empty list of non-empty strings")
+        for value in values:
+            if name == "ip" and match == "exact" and _address(value) is None:
+                raise ScopeError(f"scope.hosts rule {number}: an exact ip value is not an IP address")
+            if match == "cidr":
+                try:
+                    ipaddress.ip_network(value.strip(), strict=False)
+                except ValueError:
+                    raise ScopeError(f"scope.hosts rule {number}: a cidr value is not a network") from None
+            if match == "range":
+                parts = value.split("-", 1)
+                ends = [_address(part) for part in parts] if len(parts) == 2 else [None]
+                if None in ends or ends[0].version != ends[1].version or ends[0] > ends[1]:  # type: ignore[union-attr]
+                    raise ScopeError(f"scope.hosts rule {number}: a range value is not low-high addresses of one version")
+        out.append(HostRule(name, match, tuple(v.strip() for v in values)))
+    return tuple(out)
+
+
 @dataclass(frozen=True)
 class Option:
     """One scope option: where it goes, what it lets resolution conclude, and how sure we are of its form."""
@@ -90,6 +186,8 @@ OPTIONS: tuple[Option, ...] = (
     # Exclusion is not documented server-side, so it is applied to records after the read; it still
     # names a key component, so a run that uses it can test a stored finding against it.
     Option("exclude_plugin_ids", SCOPE, None, None, key_field="plugin_id"),
+    # Applied to records after the read (req-tenable-scope-8); a scope filter only where it selects on host-key fields.
+    Option("hosts", SCOPE, None, None),
     Option("asset_ids", NON_RESOLVING, "asset", _single_asset, operator="~", evidence=ASSUMED),
     Option("min_severity", NON_RESOLVING, "severity", _severity_from),
     Option("plugin_families", NON_RESOLVING, "familyID", _ids),
@@ -109,6 +207,7 @@ class Scope:
     options: dict[str, Any]
     filters: list[dict[str, Any]] = field(default_factory=list)
     exclude_plugin_ids: frozenset[str] = frozenset()
+    host_rules: tuple[HostRule, ...] = ()
     max_records: int | None = None
     incremental_because: tuple[str, ...] = ()
 
@@ -122,6 +221,10 @@ class Scope:
         """Options set whose value format is this plugin's reading of the documentation, not yet observed."""
         return tuple(name for name in self.options if BY_NAME[name].evidence == ASSUMED)
 
+    def selects(self, host: Mapping[str, Any]) -> bool:
+        """Whether a host's fields satisfy every rule of the host selector; true when there is none (req-tenable-scope-8)."""
+        return all(rule.matches(host.get(rule.field)) for rule in self.host_rules)
+
     def covers(self, finding: dict[str, Any]) -> bool:
         """Whether a stored finding's key satisfies every scope filter, so absence from this read may count.
 
@@ -131,6 +234,13 @@ class Scope:
         for name, value in self.options.items():
             option = BY_NAME[name]
             if option.kind != SCOPE:
+                continue
+            if name == "hosts":
+                # A selected field outside the stored host key can change while the finding keeps its key, so the
+                # finding was not tested by this read and keeps what it had (req-tenable-scope-9).
+                keyed = {_UNIQUENESS_FIELD[n] for n in str(finding.get("host_uniqueness") or "").replace(" ", "").split(",") if n in _UNIQUENESS_FIELD}
+                if any(rule.field not in keyed for rule in self.host_rules) or not self.selects(finding):
+                    return False
                 continue
             stored = finding.get(option.key_field or "")
             if stored is None:
@@ -151,7 +261,10 @@ class Scope:
         return {
             "options": {name: self.options[name] for name in sorted(self.options)},
             "filters": self.filters,
-            "client_side": {"exclude_plugin_ids": sorted(self.exclude_plugin_ids)} if self.exclude_plugin_ids else {},
+            "client_side": {
+                **({"exclude_plugin_ids": sorted(self.exclude_plugin_ids)} if self.exclude_plugin_ids else {}),
+                **({"hosts": [rule.record() for rule in self.host_rules]} if self.host_rules else {}),
+            },
             "max_records": self.max_records,
             "incremental": self.incremental,
             "incremental_because": list(self.incremental_because),
@@ -179,6 +292,7 @@ def build(options: dict[str, Any] | None) -> Scope:
         options=options,
         filters=filters,
         exclude_plugin_ids=frozenset(options.get("exclude_plugin_ids", ())),
+        host_rules=_host_rules(options["hosts"]) if "hosts" in options else (),
         max_records=options.get("max_records"),
         incremental_because=tuple(because),
     )
