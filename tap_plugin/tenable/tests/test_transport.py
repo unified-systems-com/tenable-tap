@@ -337,7 +337,7 @@ class TestAnalysisAllowlist:
 
         assert {o.filter_name for o in scope.OPTIONS if o.filter_name} <= ANALYSIS_FILTERS
 
-    @pytest.mark.parametrize("name", ["ip", "dnsName", "sumid", "uuid", None])
+    @pytest.mark.parametrize("name", ["dnsName", "sumid", "uuid", "ipRange", None])
     def test_any_other_filter_is_refused_without_echoing_it(self, name):
         body = good_body()
         body["query"]["filters"] = [*body["query"]["filters"], {"filterName": name, "operator": "=", "value": "1"}]

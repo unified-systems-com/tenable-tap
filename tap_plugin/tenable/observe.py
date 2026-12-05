@@ -23,6 +23,7 @@ from __future__ import annotations
 import argparse
 import contextvars
 import io
+import ipaddress
 import json
 import os
 import re
@@ -446,6 +447,7 @@ def step_filters(ctx: Context) -> None:
         mark(ctx, "valid-filter-names", NOT_REACHED, "the refusal did not list filter names in a form this command reads; see the saved shape")
     _, failure = query(ctx, "lastSeen documented form", analysis.body("vulndetails", "cumulative", start=0, end=1, filters=[analysis.flt("lastSeen", "0:30")], version=version))
     mark(ctx, "lastseen-format", SETTLED if failure is None else CONTRADICTED)
+    _ip_filter(ctx, version)
     parsed = compat.version_tuple(version)
     if parsed is None or parsed < analysis.WAS_FILTER_FROM:
         mark(ctx, "wasvuln-filter", NOT_REACHED, "version below 6.2 or unreadable: the filter is not sent")
@@ -453,6 +455,54 @@ def step_filters(ctx: Context) -> None:
         ok = any(line.operation == "analysis" and line.status.startswith("HTTP") for line in ctx.lines)
         mark(ctx, "wasvuln-filter", SETTLED if ok else NOT_REACHED, "every cumulative query above carried it")
     mark(ctx, "accepted-default", NOT_REACHED, "the transport sends acceptRiskStatus=all on every query (req-tenable-transport-9), so the default cannot be observed; compare in the query UI")
+
+
+def _ip_filter(ctx: Context, version: Any) -> None:
+    """Whether the ip filter takes the CIDR and range forms a host selector would send (req-tenable-scope-10; tenable Q93).
+
+    One page is read unfiltered as the baseline, and one address on it is asked for as a host-length block and as a
+    one-address range. A form is settled only when the query is accepted, every record it returns is on that address,
+    and every result the baseline holds for that address (by plugin, port and protocol) came back, so a filter that
+    drops matching findings is caught as well as one that admits others. The address is never printed.
+    """
+    reply, _ = query(ctx, "ip filter baseline", analysis.body("vulndetails", "cumulative", start=0, end=PAGE, version=version))
+    baseline = results_of(reply)
+    address = next((a for a in (_ip(r) for r in baseline) if a is not None), None)
+    if address is None:
+        for name in ("ip-filter-cidr", "ip-filter-range"):
+            mark(ctx, name, NOT_REACHED, "no record with a readable ip to ask for")
+        return
+    # A multiset over the result's whole identity as returned, so two results sharing plugin, port and protocol (in two
+    # repositories, or repeated) are both expected back (AI review on #47).
+    expected = Counter(_result_key(r) for r in baseline if _ip(r) == address)
+    forms = {"ip-filter-cidr": f"{address}/{address.max_prefixlen}", "ip-filter-range": f"{address}-{address}"}
+    for name, value in forms.items():
+        reply, failure = query(ctx, f"{name} form", analysis.body("vulndetails", "cumulative", start=0, end=PAGE, filters=[analysis.flt("ip", value)], version=version))
+        records = results_of(reply)
+        others = sum(_ip(r) != address for r in records)
+        missing = sum((expected - Counter(_result_key(r) for r in records)).values())
+        if failure is not None:
+            mark(ctx, name, CONTRADICTED, "the filter was refused")
+        elif others:
+            mark(ctx, name, CONTRADICTED, f"accepted, but {others} of {len(records)} records carry another address")
+        elif missing:
+            mark(ctx, name, CONTRADICTED, f"accepted, but {missing} of the {expected.total()} results the unfiltered page holds for the address did not come back")
+        else:
+            mark(ctx, name, SETTLED, f"{len(records)} record(s), all on the asked address, including all {expected.total()} the unfiltered page holds for it")
+
+
+def _ip(record: dict[str, Any]) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
+    """A record's ip as an address, so differently spelled forms of one address compare equal."""
+    try:
+        return ipaddress.ip_address(str(record.get("ip")).strip())
+    except ValueError:
+        return None
+
+
+def _result_key(record: dict[str, Any]) -> tuple[str, ...]:
+    repository = record.get("repository")
+    repository_id = repository.get("id") if isinstance(repository, dict) else record.get("repositoryID")
+    return (str(repository_id), str(record.get("pluginID")), str(record.get("port")), str(record.get("protocol")), str(record.get("hostUUID")), str(record.get("uuid")))
 
 
 def step_rank(ctx: Context) -> None:
