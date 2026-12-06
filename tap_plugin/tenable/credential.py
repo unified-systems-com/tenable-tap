@@ -23,7 +23,7 @@ import jsonschema
 from tap.runtime_secrets import RuntimeSecretError, SecretEnvelope, load_secret_envelope
 from tap.secret_naming import SECRET_EXAMPLE_SUFFIX, SECRET_SUFFIX
 
-from tap_plugin.tenable.identity import canonical_root
+from tap_plugin.tenable.identity import canonical_root, instance_name_problem
 
 SCOPE = "tenable"
 KIND = "tenable_sc_credential"
@@ -299,6 +299,11 @@ def credential_from_envelope(envelope: SecretEnvelope) -> Credential:
     Raises CredentialError naming ``tenable:<key>`` and a reason. The reason never contains a value.
     """
     data, api_root = _validated(envelope, KIND, SCHEMA_PATH)
+    # The schema's pattern admits a name ending in a newline (a regex `$` matches before one), so the one name
+    # check the nodes use decides here too, before any request (AI review round 3 on #54).
+    problem = instance_name_problem(data["instance_name"])
+    if problem is not None:
+        raise CredentialError(envelope.qualified, problem)
     return Credential(
         qualified=envelope.qualified,
         key=envelope.key,
