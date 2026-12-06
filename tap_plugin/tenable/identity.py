@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import unicodedata
 from collections.abc import Mapping
 from urllib.parse import urlsplit
 
@@ -143,12 +144,12 @@ _KEY_CUT_DIGEST = 16
 
 def instance_name_problem(value: object) -> str | None:
     """Why ``value`` cannot be an instance name, or None when it can: a string of 1 to INSTANCE_NAME_MAX
-    characters with no control character, as the settings schema says."""
+    characters with no control character (Unicode category Cc: C0, DEL and C1), as the envelope schema says."""
     if not isinstance(value, str) or not value:
         return "the instance name is empty"
     if len(value) > INSTANCE_NAME_MAX:
         return f"the instance name is longer than {INSTANCE_NAME_MAX} characters"
-    if any(ord(c) < 0x20 or ord(c) == 0x7F for c in value):
+    if any(unicodedata.category(c) == "Cc" for c in value):
         return "the instance name holds a control character"
     return None
 

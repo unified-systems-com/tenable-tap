@@ -285,7 +285,7 @@ class TestInstanceName:
         with pytest.raises(cred.CredentialError, match="instance_name|required"):
             cred.credential_from_envelope(envelope(instance_name=None))
 
-    @pytest.mark.parametrize("name", ["", "a" * 257, "corp\nsc", "corp\x7fsc"])
+    @pytest.mark.parametrize("name", ["", "a" * 257, "corp\nsc", "corp\x7fsc", "corp\x85sc", "corp\x9fsc"])
     def test_an_unusable_name_is_refused(self, name):
         with pytest.raises(cred.CredentialError):
             cred.credential_from_envelope(envelope(instance_name=name))

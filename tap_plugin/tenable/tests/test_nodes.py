@@ -142,7 +142,7 @@ def test_every_type_refuses_an_unusable_instance_name(type_slug):
     from tap_plugin.tenable.identity import INSTANCE_NAME_MAX
 
     payload, _, _ = PAYLOADS[type_slug]
-    for key in ("", "s" * (INSTANCE_NAME_MAX + 1), "corp\nsc", "corp\tsc"):
+    for key in ("", "s" * (INSTANCE_NAME_MAX + 1), "corp\nsc", "corp\tsc", "corp\x85sc"):
         assert not create_node(type_slug, {**payload, "instance_key": key}).success, key
 
 
