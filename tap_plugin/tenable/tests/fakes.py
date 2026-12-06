@@ -104,11 +104,18 @@ DEFAULT_SETTINGS: dict[str, Any] = {"network_name": "corp", "scope": {}, "scan_r
 _SETTINGS: dict[str, dict[str, Any]] = {}
 
 
+def instance_name_for(key: str) -> str:
+    """The console name a test envelope ``key`` carries: distinct per key, and never the key itself, which core's
+    secret masker hides wherever it appears in a report."""
+    return f"Security Center {key.rsplit('-', 1)[-1]}"
+
+
 def envelope_payload(key: str = "sc-one", **data: Any) -> dict[str, Any]:
     """The envelope of one instance; any settings among ``data`` are kept for :func:`settings_for` ``key``."""
     settings = {**DEFAULT_SETTINGS, **{k: v for k, v in data.items() if k in SETTINGS_FIELDS}}
     _SETTINGS[key] = settings
-    base = {"base_url": BASE, "access_key": ACCESS, "secret_key": SECRET}
+    # Each envelope names its own console unless the test says otherwise (tenable-tap#53).
+    base = {"instance_name": instance_name_for(key), "base_url": BASE, "access_key": ACCESS, "secret_key": SECRET}
     base.update({k: v for k, v in data.items() if k not in SETTINGS_FIELDS})
     return {"scope": "tenable", "key": key, "kind": "tenable_sc_credential", "description": "test envelope", "data": {k: v for k, v in base.items() if v is not None}}
 

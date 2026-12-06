@@ -13,10 +13,10 @@ from tap_grid.models import Entity
 from tap_grid.registry import get_model_class
 from tap_grid.services import create_node
 from tap_plugin.tenable.collectors.tenable_collector.inventory import SPINE_NAME_LIMIT, envelope
-from tap_plugin.tenable.identity import FREE_TEXT_CEILING_BYTES, assertion_key, canonical_root, host_key
+from tap_plugin.tenable.identity import FREE_TEXT_CEILING_BYTES, assertion_key, host_key
 from tap_plugin.tenable.tests.conftest import dimension_view, keyed_by_node
 
-INSTANCE = canonical_root("https://sc.example")
+INSTANCE = "corp-sc"
 IPV4_UNIQUENESS = "repositoryID,ip,dnsName"
 HOST_COLUMNS = {"repository_id": "1", "ip": "10.0.0.5", "dns_name": "web01.corp"}
 HOST_KEY = host_key(IPV4_UNIQUENESS, HOST_COLUMNS)
@@ -109,10 +109,16 @@ class TestEveryType:
 
 @pytest.mark.django_db
 class TestSecurityCenter:
-    @pytest.mark.spec("req-tenable-connection-5")
-    def test_a_non_canonical_key_is_refused(self):
-        for key in ("https://SC.example:443", "https://sc.example", "https://sc.example:443/", "https://u:p@sc.example:443"):
-            assert not create_node("tenable__tenable_security_center", {"instance_key": key, "network_name": "corp"}).success, key
+    @pytest.mark.spec("req-tenable-scanner-run-2")
+    def test_the_address_and_install_uuid_are_facts_not_identity(self):
+        # tenable-tap#53: one name reached at two addresses is one console, and the name alone finds it.
+        model = get_model_class("tenable__tenable_security_center")
+        assert model.NATURAL_KEY == ("instance_key",)
+        node = _create("tenable__tenable_security_center", {"instance_key": INSTANCE, "network_name": "corp", "api_root": "https://sc.example:443", "install_uuid": "u-1"})
+        assert model.find_existing(instance_key=INSTANCE).pk == node.pk and (node.api_root, node.install_uuid) == ("https://sc.example:443", "u-1")
+        # Another name at the same address is another console: the operator says they differ, and the name decides.
+        other = _create("tenable__tenable_security_center", {"instance_key": "lab-sc", "network_name": "corp", "api_root": "https://sc.example:443"})
+        assert other.pk != node.pk
 
     @pytest.mark.spec("req-tenable-connection-10")
     def test_network_is_required(self):
@@ -129,12 +135,14 @@ class TestSecurityCenter:
 
 
 @pytest.mark.django_db
-@pytest.mark.spec("req-tenable-connection-5")
+@pytest.mark.spec("req-tenable-scanner-run-7")
 @pytest.mark.parametrize("type_slug", sorted(PAYLOADS))
-def test_every_type_refuses_a_non_canonical_instance_key(type_slug):
-    """A key with userinfo, or a second spelling of one console, is refused on every type, not only the console."""
+def test_every_type_refuses_an_unusable_instance_name(type_slug):
+    """An empty name, one past INSTANCE_NAME_MAX, or one holding a control character is refused on every type (tenable-tap#53)."""
+    from tap_plugin.tenable.identity import INSTANCE_NAME_MAX
+
     payload, _, _ = PAYLOADS[type_slug]
-    for key in ("https://u:secret@sc.example:443", "https://SC.example:443", "https://sc.example"):
+    for key in ("", "s" * (INSTANCE_NAME_MAX + 1), "corp\nsc", "corp\tsc"):
         assert not create_node(type_slug, {**payload, "instance_key": key}).success, key
 
 
@@ -355,7 +363,10 @@ def test_values_at_the_pinned_lengths_insert_into_postgres_whole():
     from tap_plugin.tenable.identity import HOST_FACT_MAX, KEY_MAX
 
     wide = "\U0001d538"  # four bytes in UTF-8
-    instance = "https://" + "s" * (1024 - len("https://") - len(":443")) + ":443"
+    # The widest instance name: INSTANCE_NAME_MAX four-byte characters, the 1024 bytes the budgets hold for it.
+    from tap_plugin.tenable.identity import INSTANCE_NAME_MAX
+
+    instance = wide * INSTANCE_NAME_MAX
     program = {"instance_key": instance, "host_key": HOST_KEY, "transport": wide * KEY_MAX, "port_number": wide * KEY_MAX, "service_name": "www"}
     assert _create("tenable__tenable_observed_program", program).port_number == wide * KEY_MAX
     from tap_plugin.tenable.identity import host_key

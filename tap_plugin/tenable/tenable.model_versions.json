@@ -27503,6 +27503,190 @@
         },
         "fingerprint": "f8736824802b1cf1f2c805ff665dd83a6ca44ac3ae1d80e5c996ebe1d3e807dd",
         "version": 3
+      },
+      {
+        "definition": {
+          "constraints": [],
+          "edge_rules": {
+            "inbound": [
+              {
+                "edges": [
+                  {
+                    "type": "HELD_BY_SECURITY_CENTER__tenable"
+                  }
+                ],
+                "nodes": [
+                  {
+                    "type": "tenable__tenable_repository"
+                  }
+                ]
+              },
+              {
+                "edges": [
+                  {
+                    "type": "MANAGED_BY_SECURITY_CENTER__tenable"
+                  }
+                ],
+                "nodes": [
+                  {
+                    "type": "tenable__tenable_scanner"
+                  }
+                ]
+              },
+              {
+                "edges": [
+                  {
+                    "type": "RESULT_OF_SECURITY_CENTER__tenable"
+                  }
+                ],
+                "nodes": [
+                  {
+                    "type": "tenable__tenable_scan_result"
+                  }
+                ]
+              }
+            ],
+            "outbound": []
+          },
+          "event_time": {
+            "shape": "none"
+          },
+          "fields": {
+            "api_root": {
+              "null": true,
+              "type": "TextField"
+            },
+            "id": {
+              "null": false,
+              "primary_key": true,
+              "type": "BigAutoField"
+            },
+            "install_uuid": {
+              "null": true,
+              "type": "TextField"
+            },
+            "instance_key": {
+              "max_length": 1024,
+              "null": false,
+              "type": "CharField"
+            },
+            "network_name": {
+              "max_length": 255,
+              "null": false,
+              "type": "CharField"
+            },
+            "platform": {
+              "max_length": 32,
+              "null": false,
+              "type": "CharField"
+            },
+            "reported_version": {
+              "null": true,
+              "type": "TextField"
+            },
+            "truncated_fields": {
+              "null": true,
+              "type": "JSONField"
+            }
+          },
+          "key": [
+            "instance_key"
+          ],
+          "service_schema": {
+            "create_required": [
+              "instance_key",
+              "network_name"
+            ],
+            "fields": {
+              "api_root": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "install_uuid": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "instance_key": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "network_name": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "platform": {
+                "enum": [
+                  "security_center"
+                ],
+                "type": "string"
+              },
+              "reported_version": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "validation": {
+              "api_root": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "install_uuid": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "instance_key": {
+                "schema": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "validation": "jsonschema"
+              },
+              "network_name": {
+                "schema": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "validation": "jsonschema"
+              },
+              "platform": {
+                "schema": {
+                  "enum": [
+                    "security_center"
+                  ],
+                  "type": "string"
+                },
+                "validation": "jsonschema"
+              },
+              "reported_version": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              }
+            }
+          }
+        },
+        "fingerprint": "71048094ace2f976437e64320804027a8fcbc7958e277f51f07892e256096bec",
+        "version": 4
       }
     ]
   }

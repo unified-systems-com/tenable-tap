@@ -80,6 +80,7 @@ _SITE_INSTANCE_SKIPPED = "d0a6"
 _SITE_WARNING = "2dab"
 _SITE_KEY_CUT = "5c3e"
 _SITE_FOREIGN = "9a71"
+_SITE_INSTANCE_CHANGED = "c4e9"
 _SITE_NOT_READ = "54a6"
 _SITE_NOTHING_WRITTEN = "8022"
 _SITE_RUN_FINISHED = "47ef"
@@ -223,6 +224,34 @@ class _DetailReader:
 def _dimensions(model: Any, instance_key: str) -> dict[str, str]:
     """A node's default dimensions plus the console it came from (tenable.instance)."""
     return {**model.DEFAULT_DIMENSIONS, "tenable.instance": instance_key}
+
+
+def _identity_changes(stored: Any, api_root: str, install_uuid: str | None) -> list[tuple[str, str]]:
+    """What differs between the console stored under this instance name and the one this run reached (tenable-tap#53).
+
+    A console seen for the first time, or a fact unobserved on either side, is no change.
+    """
+    if stored is None:
+        return []
+    out: list[tuple[str, str]] = []
+    if install_uuid is not None and stored.install_uuid is not None and stored.install_uuid != install_uuid:
+        out.append((
+            "INSTANCE_INSTALL_CHANGED",
+            (
+                "this instance name was last read from a Security Center that reported another install UUID. If the console was reinstalled or "
+                "restored, nothing is wrong. If it is a different installation, give it its own instance_name: under one name the two share every "
+                "node and resolve each other's findings."
+            ),
+        ))
+    if stored.api_root is not None and stored.api_root != api_root:
+        out.append((
+            "INSTANCE_ADDRESS_CHANGED",
+            (
+                "this instance name was last read at another address. If it is the same Security Center reached another way, nothing is wrong. "
+                "If it is a different installation, give it its own instance_name."
+            ),
+        ))
+    return out
 
 
 def _envelope_of(secret: Any) -> Any:
@@ -437,6 +466,7 @@ class TenableCollector(CollectorBase):
                 not_read.append({"scope": f"probe:{name}", "reason": reason})
             view = _credential(probed)
             visible = sorted(r.id for r in probed.repositories)
+            identity_changes = _identity_changes(store.console(instance_key), credential.api_root, probed.install_uuid)
             previous = store.previous_run(instance_key, self.config)
             if previous is not None and previous.credential is not None:
                 if previous.credential != view or sorted(previous.repositories_visible or []) != visible:
@@ -456,7 +486,11 @@ class TenableCollector(CollectorBase):
         _drop_dangling(out, not_read)
         out.console, out.in_scope, out.read, out.not_read = console, in_scope, read, not_read
         dims = _dimensions(TenableSecurityCenter, instance_key)
-        out.nodes.insert(0, inventory.envelope(center_ref, TenableSecurityCenter.ENTITY_TYPE, instance_key, {"instance_key": instance_key, "platform": "security_center", "reported_version": probed.version, "network_name": credential.network_name}, dims))
+        out.nodes.insert(0, inventory.envelope(center_ref, TenableSecurityCenter.ENTITY_TYPE, instance_key, {"instance_key": instance_key, "platform": "security_center", "reported_version": probed.version, "network_name": credential.network_name, "api_root": credential.api_root, "install_uuid": probed.install_uuid}, dims))
+        for code, message in identity_changes:
+            # tenable-tap#53: the name is the key, so the collector cannot tell another address of one console from two
+            # consoles given one name; it says so. Neither address is written here: the core sanitizer masks envelope values.
+            ctx.report.warn(_SITE_INSTANCE_CHANGED, code, f"{credential.qualified}: {message}", message_data={"credential": credential.qualified})
         for code in sorted(set(warnings)):
             ctx.report.warn(_SITE_WARNING, code, f"{credential.qualified}: {code}", message_data={"credential": credential.qualified})
         for entity_type, name, stored, length in sorted(out.cut):

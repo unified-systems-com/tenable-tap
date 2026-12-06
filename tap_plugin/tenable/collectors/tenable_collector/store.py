@@ -10,7 +10,7 @@ from typing import Any
 
 from tap_grid.registry import get_model_class
 
-from tap_plugin.tenable.models import TenableScanRun
+from tap_plugin.tenable.models import TenableScanRun, TenableSecurityCenter
 
 
 def previous_run(instance_key: str, config: Any) -> TenableScanRun | None:
@@ -26,6 +26,11 @@ def previous_run(instance_key: str, config: Any) -> TenableScanRun | None:
     if job is None:
         return None
     return TenableScanRun.objects.filter(instance_key=instance_key, run_id=str(job.entity_id)).first()
+
+
+def console(instance_key: str) -> TenableSecurityCenter | None:
+    """The stored console under this instance name, or None before its first run (tenable-tap#53)."""
+    return TenableSecurityCenter.objects.filter(instance_key=instance_key).first()
 
 
 def current_rows(entity_type: str, instance_key: str, constants: dict[str, str] | None = None) -> list[dict[str, Any]]:

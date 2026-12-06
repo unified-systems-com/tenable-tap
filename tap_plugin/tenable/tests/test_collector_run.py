@@ -24,10 +24,12 @@ from tap_plugin.tenable.models import (
     TenableScanZone,
     TenableSecurityCenter,
 )
-from tap_plugin.tenable.tests.fakes import LAST, BASE, FakeAdapter, admin_payload, codes, envelope_payload, install_secrets, no_sleep, ok, raw, run_collector, scopes, sealed, stored_configuration, write_envelope
+from tap_plugin.tenable.tests.fakes import LAST, BASE, FakeAdapter, admin_payload, codes, envelope_payload, install_secrets, instance_name_for, no_sleep, ok, raw, run_collector, scopes, sealed, stored_configuration, write_envelope
 from tap_plugin.tenable.transport import SecurityCenterClient
 
 OTHER = "https://sc-two.example:443"
+#: The run configuration's name for the console envelope sc-one reaches (tenable-tap#53).
+NAME = instance_name_for("sc-one")
 
 
 class Instance:
@@ -116,9 +118,11 @@ class TestFirstRun:
     def test_the_run_names_what_it_read(self, secrets, monkeypatch):
         run_against(monkeypatch, Instance().adapter())
         center = TenableSecurityCenter.objects.get()
-        assert (center.instance_key, center.platform, center.reported_version, center.network_name) == (BASE, "security_center", "6.4.0", "corp")
+        assert (center.instance_key, center.platform, center.reported_version, center.network_name) == (NAME, "security_center", "6.4.0", "corp")
+        # Where it was reached and what it reported are facts beside the key (tenable-tap#53).
+        assert (center.api_root, center.install_uuid) == (BASE, "abc")
         run = TenableScanRun.objects.get()
-        assert run.instance_key == BASE and run.reported_version == "6.4.0" and run.version_verdict == "documented_only"
+        assert run.instance_key == NAME and run.reported_version == "6.4.0" and run.version_verdict == "documented_only"
         assert run.applied_filter["incremental"] is False and run.incremental is False
         assert run.credential == {"user_id": "7", "role": "3", "organization": "1", "group": "2"}
         assert run.repositories_visible == ["1", "2"]
@@ -149,7 +153,7 @@ class TestFirstRun:
         for model in (TenableSecurityCenter, TenableScanRun, TenableRepository, TenableScanner, TenableScanZone, TenableScanResult, TenableAcceptRiskRule, TenableAssetList):
             for node in model.objects.all():
                 view = dimension_view(node.entity)
-                assert view.get("tenable.instance") == BASE and view.get("tenable.area"), (model.__name__, view)
+                assert view.get("tenable.instance") == NAME and view.get("tenable.area"), (model.__name__, view)
 
     @pytest.mark.spec("req-tenable-scanners-zones-1")
     @pytest.mark.spec("req-tenable-scanners-zones-5")
@@ -352,3 +356,41 @@ def _run_collection(monkeypatch, adapter, *, armed, key="sc-one"):
     job.refresh_from_db()
     assert (job.status, job.conclusion) == ("complete", "complete"), job.report
     return job
+
+
+@pytest.mark.django_db
+class TestNamedNotAddressed:
+    """tenable-tap#53: the console is its operator-given name, so a second address is not a second console."""
+
+    @pytest.mark.spec("req-tenable-scanner-run-7")
+    def test_one_name_at_two_addresses_is_one_console_and_the_run_says_so(self, secrets, monkeypatch):
+        run_against(monkeypatch, Instance().adapter())
+        before = {m.__name__: m.objects.count() for m in (TenableSecurityCenter, TenableRepository, TenableScanner, TenableScanZone)}
+        assert "INSTANCE_ADDRESS_CHANGED" not in codes(LAST[0])
+        # The same Security Center, reached through a proxy at another address.
+        write_envelope(secrets, envelope_payload("sc-one", base_url=OTHER))
+        write_envelope(secrets, admin_payload(base_url=OTHER))
+        install_secrets(monkeypatch, secrets, collector_module)
+        run_against(monkeypatch, Instance().adapter())
+        assert {m.__name__: m.objects.count() for m in (TenableSecurityCenter, TenableRepository, TenableScanner, TenableScanZone)} == before
+        center = TenableSecurityCenter.objects.get()
+        assert (center.instance_key, center.api_root) == (NAME, OTHER)
+        assert "INSTANCE_ADDRESS_CHANGED" in codes(LAST[0]) and "INSTANCE_INSTALL_CHANGED" not in codes(LAST[0])
+
+    @pytest.mark.spec("req-tenable-scanner-run-7")
+    def test_another_install_uuid_under_one_name_is_warned(self, secrets, monkeypatch):
+        run_against(monkeypatch, Instance().adapter())
+        other = Instance().adapter()
+        other.routes[("GET", "/rest/system")] = [ok({"version": "6.4.0", "buildID": "202401010000", "uuid": "another-install"})]
+        run_against(monkeypatch, other)
+        assert "INSTANCE_INSTALL_CHANGED" in codes(LAST[0]) and "INSTANCE_ADDRESS_CHANGED" not in codes(LAST[0])
+        assert TenableSecurityCenter.objects.get().install_uuid == "another-install"
+
+    @pytest.mark.spec("req-tenable-scanner-run-7")
+    def test_an_unreported_install_uuid_is_no_change(self, secrets, monkeypatch):
+        run_against(monkeypatch, Instance().adapter())
+        silent = Instance().adapter()
+        silent.routes[("GET", "/rest/system")] = [ok({"version": "6.4.0", "buildID": "202401010000"})]
+        run_against(monkeypatch, silent)
+        assert "INSTANCE_INSTALL_CHANGED" not in codes(LAST[0])
+        assert TenableSecurityCenter.objects.get().install_uuid is None

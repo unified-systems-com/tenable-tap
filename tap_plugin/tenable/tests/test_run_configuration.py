@@ -24,7 +24,7 @@ def test_a_run_reads_only_the_envelope_its_configuration_names(tmp_path, monkeyp
     write_envelope(tmp_path, envelope_payload("sc-two", base_url="https://sc-two.example:443"))
     install_secrets(monkeypatch, tmp_path, collector_module)
     credential, refused = resolve_credential(run_config("sc-one"))
-    assert (credential.key, credential.instance_key, refused) == ("sc-one", BASE, [])
+    assert (credential.key, credential.instance_key, credential.api_root, refused) == ("sc-one", "Security Center one", BASE, [])
     with pytest.raises(CredentialError, match="not loaded"):
         resolve_credential(run_config("sc-three"))
 
@@ -73,3 +73,14 @@ def test_a_version_1_configuration_is_refused_naming_the_new_setting_not_filled_
         migrate_settings(check_declaration(TenableCollector), version_1, 1)
     assert "detail_concurrency" in repr(refused.value.errors)
     assert migrate_settings(check_declaration(TenableCollector), {**version_1, "detail_concurrency": 8}, 1)["detail_concurrency"] == 8
+
+
+
+@pytest.mark.spec("req-tenable-run-configuration-1")
+def test_the_instance_name_is_not_a_setting():
+    # Owner ruling 2026-12-06: the name lives in the envelope, so a configuration cannot state another one.
+    from tap_plugin.tenable import credential as cred
+
+    settings = {"network_name": "corp", "scope": {}, "scan_result_window_days": 30, "feed_stale_days": 7, "detail_concurrency": 8}
+    with pytest.raises(cred.SettingsError):
+        cred.settings_from({**settings, "instance_name": "corp-sc"})

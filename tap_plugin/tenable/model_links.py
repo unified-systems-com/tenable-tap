@@ -53,8 +53,13 @@ def _widened() -> Step:
     return Step(_same, may_refuse=_WIDENED)
 
 
-def _edges_only() -> TypeLinks:
-    return TypeLinks({2: Step(_same, tightens_edges=_RUN_EDGES), 3: _widened()})
+def _console() -> TypeLinks:
+    """Version 4: keyed by the operator's instance name, with api_root and install_uuid unobserved (tenable-tap#53).
+
+    A version-3 record carries over unchanged: its instance_key stays what it was, and a key that was an address is
+    still a valid instance name, so nothing is refused. Such rows are reloaded rather than renamed (pre-users rule).
+    """
+    return TypeLinks({2: Step(_same, tightens_edges=_RUN_EDGES), 3: _widened(), 4: Step(_same)})
 
 
 def _keys_widened() -> TypeLinks:
@@ -79,7 +84,7 @@ _KEYED = (
 )
 
 LINKS: dict[str, TypeLinks] = {
-    "tenable__tenable_security_center": _edges_only(),
+    "tenable__tenable_security_center": _console(),
     **{f"tenable__tenable_{slug}": _keys_widened() for slug in _KEYED},
     "tenable__tenable_scan_run": TypeLinks({2: Step(_scan_run_2, drops=_SCAN_RUN_STATUS, tightens_edges=_RUN_EDGES), 3: _widened()}),
     "tenable__tenable_plugin": TypeLinks({2: _widened(), 3: _widened()}),

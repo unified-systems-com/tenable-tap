@@ -71,6 +71,16 @@ under `~/.tenable-recordings/`, owner-only and refused inside a git repository:
 the scanned hosts, so delete the bodies when done. The report marks each assumption in
 `observe_assumptions.json` settled, contradicted or not reached (`req-tenable-observe`).
 
+## Upgrading
+
+**Each Security Center is named, not addressed (tenable-tap#53).** Every `tenable_sc_credential` envelope now
+needs `instance_name`: your name for the Security Center. It is the console's identity on the grid and part of
+every Tenable node's key, so changing it later starts a new console, and every configuration that uses the
+envelope shares it. `base_url` is only where the console is reached: one console reached through a proxy at a
+second address stays one console, and the run warns `INSTANCE_ADDRESS_CHANGED`. An envelope without
+`instance_name` is refused, naming the field, until you add it; no name is invented. Tenable data collected
+before this release is keyed by address, so reload it rather than renaming it.
+
 ## Read first
 
 `specs/spec-tenable-v0.md`: identity, philosophy, every requirement with acceptance criteria, and the model
