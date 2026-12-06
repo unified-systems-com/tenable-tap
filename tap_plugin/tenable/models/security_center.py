@@ -77,7 +77,7 @@ class TenableSecurityCenter(TenableNode):
         null=True,
         blank=True,
         default=None,
-        help_text="The uuid GET /rest/system returned when last probed, the installation's own identifier. Not identity; null when never observed.",
+        help_text="The uuid GET /rest/system last reported, the installation's own identifier; a probe that reports none keeps it. Not identity; null when never observed.",
     )
     network_name = models.CharField(
         max_length=255,

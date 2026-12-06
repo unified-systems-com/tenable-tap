@@ -466,7 +466,11 @@ class TenableCollector(CollectorBase):
                 not_read.append({"scope": f"probe:{name}", "reason": reason})
             view = _credential(probed)
             visible = sorted(r.id for r in probed.repositories)
-            identity_changes = _identity_changes(store.console(instance_key), credential.api_root, probed.install_uuid)
+            stored_console = store.console(instance_key)
+            identity_changes = _identity_changes(stored_console, credential.api_root, probed.install_uuid)
+            # A run whose probe did not report the uuid keeps the last one reported, so the comparison baseline
+            # survives it and a different installation is still warned on the next run that reports one.
+            install_uuid = probed.install_uuid if probed.install_uuid is not None else getattr(stored_console, "install_uuid", None)
             previous = store.previous_run(instance_key, self.config)
             if previous is not None and previous.credential is not None:
                 if previous.credential != view or sorted(previous.repositories_visible or []) != visible:
@@ -486,7 +490,7 @@ class TenableCollector(CollectorBase):
         _drop_dangling(out, not_read)
         out.console, out.in_scope, out.read, out.not_read = console, in_scope, read, not_read
         dims = _dimensions(TenableSecurityCenter, instance_key)
-        out.nodes.insert(0, inventory.envelope(center_ref, TenableSecurityCenter.ENTITY_TYPE, instance_key, {"instance_key": instance_key, "platform": "security_center", "reported_version": probed.version, "network_name": credential.network_name, "api_root": credential.api_root, "install_uuid": probed.install_uuid}, dims))
+        out.nodes.insert(0, inventory.envelope(center_ref, TenableSecurityCenter.ENTITY_TYPE, instance_key, {"instance_key": instance_key, "platform": "security_center", "reported_version": probed.version, "network_name": credential.network_name, "api_root": credential.api_root, "install_uuid": install_uuid}, dims))
         for code, message in identity_changes:
             # tenable-tap#53: the name is the key, so the collector cannot tell another address of one console from two
             # consoles given one name; it says so. Neither address is written here: the core sanitizer masks envelope values.

@@ -393,4 +393,17 @@ class TestNamedNotAddressed:
         silent.routes[("GET", "/rest/system")] = [ok({"version": "6.4.0", "buildID": "202401010000"})]
         run_against(monkeypatch, silent)
         assert "INSTANCE_INSTALL_CHANGED" not in codes(LAST[0])
-        assert TenableSecurityCenter.objects.get().install_uuid is None
+        # The last reported uuid is kept, so a silent probe never erases the comparison baseline.
+        assert TenableSecurityCenter.objects.get().install_uuid == "abc"
+
+    @pytest.mark.spec("req-tenable-scanner-run-7")
+    def test_a_silent_probe_between_two_installations_still_warns(self, secrets, monkeypatch):
+        # AI review on #54: A, then no uuid, then B must still warn on the third run.
+        run_against(monkeypatch, Instance().adapter())
+        silent = Instance().adapter()
+        silent.routes[("GET", "/rest/system")] = [ok({"version": "6.4.0", "buildID": "202401010000"})]
+        run_against(monkeypatch, silent)
+        other = Instance().adapter()
+        other.routes[("GET", "/rest/system")] = [ok({"version": "6.4.0", "buildID": "202401010000", "uuid": "another-install"})]
+        run_against(monkeypatch, other)
+        assert "INSTANCE_INSTALL_CHANGED" in codes(LAST[0])
