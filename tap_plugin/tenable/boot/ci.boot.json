@@ -34,7 +34,7 @@
         "source": {
           "type": "git",
           "url": "https://github.com/unified-systems-com/tenable-tap",
-          "rev": "v0.3.9",
+          "rev": "v0.3.10",
           "commit": "f829b211fc3c68d0d31806cfd93e1fd2ca1287ef"
         }
       }
