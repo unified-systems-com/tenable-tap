@@ -134,7 +134,9 @@ def run_config(key: str = "sc-one", *, settings: dict[str, Any] | None = None) -
     return CollectorConfig(
         collector_entity_id=uuid.uuid4(),
         collection_job_entity_id=uuid.uuid4(),
-        run_configuration_entity_id=uuid.uuid4(),
+        # One configuration per envelope key, stable across a test's runs: the credential-view baseline is kept per
+        # configuration on the console node (owner ruling ID5).
+        run_configuration_entity_id=uuid.uuid5(uuid.NAMESPACE_URL, f"tenable-test-configuration:{key}"),
         run_configuration_history_id=1,
         run_configuration_version=1,
         settings=settings_for(key) if settings is None else settings,
@@ -154,9 +156,14 @@ def run_collector(cls: Any, key: str = "sc-one", *, settings: dict[str, Any] | N
     from tap_cares.run_context import CollectionContext
     from tap_grid.grift import grift_import
 
+    from tap_cares.run_configuration import check_declaration
+
+    # Core checks the collector's declaration before a run, which also declares its secret kind's x-tap-instance
+    # fields; confirm_instance reads the instance name through them (owner ruling IR5).
+    check_declaration(cls)
     config = run_config(key, settings=settings)
     collector = cls(config)
-    collector.ctx = CollectionContext(config, collector_class=cls, registry_key="tenable:tenable")
+    collector.ctx = CollectionContext(config, collector_class=cls, registry_key="tenable:tenable", run=None)
 
     SUBMITTED.clear()
 

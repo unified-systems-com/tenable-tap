@@ -134,7 +134,7 @@ class TestLayers:
         from tap_cares.run_context import CollectionContext
 
         config = fakes.run_config("sc-one")
-        ctx = CollectionContext(config, collector_class=TenableCollector, registry_key="tenable:tenable")
+        ctx = CollectionContext(config, collector_class=TenableCollector, registry_key="tenable:tenable", run=None)
         plugin = {"entity": {"ref": "p", "entity_type": "tenable__tenable_plugin", "name": "plugin 1", "dimensions": {}}, "node": {"instance_key": "https://sc.example:443", "plugin_id": "1"}}
         dangling = {"entity": {"ref": "e", "entity_type": "edge", "name": "ABOUT_VULNERABILITY__tenable", "dimensions": {}},
                     "edge": {"from_ref": "p", "to_key": {"entity_type": "compliance_core__compliance_vulnerability", "key": {"vuln_id": "CVE-0000-00000"}}, "edge_type": "ABOUT_VULNERABILITY__tenable", "properties": {}}}

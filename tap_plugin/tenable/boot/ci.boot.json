@@ -1,5 +1,10 @@
 {
   "version": 1,
+  "identity": {
+    "grid_id": "environment",
+    "secret_key": "environment",
+    "note": "Development and CI: TAP_GRID_ID and SECRET_KEY come from the environment, and no initializer runs (tap#1731)."
+  },
   "description": "tenable CI record (req-boot-bootstrap-ci-record): the stack this plugin's own tests run in, and the one claim per-plugin CI is allowed to make: that tenable is correct against the dependencies it DECLARES and nothing else. Install set is exactly the depends_on closure (computing_core and compliance_core) plus tenable itself; the consumer flips the self entry to editable so the CHECKOUT under test runs, not the pinned revision. Population is empty: this plugin ships no GRIFT to seed. DELIBERATELY EXCLUDED: every other plugin, all credentials, all required_secrets, and any population step that reaches the network, so a fork can run this lane and a nightly cannot flake on a third party (req-boot-bootstrap-ci-record-5). Reproduce CI exactly: spawn --from 'git+https://github.com/unified-systems-com/tenable-tap@v0.1.0#ci' --dev-plugins tenable",
   "install": {
     "plugins": [
@@ -9,8 +14,8 @@
         "source": {
           "type": "git",
           "url": "https://github.com/unified-systems-com/computing-core-tap",
-          "rev": "v0.13.0",
-          "commit": "273aeb91d879758692980d1fb8e8f7ccd1e69ff8"
+          "rev": "v0.13.1",
+          "commit": "b41a1daeaa3899820e00a826546485ec2ddbe2cb"
         }
       },
       {
@@ -19,8 +24,8 @@
         "source": {
           "type": "git",
           "url": "https://github.com/unified-systems-com/compliance-core-tap",
-          "rev": "v0.9.0",
-          "commit": "aed0e369300c99d3cacb22f7bd498ee5e9e15de6"
+          "rev": "v0.9.3",
+          "commit": "0a1c25ab5747d93f412f42f118e3efb1f195bc14"
         }
       },
       {

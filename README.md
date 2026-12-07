@@ -81,6 +81,12 @@ second address stays one console, and the run warns `INSTANCE_ADDRESS_CHANGED`. 
 `instance_name` is refused, naming the field, until you add it; no name is invented. Tenable data collected
 before this release is keyed by address, so reload it rather than renaming it.
 
+**A changed install UUID is refused (core, tap v0.7.1).** Each run confirms Security Center's install UUID with core.
+If it differs from the one recorded for this `instance_name`, core ends the run misconfigured and writes nothing. When
+the change is expected (a reinstall or restore), acknowledge it:
+`manage.py acknowledge_instance_id tenable_sc_credential <instance_name> --id <new uuid> --as <username> --reason "<why>"`
+(`req-tap-cares-secrets-instance-8`). If it is another Security Center, give it its own `instance_name`.
+
 ## Read first
 
 `specs/spec-tenable-v0.md`: identity, philosophy, every requirement with acceptance criteria, and the model
