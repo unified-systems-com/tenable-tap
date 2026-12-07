@@ -354,6 +354,8 @@ class TestResolution:
         console.repositories.append({"id": "2", "name": "new", "dataFormat": "IPv4"})
         changed = run(monkeypatch, console)
         assert {"code": "CREDENTIAL_VIEW_CHANGED"} in changed.warnings and finding().state == "current"
+        # ID5: a changed view is drift, so the run also ends partial (identity_drift); the next run compares with this one.
+        assert changed.scopes[("console", "inventory")]["reason"] == "identity_drift"
         unchanged = run(monkeypatch, console)
         assert {"code": "CREDENTIAL_VIEW_CHANGED"} not in unchanged.warnings and finding().resolution_source == "not_reported"
 
@@ -371,17 +373,6 @@ class TestResolution:
         assert drifted.conclusion == "partial" and drifted.scopes[("console", "inventory")]["reason"] == "identity_drift"
         steady = run(monkeypatch, console)
         assert {"code": "INSTANCE_ADDRESS_CHANGED"} not in steady.warnings and finding().resolution_source == "not_reported"
-
-    @pytest.mark.spec("req-tenable-scanner-run-7")
-    def test_a_changed_install_uuid_resolves_nothing_by_absence_for_one_run(self, secrets, monkeypatch):
-        console = Console()
-        run(monkeypatch, console)
-        console.views["cumulative"] = []
-        console.system = {"version": "6.4.0", "buildID": "202401010000", "uuid": "another-install"}
-        drifted = run(monkeypatch, console)
-        assert {"code": "INSTANCE_INSTALL_CHANGED"} in drifted.warnings and finding().state == "current"
-        steady = run(monkeypatch, console)
-        assert {"code": "INSTANCE_INSTALL_CHANGED"} not in steady.warnings and finding().resolution_source == "not_reported"
 
     @pytest.mark.spec("req-tenable-states-6")
     def test_past_the_lifetime_is_aged_out_not_fixed(self, secrets, monkeypatch):

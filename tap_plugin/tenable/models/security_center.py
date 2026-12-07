@@ -7,7 +7,7 @@ from django.db import models
 from tap_grid.event_time import NO_EVENT_TIME
 
 from ._base import TenableNode
-from ._schemas import STR, STR_OR_NULL, validated
+from ._schemas import OBJECT_OR_NULL, STR, STR_OR_NULL, validated
 
 
 class TenableSecurityCenter(TenableNode):
@@ -26,7 +26,8 @@ class TenableSecurityCenter(TenableNode):
     ENTITY_TYPE: ClassVar[str] = "tenable__tenable_security_center"
     # 2: no edge joins a run to its console or what it read (owner ruling 2026-11-25); see model_links.
     # 4: keyed by the operator's instance name, with api_root and install_uuid as facts (tenable-tap#53).
-    MODEL_VERSION: ClassVar[int] = 4
+    # 5: each run configuration's last credential view is kept here, the drift baseline (owner ruling ID5).
+    MODEL_VERSION: ClassVar[int] = 5
     ENTITY_NAME: ClassVar[str] = "Tenable Security Center"
     ENTITY_DESCRIPTION: ClassVar[str] = (
         "One Tenable Security Center console: the source every Tenable scan run, repository, scanner "
@@ -52,6 +53,7 @@ class TenableSecurityCenter(TenableNode):
         "network_name": STR,
         "api_root": STR_OR_NULL,
         "install_uuid": STR_OR_NULL,
+        "credential_views": OBJECT_OR_NULL,
     }
     FIELD_VALIDATION_SCHEMA: ClassVar[dict[str, Any]] = validated(FIELD_CRUD_SCHEMA)
     CREATE_REQUIRED: ClassVar[list[str]] = ["instance_key", "network_name"]
@@ -78,6 +80,12 @@ class TenableSecurityCenter(TenableNode):
         blank=True,
         default=None,
         help_text="The uuid GET /rest/system last reported, the installation's own identifier; a probe that reports none keeps it. Not identity; null when never observed.",
+    )
+    credential_views = models.JSONField(
+        null=True,
+        blank=True,
+        default=None,
+        help_text="Each run configuration's last credential view of this console (role, organization, group, visible repositories), keyed by the configuration's id: the baseline a changed view is drift against (owner ruling ID5). Null when never observed.",
     )
     network_name = models.CharField(
         max_length=255,

@@ -375,38 +375,44 @@ class TestNamedNotAddressed:
         assert {m.__name__: m.objects.count() for m in (TenableSecurityCenter, TenableRepository, TenableScanner, TenableScanZone)} == before
         center = TenableSecurityCenter.objects.get()
         assert (center.instance_key, center.api_root) == (NAME, OTHER)
-        assert "INSTANCE_ADDRESS_CHANGED" in codes(LAST[0]) and "INSTANCE_INSTALL_CHANGED" not in codes(LAST[0])
+        assert "INSTANCE_ADDRESS_CHANGED" in codes(LAST[0])
 
     @pytest.mark.spec("req-tenable-scanner-run-7")
-    def test_another_install_uuid_under_one_name_is_warned(self, secrets, monkeypatch):
+    def test_the_install_uuid_is_confirmed_with_core_and_never_compared_here(self, secrets, monkeypatch):
+        # Owner ruling ID6 (2026-12-07): core's confirm_instance refuses a changed install id; the plugin keeps the
+        # last one reported as a record only, and a different one is not drift here.
         run_against(monkeypatch, Instance().adapter())
+        assert LAST[0].ctx.instance == ("tenable_sc_credential", NAME, "abc")
         other = Instance().adapter()
         other.routes[("GET", "/rest/system")] = [ok({"version": "6.4.0", "buildID": "202401010000", "uuid": "another-install"})]
+        confirmed = []
+        monkeypatch.setattr("tap_cares.run_context.CollectionContext.confirm_instance", lambda self, vendor_id: confirmed.append(vendor_id))
         run_against(monkeypatch, other)
-        assert "INSTANCE_INSTALL_CHANGED" in codes(LAST[0]) and "INSTANCE_ADDRESS_CHANGED" not in codes(LAST[0])
+        assert confirmed == ["another-install"] and "INSTANCE_ADDRESS_CHANGED" not in codes(LAST[0])
+        assert sealed(LAST[0]).report["scopes"] and _console_reason(LAST[0]) != "identity_drift"
         assert TenableSecurityCenter.objects.get().install_uuid == "another-install"
 
     @pytest.mark.spec("req-tenable-scanner-run-7")
-    def test_an_unreported_install_uuid_is_no_change(self, secrets, monkeypatch):
-        run_against(monkeypatch, Instance().adapter())
-        silent = Instance().adapter()
-        silent.routes[("GET", "/rest/system")] = [ok({"version": "6.4.0", "buildID": "202401010000"})]
-        run_against(monkeypatch, silent)
-        assert "INSTANCE_INSTALL_CHANGED" not in codes(LAST[0])
-        # The last reported uuid is kept, so a silent probe never erases the comparison baseline.
-        assert TenableSecurityCenter.objects.get().install_uuid == "abc"
+    def test_core_refusing_the_install_uuid_ends_the_run_before_any_batch(self, secrets, monkeypatch):
+        from tap_cares.instance_identity import InstanceIdMismatchError
+
+        def refuse(self, vendor_id):
+            raise InstanceIdMismatchError("misconfigured: instance_id_mismatch: test")
+
+        monkeypatch.setattr("tap_cares.run_context.CollectionContext.confirm_instance", refuse)
+        with pytest.raises(Exception, match="instance_id_mismatch"):
+            run_against(monkeypatch, Instance().adapter())
+        assert not TenableSecurityCenter.objects.exists()
 
     @pytest.mark.spec("req-tenable-scanner-run-7")
-    def test_a_silent_probe_between_two_installations_still_warns(self, secrets, monkeypatch):
-        # AI review on #54: A, then no uuid, then B must still warn on the third run.
+    def test_an_unreported_install_uuid_confirms_nothing_and_keeps_the_record(self, secrets, monkeypatch):
         run_against(monkeypatch, Instance().adapter())
         silent = Instance().adapter()
         silent.routes[("GET", "/rest/system")] = [ok({"version": "6.4.0", "buildID": "202401010000"})]
+        confirmed = []
+        monkeypatch.setattr("tap_cares.run_context.CollectionContext.confirm_instance", lambda self, vendor_id: confirmed.append(vendor_id))
         run_against(monkeypatch, silent)
-        other = Instance().adapter()
-        other.routes[("GET", "/rest/system")] = [ok({"version": "6.4.0", "buildID": "202401010000", "uuid": "another-install"})]
-        run_against(monkeypatch, other)
-        assert "INSTANCE_INSTALL_CHANGED" in codes(LAST[0])
+        assert confirmed == [] and TenableSecurityCenter.objects.get().install_uuid == "abc"
 
 
 @pytest.mark.django_db
@@ -418,18 +424,47 @@ class TestIdentityDriftHoldsTheRun:
         instance = Instance()
         run_against(monkeypatch, instance.adapter())
         instance.zones = instance.zones[:1]
-        drifted = instance.adapter()
-        drifted.routes[("GET", "/rest/system")] = [ok({"version": "6.4.0", "buildID": "202401010000", "uuid": "another-install"})]
-        run_against(monkeypatch, drifted)
-        assert "INSTANCE_INSTALL_CHANGED" in codes(LAST[0]) and sealed(LAST[0]).conclusion == "partial"
+        # The same console reached at another address: address drift (IR4, ID3).
+        write_envelope(secrets, envelope_payload("sc-one", base_url=OTHER))
+        write_envelope(secrets, admin_payload(base_url=OTHER))
+        install_secrets(monkeypatch, secrets, collector_module)
+        run_against(monkeypatch, instance.adapter())
+        assert "INSTANCE_ADDRESS_CHANGED" in codes(LAST[0]) and sealed(LAST[0]).conclusion == "partial"
         assert _console_reason(LAST[0]) == "identity_drift"
         assert TenableScanZone.objects.get(zone_id="5").state == "current"
-        steady = instance.adapter()
-        steady.routes[("GET", "/rest/system")] = [ok({"version": "6.4.0", "buildID": "202401010000", "uuid": "another-install"})]
-        run_against(monkeypatch, steady)
+        run_against(monkeypatch, instance.adapter())
         # This canned console's own gaps may still end the run partial; what matters is that drift no longer does.
-        assert "INSTANCE_INSTALL_CHANGED" not in codes(LAST[0]) and _console_reason(LAST[0]) != "identity_drift"
+        assert "INSTANCE_ADDRESS_CHANGED" not in codes(LAST[0]) and _console_reason(LAST[0]) != "identity_drift"
         assert TenableScanZone.objects.get(zone_id="5").state == "withdrawn"
+
+    @pytest.mark.spec("req-tenable-probe-4")
+    @pytest.mark.spec("req-tenable-scanner-run-7")
+    def test_a_changed_view_holds_one_run_against_the_console_node(self, secrets, monkeypatch):
+        # Owner ruling ID5: the view baseline is the console node's, so the hold lasts exactly one run even though the
+        # drifted run ends partial (a previous-complete-run baseline would hold forever).
+        instance = Instance()
+        run_against(monkeypatch, instance.adapter())
+        instance.zones = instance.zones[:1]
+        instance.repositories = [*instance.repositories, {"id": "3", "name": "new", "dataFormat": "IPv4"}]
+        run_against(monkeypatch, instance.adapter())
+        assert "CREDENTIAL_VIEW_CHANGED" in codes(LAST[0]) and _console_reason(LAST[0]) == "identity_drift"
+        assert TenableScanZone.objects.get(zone_id="5").state == "current"
+        run_against(monkeypatch, instance.adapter())
+        assert "CREDENTIAL_VIEW_CHANGED" not in codes(LAST[0]) and _console_reason(LAST[0]) != "identity_drift"
+        assert TenableScanZone.objects.get(zone_id="5").state == "withdrawn"
+
+    @pytest.mark.spec("req-tenable-scanner-run-7")
+    def test_two_configurations_on_one_console_keep_their_own_view(self, tmp_path, monkeypatch):
+        # IR5: several envelopes (one per account) may name one console; each configuration is compared with its own view.
+        write_envelope(tmp_path, envelope_payload("sc-one", instance_name="shared"))
+        write_envelope(tmp_path, envelope_payload("sc-two", instance_name="shared"))
+        install_secrets(monkeypatch, tmp_path, collector_module)
+        one, two = Instance(), Instance()
+        two.repositories = two.repositories[:1]
+        for instance, key in ((one, "sc-one"), (two, "sc-two"), (one, "sc-one"), (two, "sc-two")):
+            run_against(monkeypatch, instance.adapter(), key=key)
+            assert "CREDENTIAL_VIEW_CHANGED" not in codes(LAST[0]), key
+        assert len(TenableSecurityCenter.objects.get().credential_views) == 2
 
 
 def _console_reason(collector):

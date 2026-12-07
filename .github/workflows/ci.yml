@@ -5,7 +5,7 @@
 # No `harness_ref` (that is an override for the nightly and debugging, never a PR default)
 # and no `boot_profile` (retired form): the in-package tap_plugin/tenable/boot/ci.boot.json
 # IS the opt-in, and conformance fails closed without it (req-boot-bootstrap-ci-record-6).
-# The `uses:` pin is tap main at afc5d7fd57cd (2026-11-06).
+# The `uses:` pin is tap v0.7.1 (9556e367, 2026-12-07), the requires_tap floor (tap#1760).
 name: ci
 
 on:
@@ -26,6 +26,6 @@ jobs:
     permissions:
       contents: read
       security-events: write
-    uses: unified-systems-com/tap/.github/workflows/plugin-ci.yml@85577c0c3b2414da843ea72e54834b2ba097ef45  # tap v0.6.4: the run report (run(self, ctx)) and CollectionJob on RunMixin
+    uses: unified-systems-com/tap/.github/workflows/plugin-ci.yml@9556e3670b1bc90351bae0b89fd4bb5f6fc2e831  # tap v0.7.1: the fleet floor (tap#1760); move with requires_tap
     with:
       plugin_slug: tenable

@@ -10,22 +10,7 @@ from typing import Any
 
 from tap_grid.registry import get_model_class
 
-from tap_plugin.tenable.models import TenableScanRun, TenableSecurityCenter
-
-
-def previous_run(instance_key: str, config: Any) -> TenableScanRun | None:
-    """The scan run of this run's previous good run in its series, or None (req-tap-cares-runconfig-series).
-
-    The series is the run configuration under one secret_ref, and a good run concluded ``complete``; core finds
-    that job, and its scan run is the one whose ``run_id`` is the job's id (req-tenable-run-report-3). A run of
-    another configuration, of another credential, or one that ended partial, is never this run's previous run.
-    """
-    from tap_cares.run_record import previous_series_job
-
-    job = previous_series_job(config.collector_entity_id, config.collection_job_entity_id)
-    if job is None:
-        return None
-    return TenableScanRun.objects.filter(instance_key=instance_key, run_id=str(job.entity_id)).first()
+from tap_plugin.tenable.models import TenableSecurityCenter
 
 
 def console(instance_key: str) -> TenableSecurityCenter | None:

@@ -112,9 +112,11 @@ class _Instance:
     nodes: list[dict[str, Any]] = field(default_factory=list)
     edges: list[dict[str, Any]] = field(default_factory=list)
     claims: list[dict[str, Any]] = field(default_factory=list)
-    #: Identity drift this run (owner rulings IR4 and ID3, 2026-12-07): the console's address or install UUID changed,
-    #: so the run resolves nothing by absence, withdraws nothing, claims nothing complete and ends partial.
+    #: Identity drift this run (owner rulings IR4, ID3 and ID5, 2026-12-07): the console's address or this configuration's
+    #: credential view changed, so the run resolves nothing by absence, withdraws nothing, claims nothing complete and ends partial.
     drifted: bool = False
+    #: Each run configuration's last credential view of this console, this run's included (ID5), for the console node.
+    credential_views: dict[str, Any] = field(default_factory=dict)
     #: Package keys this run links, each with whether the grid already held it.
     packages: dict[tuple[tuple[str, str], ...], bool] = field(default_factory=dict)
     summary: str = ""
@@ -229,23 +231,16 @@ def _dimensions(model: Any, instance_key: str) -> dict[str, str]:
     return {**model.DEFAULT_DIMENSIONS, "tenable.instance": instance_key}
 
 
-def _identity_changes(stored: Any, api_root: str, install_uuid: str | None) -> list[tuple[str, str]]:
-    """What differs between the console stored under this instance name and the one this run reached (tenable-tap#53).
+def _identity_changes(stored: Any, api_root: str) -> list[tuple[str, str]]:
+    """The address drift between the console stored under this instance name and this run's (tenable-tap#53, ID5).
 
-    A console seen for the first time, or a fact unobserved on either side, is no change.
+    A console seen for the first time is no change. The install UUID is not compared here: core's
+    ``confirm_instance`` refuses a changed one (owner ruling ID6), and a local comparison would not be reset by
+    core's ``acknowledge_instance_id``.
     """
     if stored is None:
         return []
     out: list[tuple[str, str]] = []
-    if install_uuid is not None and stored.install_uuid is not None and stored.install_uuid != install_uuid:
-        out.append((
-            "INSTANCE_INSTALL_CHANGED",
-            (
-                "this instance name was last read from a Security Center that reported another install UUID. If the console was reinstalled or "
-                "restored, nothing is wrong. If it is a different installation, give it its own instance_name: under one name the two share every "
-                "node and resolve each other's findings."
-            ),
-        ))
     if stored.api_root is not None and stored.api_root != api_root:
         out.append((
             "INSTANCE_ADDRESS_CHANGED",
@@ -470,27 +465,31 @@ class TenableCollector(CollectorBase):
             view = _credential(probed)
             visible = sorted(r.id for r in probed.repositories)
             stored_console = store.console(instance_key)
-            identity_changes = _identity_changes(stored_console, credential.api_root, probed.install_uuid)
+            identity_changes = _identity_changes(stored_console, credential.api_root)
+            # ID6: the install UUID is confirmed with core, which refuses a changed one (the run ends misconfigured
+            # before any batch) until an operator runs acknowledge_instance_id. A probe that reported none confirms
+            # nothing; core keeps its last record.
+            if probed.install_uuid is not None:
+                ctx.confirm_instance(probed.install_uuid)
             # A run whose probe did not report the uuid keeps the last one reported, so the comparison baseline
             # survives it and a different installation is still warned on the next run that reports one.
             install_uuid = probed.install_uuid if probed.install_uuid is not None else getattr(stored_console, "install_uuid", None)
-            previous = store.previous_run(instance_key, self.config)
-            if previous is not None and previous.credential is not None:
-                if previous.credential != view or sorted(previous.repositories_visible or []) != visible:
-                    warnings.append("CREDENTIAL_VIEW_CHANGED")
-            # Identity drift (owner rulings IR4 and ID3, 2026-12-07): a changed address or install UUID holds this run's
-            # standing scope. It resolves nothing by absence, withdraws no inventory, sends every edge claim as partial
-            # and ends the console partial (identity_drift); everything read is still written. The comparison is against
-            # the stored console, which this run updates, so the hold lasts one run. A changed credential view blocks
-            # resolution as before but does not end the run partial: its baseline is the previous complete run, so a
-            # partial end would repeat on every later run (raised with atc, 2026-12-07).
-            out.drifted = bool(identity_changes)
+            seen = {"credential": view, "repositories_visible": visible}
+            configuration = str(self.config.run_configuration_entity_id)
+            if _view_changed(stored_console, configuration, seen):
+                warnings.append("CREDENTIAL_VIEW_CHANGED")
+            out.credential_views = {**((stored_console.credential_views or {}) if stored_console is not None else {}), configuration: seen}
+            # Identity drift (owner rulings IR4, ID3 and ID5, 2026-12-07): a changed address or credential view holds this
+            # run's standing scope. It resolves nothing by absence, withdraws no inventory, sends every edge claim as
+            # partial and ends the console partial (identity_drift); everything read is still written. Both compare
+            # against the console node, which this run updates, so the hold lasts one run.
+            out.drifted = bool(identity_changes) or "CREDENTIAL_VIEW_CHANGED" in warnings
             unknown = sum(1 for r in probed.repositories if r.treatment == "unknown_format")
             if unknown:
                 counters["unknown_format"] = unknown
             for entry in inventory.entries():
                 self._inventory(ctx, entry, credential, client, admin, probed, instance_key, center_ref, tag, out, read, not_read, warnings, counters)
-            self._results(credential, client, probed, applied, instance_key, tag, out, read, not_read, warnings, counters, view_changed=out.drifted or "CREDENTIAL_VIEW_CHANGED" in warnings)
+            self._results(credential, client, probed, applied, instance_key, tag, out, read, not_read, warnings, counters, view_changed=out.drifted)
         finally:
             self._details.close()
             client.close()
@@ -500,7 +499,7 @@ class TenableCollector(CollectorBase):
         _drop_dangling(out, not_read)
         out.console, out.in_scope, out.read, out.not_read = console, in_scope, read, not_read
         dims = _dimensions(TenableSecurityCenter, instance_key)
-        out.nodes.insert(0, inventory.envelope(center_ref, TenableSecurityCenter.ENTITY_TYPE, instance_key, {"instance_key": instance_key, "platform": "security_center", "reported_version": probed.version, "network_name": credential.network_name, "api_root": credential.api_root, "install_uuid": install_uuid}, dims))
+        out.nodes.insert(0, inventory.envelope(center_ref, TenableSecurityCenter.ENTITY_TYPE, instance_key, {"instance_key": instance_key, "platform": "security_center", "reported_version": probed.version, "network_name": credential.network_name, "api_root": credential.api_root, "install_uuid": install_uuid, "credential_views": out.credential_views or None}, dims))
         for code, message in identity_changes:
             # tenable-tap#53: the name is the key, so the collector cannot tell another address of one console from two
             # consoles given one name; it says so, and blocks resolution by absence for this run (IR4).
@@ -1031,7 +1030,7 @@ def _report_scopes(ctx: CollectionContext, console: Scope, in_scope: list[probe_
     console_gaps = [n for n in not_read if n["scope"].startswith(("inventory:", "probe:")) and not n["scope"].endswith(":complete")]
     if drifted:
         # ID3: a run whose console identity drifted is partial, whatever it read, so its standing scope is held.
-        ctx.report.scope_done(console, "partial", reason="identity_drift", message="the console's address or install UUID changed; nothing was resolved or withdrawn this run")
+        ctx.report.scope_done(console, "partial", reason="identity_drift", message="the console's address or this configuration's credential view changed; nothing was resolved or withdrawn this run")
     elif console_gaps:
         ctx.report.scope_done(console, "partial", reason="inventory_not_read", message=f"{len(console_gaps)} inventory or probe read(s) not complete")
     else:
@@ -1077,6 +1076,17 @@ def _drop_dangling(out: _Instance, not_read: list[dict[str, str]]) -> None:
 
 def _key_fields(entity_type: str) -> tuple[str, ...]:
     return tuple(_model(entity_type).NATURAL_KEY)
+
+
+def _view_changed(stored: Any, configuration: str, view: dict[str, Any]) -> bool:
+    """Whether this configuration's credential saw something else last time it read this console (ID5).
+
+    The baseline is the view recorded on the console node for this run configuration, never the previous complete run:
+    a drifted run ends partial, so a run-based baseline would never move and the hold would repeat on every run. Each
+    configuration keeps its own entry, because several envelopes (one per account) may read one console (IR5).
+    """
+    previous = ((stored.credential_views or {}) if stored is not None else {}).get(configuration)
+    return previous is not None and previous != view
 
 
 def _credential(probed: probe_module.Probe) -> dict[str, str | None]:

@@ -55,11 +55,12 @@ def _widened() -> Step:
 
 def _console() -> TypeLinks:
     """Version 4: keyed by the operator's instance name, with api_root and install_uuid unobserved (tenable-tap#53).
+    Version 5: credential_views, the per-configuration drift baseline (owner ruling ID5), unobserved on a version-4 record.
 
     A version-3 record carries over unchanged: its instance_key stays what it was, and a key that was an address is
     still a valid instance name, so nothing is refused. Such rows are reloaded rather than renamed (pre-users rule).
     """
-    return TypeLinks({2: Step(_same, tightens_edges=_RUN_EDGES), 3: _widened(), 4: Step(_same)})
+    return TypeLinks({2: Step(_same, tightens_edges=_RUN_EDGES), 3: _widened(), 4: Step(_same), 5: Step(_same)})
 
 
 def _keys_widened() -> TypeLinks:
