@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.3.9](https://github.com/unified-systems-com/tenable-tap/compare/v0.3.8...v0.3.9) (2026-12-07)
+
+
+### Bug Fixes
+
+* block resolution on identity drift; leave the address unmasked; allow one name across envelopes ([f8d9f00](https://github.com/unified-systems-com/tenable-tap/commit/f8d9f003b7c94ec7a8d1dd904aefa1daae76721d))
+* hold the standing scope for a run whose console identity drifted ([c1e0fa7](https://github.com/unified-systems-com/tenable-tap/commit/c1e0fa7c712369332941bb247628cc9265484821))
+* keep the last reported install UUID across a probe that reports none ([cfa5c62](https://github.com/unified-systems-com/tenable-tap/commit/cfa5c62a466da252076bfd201bcb5ba54cb05a8e))
+* key each Security Center by the name its envelope gives it, not by its address ([cdd1b49](https://github.com/unified-systems-com/tenable-tap/commit/cdd1b49146bc421112aa100f691822796eebbfd2))
+* key each Security Center by the name its envelope gives it, not by its address ([6492002](https://github.com/unified-systems-com/tenable-tap/commit/649200251ced255412a574295626a51f035abd38))
+* refuse an instance name ending in a newline before any request ([2d67712](https://github.com/unified-systems-com/tenable-tap/commit/2d67712bdbff622b6e33b000031c7fc17885c4e5))
+* refuse every Unicode control character in an instance name ([6111212](https://github.com/unified-systems-com/tenable-tap/commit/6111212129f0d7e12aa5357be1473e582bc4ed8e))
+
 ## [0.3.8](https://github.com/unified-systems-com/tenable-tap/compare/v0.3.7...v0.3.8) (2026-12-05)
 
 
