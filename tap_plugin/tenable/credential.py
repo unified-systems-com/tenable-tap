@@ -367,8 +367,9 @@ def pair_one(main: Credential, admins: list[AdminCredential]) -> tuple[Credentia
 def discover(root: Path) -> tuple[list[Credential], list[CredentialError]]:
     """Every usable instance in scope ``tenable`` under ``root``, and every envelope that is not usable.
 
-    A malformed envelope fails only itself. Two main envelopes that name the same instance are both
-    refused, naming both (req-tenable-connection-6). An administrator envelope is attached
+    A malformed envelope fails only itself. Several main envelopes may name one instance, one per
+    account, told apart by their descriptions (owner ruling IR5, 2026-12-07); core checks that they
+    agree, so none is refused here for sharing a name (req-tenable-connection-6). An administrator envelope is attached
     to the main envelope its ``for_key`` names, and is refused when it resolves to another address
     (req-tenable-connection-11). Example templates (``*.secret.example.json``) are never read.
     """
@@ -395,14 +396,4 @@ def discover(root: Path) -> tuple[list[Credential], list[CredentialError]]:
                 main.append(credential_from_envelope(envelope))
         except CredentialError as exc:
             errors.append(exc)
-    by_instance: dict[str, list[Credential]] = {}
-    for credential in main:
-        by_instance.setdefault(credential.instance_name, []).append(credential)
-    kept: list[Credential] = []
-    for credentials in by_instance.values():
-        if len(credentials) == 1:
-            kept.append(credentials[0])
-            continue
-        names = " and ".join(c.qualified for c in credentials)
-        errors.extend(CredentialError(c.qualified, f"same instance as the other envelopes ({names})") for c in credentials)
-    return _pair(kept, admins, errors), errors
+    return _pair(main, admins, errors), errors

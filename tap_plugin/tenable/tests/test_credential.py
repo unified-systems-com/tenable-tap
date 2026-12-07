@@ -183,13 +183,13 @@ class TestDiscovery:
         usable, errors = cred.discover(tmp_path)
         assert sorted(c.key for c in usable) == ["a", "b"] and errors == []
 
-    def test_two_envelopes_for_one_instance_refuse_both_naming_both(self, tmp_path):
-        # One instance is one name (tenable-tap#53), whatever addresses the two envelopes reach it at.
+    def test_several_envelopes_may_name_one_instance(self, tmp_path):
+        # Owner ruling IR5 (2026-12-07): one envelope per account on one instance, told apart by description;
+        # core checks that they agree, so the plugin refuses none for sharing a name.
         write_envelope(tmp_path, envelope_payload("a", instance_name="corp-sc"))
-        write_envelope(tmp_path, envelope_payload("b", instance_name="corp-sc", base_url="https://proxy.example:8443"))
+        write_envelope(tmp_path, envelope_payload("b", instance_name="corp-sc"))
         usable, errors = cred.discover(tmp_path)
-        assert usable == [] and len(errors) == 2
-        assert all("tenable:a" in str(e) and "tenable:b" in str(e) for e in errors)
+        assert sorted(c.key for c in usable) == ["a", "b"] and {c.instance_key for c in usable} == {"corp-sc"} and errors == []
 
     def test_two_names_at_one_address_are_two_instances(self, tmp_path):
         # The operator's names decide: the address is where an instance is reached, not what it is.
@@ -293,6 +293,12 @@ class TestInstanceName:
     def test_the_widest_name_is_accepted(self):
         assert cred.credential_from_envelope(envelope(instance_name="\U0001d538" * 256)).instance_key == "\U0001d538" * 256
 
-    def test_the_name_is_declared_not_secret(self):
-        # Core's masker hides every envelope string unless its kind says otherwise; the name appears in reports.
+    def test_the_name_and_address_are_declared_not_secret(self):
+        # Core's masker hides every envelope string unless its kind says otherwise; owner ruling IR7 (2026-12-07):
+        # the name and the address appear unmasked in reports, in both envelope kinds.
+        import json
+
         assert cred.credential_schema()["properties"]["instance_name"]["x-tap-secret"] is False
+        assert cred.credential_schema()["properties"]["base_url"]["x-tap-secret"] is False
+        admin = json.loads(cred.ADMIN_SCHEMA_PATH.read_text())
+        assert admin["properties"]["base_url"]["x-tap-secret"] is False

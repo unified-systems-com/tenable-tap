@@ -441,8 +441,8 @@ class TenableCollector(CollectorBase):
         read: list[str] = []
         not_read: list[dict[str, str]] = []
         center_ref, run_ref = f"{tag}:center", f"{tag}:run"
-        # A run reads one console, so its scope needs no identifier. The URL and the envelope key are both string
-        # values of an envelope, which core's sanitizer masks wherever they appear (req-tap-cares-run-report-6).
+        # A run reads one console, so its scope needs no identifier. The envelope key is a string value of an
+        # envelope, which core's sanitizer masks wherever it appears (req-tap-cares-run-report-6).
         console = Scope(CONSOLE, CONSOLE_KEY)
         client = SecurityCenterClient(credential, transport=self.TRANSPORT)
         admin = SecurityCenterClient(credential, role=ADMIN, transport=self.TRANSPORT) if credential.admin is not None else None
@@ -480,7 +480,11 @@ class TenableCollector(CollectorBase):
                 counters["unknown_format"] = unknown
             for entry in inventory.entries():
                 self._inventory(ctx, entry, credential, client, admin, probed, instance_key, center_ref, tag, out, read, not_read, warnings, counters)
-            self._results(credential, client, probed, applied, instance_key, tag, out, read, not_read, warnings, counters, view_changed="CREDENTIAL_VIEW_CHANGED" in warnings)
+            # Identity drift (owner ruling IR4, 2026-12-07): a changed address or install UUID blocks resolution by
+            # absence for this run, as a changed credential view does; everything read is still written, and the
+            # next run compares against what this one stored, so the block lasts one run.
+            drifted = "CREDENTIAL_VIEW_CHANGED" in warnings or bool(identity_changes)
+            self._results(credential, client, probed, applied, instance_key, tag, out, read, not_read, warnings, counters, view_changed=drifted)
         finally:
             self._details.close()
             client.close()
@@ -493,7 +497,7 @@ class TenableCollector(CollectorBase):
         out.nodes.insert(0, inventory.envelope(center_ref, TenableSecurityCenter.ENTITY_TYPE, instance_key, {"instance_key": instance_key, "platform": "security_center", "reported_version": probed.version, "network_name": credential.network_name, "api_root": credential.api_root, "install_uuid": install_uuid}, dims))
         for code, message in identity_changes:
             # tenable-tap#53: the name is the key, so the collector cannot tell another address of one console from two
-            # consoles given one name; it says so. Neither address is written here: the core sanitizer masks envelope values.
+            # consoles given one name; it says so, and blocks resolution by absence for this run (IR4).
             ctx.report.warn(_SITE_INSTANCE_CHANGED, code, f"{credential.qualified}: {message}", message_data={"credential": credential.qualified})
         for code in sorted(set(warnings)):
             ctx.report.warn(_SITE_WARNING, code, f"{credential.qualified}: {code}", message_data={"credential": credential.qualified})
