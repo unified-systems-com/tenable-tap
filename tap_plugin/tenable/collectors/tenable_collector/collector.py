@@ -112,6 +112,9 @@ class _Instance:
     nodes: list[dict[str, Any]] = field(default_factory=list)
     edges: list[dict[str, Any]] = field(default_factory=list)
     claims: list[dict[str, Any]] = field(default_factory=list)
+    #: Identity drift this run (owner rulings IR4 and ID3, 2026-12-07): the console's address or install UUID changed,
+    #: so the run resolves nothing by absence, withdraws nothing, claims nothing complete and ends partial.
+    drifted: bool = False
     #: Package keys this run links, each with whether the grid already held it.
     packages: dict[tuple[tuple[str, str], ...], bool] = field(default_factory=dict)
     summary: str = ""
@@ -359,9 +362,9 @@ class TenableCollector(CollectorBase):
             # Whatever stopped the write (a refused lower layer, a layering defect, a failed submit), the scopes still
             # end from what actually landed, so the report says what was lost (req-tenable-layered-batches-4).
             _unlanded(instance, f"the run stopped before this repository's batch landed ({type(exc).__name__})")
-            _report_scopes(ctx, instance.console, instance.in_scope, instance.read, instance.not_read, instance.partial)
+            _report_scopes(ctx, instance.console, instance.in_scope, instance.read, instance.not_read, instance.partial, instance.drifted)
             raise
-        _report_scopes(ctx, instance.console, instance.in_scope, instance.read, instance.not_read, instance.partial)
+        _report_scopes(ctx, instance.console, instance.in_scope, instance.read, instance.not_read, instance.partial, instance.drifted)
         summary = f"{instance.summary}; {written}"
         ctx.report.set_summary(summary)
         if not run_landed:
@@ -475,16 +478,19 @@ class TenableCollector(CollectorBase):
             if previous is not None and previous.credential is not None:
                 if previous.credential != view or sorted(previous.repositories_visible or []) != visible:
                     warnings.append("CREDENTIAL_VIEW_CHANGED")
+            # Identity drift (owner rulings IR4 and ID3, 2026-12-07): a changed address or install UUID holds this run's
+            # standing scope. It resolves nothing by absence, withdraws no inventory, sends every edge claim as partial
+            # and ends the console partial (identity_drift); everything read is still written. The comparison is against
+            # the stored console, which this run updates, so the hold lasts one run. A changed credential view blocks
+            # resolution as before but does not end the run partial: its baseline is the previous complete run, so a
+            # partial end would repeat on every later run (raised with atc, 2026-12-07).
+            out.drifted = bool(identity_changes)
             unknown = sum(1 for r in probed.repositories if r.treatment == "unknown_format")
             if unknown:
                 counters["unknown_format"] = unknown
             for entry in inventory.entries():
                 self._inventory(ctx, entry, credential, client, admin, probed, instance_key, center_ref, tag, out, read, not_read, warnings, counters)
-            # Identity drift (owner ruling IR4, 2026-12-07): a changed address or install UUID blocks resolution by
-            # absence for this run, as a changed credential view does; everything read is still written, and the
-            # next run compares against what this one stored, so the block lasts one run.
-            drifted = "CREDENTIAL_VIEW_CHANGED" in warnings or bool(identity_changes)
-            self._results(credential, client, probed, applied, instance_key, tag, out, read, not_read, warnings, counters, view_changed=drifted)
+            self._results(credential, client, probed, applied, instance_key, tag, out, read, not_read, warnings, counters, view_changed=out.drifted or "CREDENTIAL_VIEW_CHANGED" in warnings)
         finally:
             self._details.close()
             client.close()
@@ -598,7 +604,7 @@ class TenableCollector(CollectorBase):
         out.edges.extend(staged.edges)
         out.cut.update(staged.cut)
         read.append(f"inventory:{entry.id}")
-        if entry.withdrawable and complete and not staged.unkeyed and not malformed:
+        if entry.withdrawable and complete and not staged.unkeyed and not malformed and not out.drifted:
             for number, row in enumerate(store.current_rows(entry.entity_type, instance_key, entry.constants)):
                 if str(row[entry.key_field]) not in staged.ids:
                     out.nodes.append(inventory.withdrawn_node(entry, row, f"{tag}:{entry.id}:w{number}", dims))
@@ -898,7 +904,8 @@ class TenableCollector(CollectorBase):
             linked.append(key)
         if parsed.state == "parsed":
             anchor = {"entity_type": results.FINDING, "key": {"instance_key": instance_key, "assertion_key": fields["assertion_key"]}}
-            out.claims.append({"edge_type": "FOUND_IN_PACKAGE__tenable", "anchor": anchor, "direction": "outbound", "read": "complete"})
+            # A drifted run's claims are partial: recorded, proposing no retirement (ID3).
+            out.claims.append({"edge_type": "FOUND_IN_PACKAGE__tenable", "anchor": anchor, "direction": "outbound", "read": "partial" if out.drifted else "complete"})
         if parsed.services and fields["state"] == "current":
             service = parsed.services[0]
             program_key = {"instance_key": instance_key, "host_key": fields["host_key"], "transport": fields["protocol"], "port_number": fields["port"]}
@@ -1011,7 +1018,7 @@ def _unlanded(instance: _Instance, reason: str) -> None:
         instance.not_read.append({"scope": "inventory:batch", "reason": reason})
 
 
-def _report_scopes(ctx: CollectionContext, console: Scope, in_scope: list[probe_module.Repository], read: list[str], not_read: list[dict[str, str]], partial: dict[str, str] | None = None) -> None:
+def _report_scopes(ctx: CollectionContext, console: Scope, in_scope: list[probe_module.Repository], read: list[str], not_read: list[dict[str, str]], partial: dict[str, str] | None = None, drifted: bool = False) -> None:
     """End each declared scope from what the run read (req-tenable-run-report-1, -2).
 
     The console is complete when every inventory list and probe read succeeded, and partial otherwise. A
@@ -1022,7 +1029,10 @@ def _report_scopes(ctx: CollectionContext, console: Scope, in_scope: list[probe_
     # that credential is allowed to see: it withdraws nothing and warns INVENTORY_NOT_VISIBLE, and a warning alone
     # never makes a run partial (req-tap-cares-run-conclusion-6). A read that failed is a gap.
     console_gaps = [n for n in not_read if n["scope"].startswith(("inventory:", "probe:")) and not n["scope"].endswith(":complete")]
-    if console_gaps:
+    if drifted:
+        # ID3: a run whose console identity drifted is partial, whatever it read, so its standing scope is held.
+        ctx.report.scope_done(console, "partial", reason="identity_drift", message="the console's address or install UUID changed; nothing was resolved or withdrawn this run")
+    elif console_gaps:
         ctx.report.scope_done(console, "partial", reason="inventory_not_read", message=f"{len(console_gaps)} inventory or probe read(s) not complete")
     else:
         ctx.report.scope_done(console, "complete")

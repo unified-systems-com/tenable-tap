@@ -367,6 +367,8 @@ class TestResolution:
         install_secrets(monkeypatch, secrets, collector_module)
         drifted = run(monkeypatch, console)
         assert {"code": "INSTANCE_ADDRESS_CHANGED"} in drifted.warnings and finding().state == "current"
+        # ID3: the drifted run holds its standing scope and ends partial.
+        assert drifted.conclusion == "partial" and drifted.scopes[("console", "inventory")]["reason"] == "identity_drift"
         steady = run(monkeypatch, console)
         assert {"code": "INSTANCE_ADDRESS_CHANGED"} not in steady.warnings and finding().resolution_source == "not_reported"
 

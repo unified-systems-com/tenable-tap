@@ -407,3 +407,31 @@ class TestNamedNotAddressed:
         other.routes[("GET", "/rest/system")] = [ok({"version": "6.4.0", "buildID": "202401010000", "uuid": "another-install"})]
         run_against(monkeypatch, other)
         assert "INSTANCE_INSTALL_CHANGED" in codes(LAST[0])
+
+
+@pytest.mark.django_db
+class TestIdentityDriftHoldsTheRun:
+    """Owner ruling ID3 (2026-12-07): a run whose console identity drifted withdraws nothing and ends partial."""
+
+    @pytest.mark.spec("req-tenable-scanner-run-7")
+    def test_a_drifted_run_withdraws_no_inventory_and_the_next_one_does(self, secrets, monkeypatch):
+        instance = Instance()
+        run_against(monkeypatch, instance.adapter())
+        instance.zones = instance.zones[:1]
+        drifted = instance.adapter()
+        drifted.routes[("GET", "/rest/system")] = [ok({"version": "6.4.0", "buildID": "202401010000", "uuid": "another-install"})]
+        run_against(monkeypatch, drifted)
+        assert "INSTANCE_INSTALL_CHANGED" in codes(LAST[0]) and sealed(LAST[0]).conclusion == "partial"
+        assert _console_reason(LAST[0]) == "identity_drift"
+        assert TenableScanZone.objects.get(zone_id="5").state == "current"
+        steady = instance.adapter()
+        steady.routes[("GET", "/rest/system")] = [ok({"version": "6.4.0", "buildID": "202401010000", "uuid": "another-install"})]
+        run_against(monkeypatch, steady)
+        # This canned console's own gaps may still end the run partial; what matters is that drift no longer does.
+        assert "INSTANCE_INSTALL_CHANGED" not in codes(LAST[0]) and _console_reason(LAST[0]) != "identity_drift"
+        assert TenableScanZone.objects.get(zone_id="5").state == "withdrawn"
+
+
+def _console_reason(collector):
+    """The reason the console scope ended with, from the report core would store."""
+    return next(scope.get("reason") for scope in sealed(collector).report["scopes"] if scope["kind"] == "console")
