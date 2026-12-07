@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.3.10](https://github.com/unified-systems-com/tenable-tap/compare/v0.3.9...v0.3.10) (2026-12-07)
+
+
+### Bug Fixes
+
+* tap v0.7.1 floor; instance identity on core (confirm_instance, x-tap-instance); credential-view drift on the console node ([a7e0812](https://github.com/unified-systems-com/tenable-tap/commit/a7e0812bb5e4bc1f00e90be642dd567dacdc8abe))
+* tap v0.7.1 floor; instance identity on core (confirm_instance, x-tap-instance); credential-view drift on the console node ([8b25e98](https://github.com/unified-systems-com/tenable-tap/commit/8b25e98c53eddaf598cb47873efe0f986056127b))
+
 ## [0.3.9](https://github.com/unified-systems-com/tenable-tap/compare/v0.3.8...v0.3.9) (2026-12-07)
 
 
