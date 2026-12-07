@@ -23,7 +23,7 @@ import jsonschema
 from tap.runtime_secrets import RuntimeSecretError, SecretEnvelope, load_secret_envelope
 from tap.secret_naming import SECRET_EXAMPLE_SUFFIX, SECRET_SUFFIX
 
-from tap_plugin.tenable.identity import canonical_root
+from tap_plugin.tenable.identity import canonical_root, instance_name_problem
 
 SCOPE = "tenable"
 KIND = "tenable_sc_credential"
@@ -149,7 +149,8 @@ class AdminCredential:
     """A validated administrator envelope, for the inventory reads only (req-tenable-connection-11)."""
 
     qualified: str
-    instance_key: str
+    #: Where the console is reached: the canonical root of ``base_url`` (identity.canonical_root). Not identity.
+    api_root: str
     for_key: str
     ssl_verify: bool
     ca_bundle: str | None
@@ -161,7 +162,7 @@ class AdminCredential:
         return (self.ca_bundle or True) if self.ssl_verify else False
 
     def __repr__(self) -> str:
-        return f"AdminCredential(qualified={self.qualified!r}, instance_key={self.instance_key!r})"
+        return f"AdminCredential(qualified={self.qualified!r}, api_root={self.api_root!r})"
 
 
 @dataclass(frozen=True)
@@ -171,7 +172,12 @@ class Credential:
 
     qualified: str
     key: str
-    instance_key: str
+    #: The operator's name for the console, from the envelope: its identity on the grid (tenable-tap#53; owner
+    #: ruling 2026-12-06: one envelope is one instance, so every configuration using it shares the name).
+    instance_name: str
+    #: Where the console is reached: the canonical root of ``base_url`` (identity.canonical_root). Not identity:
+    #: one console reached at a second address is still one console (tenable-tap#53).
+    api_root: str
     ssl_verify: bool
     ca_bundle: str | None
     keys: Keys = field(repr=False)
@@ -182,6 +188,11 @@ class Credential:
         if self.settings is None:
             raise SettingsError(f"{self.qualified}: no run settings are attached")
         return self.settings
+
+    @property
+    def instance_key(self) -> str:
+        """The console's identity on the grid: the envelope's ``instance_name``, never its address (tenable-tap#53)."""
+        return self.instance_name
 
     @property
     def network_name(self) -> str:
@@ -210,7 +221,7 @@ class Credential:
     @property
     def plaintext(self) -> bool:
         """Whether this instance is read over plain http (req-tenable-connection-9)."""
-        return self.instance_key.startswith("http://")
+        return self.api_root.startswith("http://")
 
     @property
     def verify(self) -> bool | str:
@@ -248,7 +259,7 @@ class Credential:
         return replace(self, settings=settings)
 
     def __repr__(self) -> str:
-        return f"Credential(qualified={self.qualified!r}, instance_key={self.instance_key!r}, admin={self.admin is not None})"
+        return f"Credential(qualified={self.qualified!r}, instance_name={self.instance_name!r}, api_root={self.api_root!r}, admin={self.admin is not None})"
 
 
 def _schema(path: Path) -> dict[str, Any]:
@@ -262,7 +273,7 @@ def _schema_reason(kind: str, exc: jsonschema.ValidationError) -> str:
 
 
 def _validated(envelope: SecretEnvelope, kind: str, schema_path: Path) -> tuple[dict[str, Any], str]:
-    """Check scope, kind and schema, and derive the instance key; returns the data and the key."""
+    """Check scope, kind and schema, and derive the API root; returns the data and the root."""
     # Named under this plugin's scope, never the envelope's own scope field, which may be anything.
     qualified = f"{SCOPE}:{envelope.key}"
     if envelope.scope != SCOPE:
@@ -276,10 +287,10 @@ def _validated(envelope: SecretEnvelope, kind: str, schema_path: Path) -> tuple[
     except jsonschema.ValidationError as exc:
         raise CredentialError(qualified, _schema_reason(kind, exc)) from None
     try:
-        instance_key = canonical_root(data["base_url"])
+        api_root = canonical_root(data["base_url"])
     except ValueError as exc:
         raise CredentialError(qualified, str(exc)) from None
-    return data, instance_key
+    return data, api_root
 
 
 def credential_from_envelope(envelope: SecretEnvelope) -> Credential:
@@ -287,11 +298,17 @@ def credential_from_envelope(envelope: SecretEnvelope) -> Credential:
 
     Raises CredentialError naming ``tenable:<key>`` and a reason. The reason never contains a value.
     """
-    data, instance_key = _validated(envelope, KIND, SCHEMA_PATH)
+    data, api_root = _validated(envelope, KIND, SCHEMA_PATH)
+    # The schema's pattern admits a name ending in a newline (a regex `$` matches before one), so the one name
+    # check the nodes use decides here too, before any request (AI review round 3 on #54).
+    problem = instance_name_problem(data["instance_name"])
+    if problem is not None:
+        raise CredentialError(envelope.qualified, problem)
     return Credential(
         qualified=envelope.qualified,
         key=envelope.key,
-        instance_key=instance_key,
+        instance_name=data["instance_name"],
+        api_root=api_root,
         ssl_verify=data.get("ssl_verify", True),
         ca_bundle=data.get("ca_bundle"),
         keys=Keys(data["access_key"], data["secret_key"]),
@@ -300,10 +317,10 @@ def credential_from_envelope(envelope: SecretEnvelope) -> Credential:
 
 def admin_from_envelope(envelope: SecretEnvelope) -> AdminCredential:
     """Validate one administrator envelope and build its :class:`AdminCredential`."""
-    data, instance_key = _validated(envelope, ADMIN_KIND, ADMIN_SCHEMA_PATH)
+    data, api_root = _validated(envelope, ADMIN_KIND, ADMIN_SCHEMA_PATH)
     return AdminCredential(
         qualified=envelope.qualified,
-        instance_key=instance_key,
+        api_root=api_root,
         for_key=data["for_key"],
         ssl_verify=data.get("ssl_verify", True),
         ca_bundle=data.get("ca_bundle"),
@@ -321,8 +338,8 @@ def _pair(main: list[Credential], admins: list[AdminCredential], errors: list[Cr
             # The unmatched value is never echoed: a mis-authored envelope can carry a key there,
             # and discovery errors print before any credential redactor exists.
             errors.append(CredentialError(admin.qualified, f"its for_key names no usable {KIND} envelope (the value is not shown)"))
-        elif admin.instance_key != target.instance_key:
-            errors.append(CredentialError(admin.qualified, f"resolves to a different instance from {target.qualified}"))
+        elif admin.api_root != target.api_root:
+            errors.append(CredentialError(admin.qualified, f"resolves to a different address from {target.qualified}"))
         else:
             claimed.setdefault(admin.for_key, []).append(admin)
     out = []
@@ -350,9 +367,10 @@ def pair_one(main: Credential, admins: list[AdminCredential]) -> tuple[Credentia
 def discover(root: Path) -> tuple[list[Credential], list[CredentialError]]:
     """Every usable instance in scope ``tenable`` under ``root``, and every envelope that is not usable.
 
-    A malformed envelope fails only itself. Two main envelopes that resolve to the same instance key
-    are both refused, naming both (req-tenable-connection-6). An administrator envelope is attached
-    to the main envelope its ``for_key`` names, and is refused when it resolves to another instance
+    A malformed envelope fails only itself. Several main envelopes may name one instance, one per
+    account, told apart by their descriptions (owner ruling IR5, 2026-12-07); core checks that they
+    agree, so none is refused here for sharing a name (req-tenable-connection-6). An administrator envelope is attached
+    to the main envelope its ``for_key`` names, and is refused when it resolves to another address
     (req-tenable-connection-11). Example templates (``*.secret.example.json``) are never read.
     """
     main: list[Credential] = []
@@ -378,14 +396,4 @@ def discover(root: Path) -> tuple[list[Credential], list[CredentialError]]:
                 main.append(credential_from_envelope(envelope))
         except CredentialError as exc:
             errors.append(exc)
-    by_instance: dict[str, list[Credential]] = {}
-    for credential in main:
-        by_instance.setdefault(credential.instance_key, []).append(credential)
-    kept: list[Credential] = []
-    for credentials in by_instance.values():
-        if len(credentials) == 1:
-            kept.append(credentials[0])
-            continue
-        names = " and ".join(c.qualified for c in credentials)
-        errors.extend(CredentialError(c.qualified, f"same instance as the other envelopes ({names})") for c in credentials)
-    return _pair(kept, admins, errors), errors
+    return _pair(main, admins, errors), errors

@@ -13,18 +13,20 @@ from ._schemas import STR, STR_OR_NULL, validated
 class TenableSecurityCenter(TenableNode):
     """One Security Center console, the source every other Tenable node is attributed to.
 
-    Its identity is the canonical root of the configured base URL, so the same host on another
-    port or path root is another console. The console is not a scanner: the engines it drives are
-    `tenable_scanner` nodes. The reported version and the declared network are facts about the
-    console as last read, not part of its key. The key holds the root as identity only; the
-    collector never reads a connection setting back from the grid (req-tenable-connection-1).
+    Its identity is the operator's name for it, the credential envelope's ``instance_name``
+    (tenable-tap#53): one console reached at a second address is still one console. The console is
+    not a scanner: the engines it drives are `tenable_scanner` nodes. Where it was last reached
+    (``api_root``), the install UUID it reported, its version and the declared network are facts about
+    the console as last read, not part of its key; the collector compares the first two run to run
+    and never reads a connection setting back from the grid (req-tenable-connection-1).
 
     Spec: specs/spec-tenable-v0.md (req-tenable-scanner-run, req-tenable-connection-1, -10).
     """
 
     ENTITY_TYPE: ClassVar[str] = "tenable__tenable_security_center"
     # 2: no edge joins a run to its console or what it read (owner ruling 2026-11-25); see model_links.
-    MODEL_VERSION: ClassVar[int] = 3
+    # 4: keyed by the operator's instance name, with api_root and install_uuid as facts (tenable-tap#53).
+    MODEL_VERSION: ClassVar[int] = 4
     ENTITY_NAME: ClassVar[str] = "Tenable Security Center"
     ENTITY_DESCRIPTION: ClassVar[str] = (
         "One Tenable Security Center console: the source every Tenable scan run, repository, scanner "
@@ -48,6 +50,8 @@ class TenableSecurityCenter(TenableNode):
         "platform": {"type": "string", "enum": ["security_center"]},
         "reported_version": STR_OR_NULL,
         "network_name": STR,
+        "api_root": STR_OR_NULL,
+        "install_uuid": STR_OR_NULL,
     }
     FIELD_VALIDATION_SCHEMA: ClassVar[dict[str, Any]] = validated(FIELD_CRUD_SCHEMA)
     CREATE_REQUIRED: ClassVar[list[str]] = ["instance_key", "network_name"]
@@ -55,7 +59,7 @@ class TenableSecurityCenter(TenableNode):
     instance_key = models.CharField(
         max_length=1024,
         db_index=True,
-        help_text="Identity: the canonical root of the base URL (identity.canonical_root): lower-cased scheme and host, explicit port, path without a trailing slash.",
+        help_text="Identity: the credential envelope's instance_name, the operator's name for this console (tenable-tap#53). Not its address.",
     )
     platform = models.CharField(
         max_length=32,
@@ -63,6 +67,18 @@ class TenableSecurityCenter(TenableNode):
         help_text="Which Tenable product this is; only security_center in v0 (vulnerability_management is reserved).",
     )
     reported_version = models.TextField(null=True, blank=True, default=None, help_text="The version the console reported when last probed; null when never observed. Not identity.")
+    api_root = models.TextField(
+        null=True,
+        blank=True,
+        default=None,
+        help_text="Where the console was last reached: the canonical root of the envelope's base_url (identity.canonical_root). Not identity; null when never observed.",
+    )
+    install_uuid = models.TextField(
+        null=True,
+        blank=True,
+        default=None,
+        help_text="The uuid GET /rest/system last reported, the installation's own identifier; a probe that reports none keeps it. Not identity; null when never observed.",
+    )
     network_name = models.CharField(
         max_length=255,
         help_text="The network this console's results come from, as declared in its run configuration's settings: a value of computing_core's tap.computing.network_name dimension.",

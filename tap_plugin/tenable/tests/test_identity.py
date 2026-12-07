@@ -61,7 +61,7 @@ class TestCanonicalRoot:
             canonical_root(url)
 
 
-@pytest.mark.spec("req-tenable-scanner-run-2")
+@pytest.mark.spec("req-tenable-connection-5")
 class TestDistinctRoots:
     def test_port_and_path_make_distinct_consoles(self):
         keys = {

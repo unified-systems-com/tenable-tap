@@ -48,6 +48,8 @@ class Probe:
     instance_key: str
     version: str | None = None
     build_id: str | None = None
+    #: ``uuid`` from GET /rest/system: the install UUID Tenable's licensing guide names; None when not returned.
+    install_uuid: str | None = None
     verdict: str = compat.UNREADABLE
     status_read: bool | None = None
     user_id: str | None = None
@@ -158,6 +160,8 @@ def run(client: SecurityCenterClient, credential: Credential, *, now: float) -> 
     if isinstance(system, dict):
         probe.version = _string(system.get("version"))
         probe.build_id = _string(system.get("buildID"))
+        # The installation's own identifier (tenable-tap#53): recorded and compared run to run, never the key.
+        probe.install_uuid = _string(system.get("uuid"))
     if probe.version is None:
         # pyTenable read /system before authenticating (5.22 and later show the version only when authenticated).
         probe.version = client.version

@@ -23,6 +23,8 @@ WARNING_CODES = (
     "INVENTORY_NOT_VISIBLE",
     "KEY_VALUE_CUT",
     "FOREIGN_VALUE_TOO_LONG",
+    "INSTANCE_INSTALL_CHANGED",
+    "INSTANCE_ADDRESS_CHANGED",
 )
 
 #: Every counter a run may record, from the same table.
@@ -101,7 +103,7 @@ class TenableScanRun(TenableNode):
     FIELD_VALIDATION_SCHEMA: ClassVar[dict[str, Any]] = validated(FIELD_CRUD_SCHEMA)
     CREATE_REQUIRED: ClassVar[list[str]] = ["instance_key", "run_id"]
 
-    instance_key = models.CharField(max_length=1024, db_index=True, help_text="The Security Center this run read (identity.canonical_root).")
+    instance_key = models.CharField(max_length=1024, db_index=True, help_text="The Security Center this run read: its instance name.")
     run_id = models.CharField(max_length=64, help_text="Identity within the console: the entity id of the collection job this run is.")
     started_at = models.DateTimeField(null=True, blank=True, default=None, help_text="When the collector began the run; null when unobserved.")
     finished_at = models.DateTimeField(null=True, blank=True, default=None, help_text="When the run ended; null while unfinished or unobserved.")

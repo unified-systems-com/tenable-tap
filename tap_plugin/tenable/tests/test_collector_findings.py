@@ -56,6 +56,8 @@ class Console:
         self.invalid = set()
         self.plugins = {"19506": {"id": "19506", "name": "Nessus Scan Information", "type": "active", "family": {"id": "11"}, "cvssV3BaseScore": "7.5"}}
         self.repositories = [{"id": "1", "name": "main", "dataFormat": "IPv4", "activeVulnsLifetime": "365"}]
+        #: What GET /rest/system answers; None leaves the fake's default (install uuid "abc").
+        self.system = None
 
     def adapter(self):
         def analysis(sent):
@@ -83,6 +85,8 @@ class Console:
             # and a run of tap's real path reaches reconcile.
             **{("GET", path): [ok(empty)] for path, empty in INVENTORY_PATHS.items()},
         }
+        if self.system is not None:
+            routes[("GET", "/rest/system")] = [ok(self.system)]
         adapter = FakeAdapter(routes=routes)
         for pid in {"19506", "10863", "1", "2", *self.plugins}:
             adapter.routes[("GET", f"/rest/plugin/{pid}")] = plugin
@@ -352,6 +356,32 @@ class TestResolution:
         assert {"code": "CREDENTIAL_VIEW_CHANGED"} in changed.warnings and finding().state == "current"
         unchanged = run(monkeypatch, console)
         assert {"code": "CREDENTIAL_VIEW_CHANGED"} not in unchanged.warnings and finding().resolution_source == "not_reported"
+
+    @pytest.mark.spec("req-tenable-scanner-run-7")
+    def test_a_changed_address_resolves_nothing_by_absence_for_one_run(self, secrets, monkeypatch):
+        # Owner ruling IR4 (2026-12-07, tenable Q97): identity drift blocks resolution by absence for that run.
+        console = Console()
+        run(monkeypatch, console)
+        console.views["cumulative"] = []
+        write_envelope(secrets, envelope_payload("sc-one", base_url="https://proxy.example:8443"))
+        install_secrets(monkeypatch, secrets, collector_module)
+        drifted = run(monkeypatch, console)
+        assert {"code": "INSTANCE_ADDRESS_CHANGED"} in drifted.warnings and finding().state == "current"
+        # ID3: the drifted run holds its standing scope and ends partial.
+        assert drifted.conclusion == "partial" and drifted.scopes[("console", "inventory")]["reason"] == "identity_drift"
+        steady = run(monkeypatch, console)
+        assert {"code": "INSTANCE_ADDRESS_CHANGED"} not in steady.warnings and finding().resolution_source == "not_reported"
+
+    @pytest.mark.spec("req-tenable-scanner-run-7")
+    def test_a_changed_install_uuid_resolves_nothing_by_absence_for_one_run(self, secrets, monkeypatch):
+        console = Console()
+        run(monkeypatch, console)
+        console.views["cumulative"] = []
+        console.system = {"version": "6.4.0", "buildID": "202401010000", "uuid": "another-install"}
+        drifted = run(monkeypatch, console)
+        assert {"code": "INSTANCE_INSTALL_CHANGED"} in drifted.warnings and finding().state == "current"
+        steady = run(monkeypatch, console)
+        assert {"code": "INSTANCE_INSTALL_CHANGED"} not in steady.warnings and finding().resolution_source == "not_reported"
 
     @pytest.mark.spec("req-tenable-states-6")
     def test_past_the_lifetime_is_aged_out_not_fixed(self, secrets, monkeypatch):

@@ -80,6 +80,7 @@ _SITE_INSTANCE_SKIPPED = "d0a6"
 _SITE_WARNING = "2dab"
 _SITE_KEY_CUT = "5c3e"
 _SITE_FOREIGN = "9a71"
+_SITE_INSTANCE_CHANGED = "c4e9"
 _SITE_NOT_READ = "54a6"
 _SITE_NOTHING_WRITTEN = "8022"
 _SITE_RUN_FINISHED = "47ef"
@@ -111,6 +112,9 @@ class _Instance:
     nodes: list[dict[str, Any]] = field(default_factory=list)
     edges: list[dict[str, Any]] = field(default_factory=list)
     claims: list[dict[str, Any]] = field(default_factory=list)
+    #: Identity drift this run (owner rulings IR4 and ID3, 2026-12-07): the console's address or install UUID changed,
+    #: so the run resolves nothing by absence, withdraws nothing, claims nothing complete and ends partial.
+    drifted: bool = False
     #: Package keys this run links, each with whether the grid already held it.
     packages: dict[tuple[tuple[str, str], ...], bool] = field(default_factory=dict)
     summary: str = ""
@@ -225,6 +229,34 @@ def _dimensions(model: Any, instance_key: str) -> dict[str, str]:
     return {**model.DEFAULT_DIMENSIONS, "tenable.instance": instance_key}
 
 
+def _identity_changes(stored: Any, api_root: str, install_uuid: str | None) -> list[tuple[str, str]]:
+    """What differs between the console stored under this instance name and the one this run reached (tenable-tap#53).
+
+    A console seen for the first time, or a fact unobserved on either side, is no change.
+    """
+    if stored is None:
+        return []
+    out: list[tuple[str, str]] = []
+    if install_uuid is not None and stored.install_uuid is not None and stored.install_uuid != install_uuid:
+        out.append((
+            "INSTANCE_INSTALL_CHANGED",
+            (
+                "this instance name was last read from a Security Center that reported another install UUID. If the console was reinstalled or "
+                "restored, nothing is wrong. If it is a different installation, give it its own instance_name: under one name the two share every "
+                "node and resolve each other's findings."
+            ),
+        ))
+    if stored.api_root is not None and stored.api_root != api_root:
+        out.append((
+            "INSTANCE_ADDRESS_CHANGED",
+            (
+                "this instance name was last read at another address. If it is the same Security Center reached another way, nothing is wrong. "
+                "If it is a different installation, give it its own instance_name."
+            ),
+        ))
+    return out
+
+
 def _envelope_of(secret: Any) -> Any:
     """Core's resolved Secret in the shape the credential module validates (scope, key, kind, data)."""
     from tap.runtime_secrets import SecretEnvelope
@@ -330,9 +362,9 @@ class TenableCollector(CollectorBase):
             # Whatever stopped the write (a refused lower layer, a layering defect, a failed submit), the scopes still
             # end from what actually landed, so the report says what was lost (req-tenable-layered-batches-4).
             _unlanded(instance, f"the run stopped before this repository's batch landed ({type(exc).__name__})")
-            _report_scopes(ctx, instance.console, instance.in_scope, instance.read, instance.not_read, instance.partial)
+            _report_scopes(ctx, instance.console, instance.in_scope, instance.read, instance.not_read, instance.partial, instance.drifted)
             raise
-        _report_scopes(ctx, instance.console, instance.in_scope, instance.read, instance.not_read, instance.partial)
+        _report_scopes(ctx, instance.console, instance.in_scope, instance.read, instance.not_read, instance.partial, instance.drifted)
         summary = f"{instance.summary}; {written}"
         ctx.report.set_summary(summary)
         if not run_landed:
@@ -412,8 +444,8 @@ class TenableCollector(CollectorBase):
         read: list[str] = []
         not_read: list[dict[str, str]] = []
         center_ref, run_ref = f"{tag}:center", f"{tag}:run"
-        # A run reads one console, so its scope needs no identifier. The URL and the envelope key are both string
-        # values of an envelope, which core's sanitizer masks wherever they appear (req-tap-cares-run-report-6).
+        # A run reads one console, so its scope needs no identifier. The envelope key is a string value of an
+        # envelope, which core's sanitizer masks wherever it appears (req-tap-cares-run-report-6).
         console = Scope(CONSOLE, CONSOLE_KEY)
         client = SecurityCenterClient(credential, transport=self.TRANSPORT)
         admin = SecurityCenterClient(credential, role=ADMIN, transport=self.TRANSPORT) if credential.admin is not None else None
@@ -437,16 +469,28 @@ class TenableCollector(CollectorBase):
                 not_read.append({"scope": f"probe:{name}", "reason": reason})
             view = _credential(probed)
             visible = sorted(r.id for r in probed.repositories)
+            stored_console = store.console(instance_key)
+            identity_changes = _identity_changes(stored_console, credential.api_root, probed.install_uuid)
+            # A run whose probe did not report the uuid keeps the last one reported, so the comparison baseline
+            # survives it and a different installation is still warned on the next run that reports one.
+            install_uuid = probed.install_uuid if probed.install_uuid is not None else getattr(stored_console, "install_uuid", None)
             previous = store.previous_run(instance_key, self.config)
             if previous is not None and previous.credential is not None:
                 if previous.credential != view or sorted(previous.repositories_visible or []) != visible:
                     warnings.append("CREDENTIAL_VIEW_CHANGED")
+            # Identity drift (owner rulings IR4 and ID3, 2026-12-07): a changed address or install UUID holds this run's
+            # standing scope. It resolves nothing by absence, withdraws no inventory, sends every edge claim as partial
+            # and ends the console partial (identity_drift); everything read is still written. The comparison is against
+            # the stored console, which this run updates, so the hold lasts one run. A changed credential view blocks
+            # resolution as before but does not end the run partial: its baseline is the previous complete run, so a
+            # partial end would repeat on every later run (raised with atc, 2026-12-07).
+            out.drifted = bool(identity_changes)
             unknown = sum(1 for r in probed.repositories if r.treatment == "unknown_format")
             if unknown:
                 counters["unknown_format"] = unknown
             for entry in inventory.entries():
                 self._inventory(ctx, entry, credential, client, admin, probed, instance_key, center_ref, tag, out, read, not_read, warnings, counters)
-            self._results(credential, client, probed, applied, instance_key, tag, out, read, not_read, warnings, counters, view_changed="CREDENTIAL_VIEW_CHANGED" in warnings)
+            self._results(credential, client, probed, applied, instance_key, tag, out, read, not_read, warnings, counters, view_changed=out.drifted or "CREDENTIAL_VIEW_CHANGED" in warnings)
         finally:
             self._details.close()
             client.close()
@@ -456,7 +500,11 @@ class TenableCollector(CollectorBase):
         _drop_dangling(out, not_read)
         out.console, out.in_scope, out.read, out.not_read = console, in_scope, read, not_read
         dims = _dimensions(TenableSecurityCenter, instance_key)
-        out.nodes.insert(0, inventory.envelope(center_ref, TenableSecurityCenter.ENTITY_TYPE, instance_key, {"instance_key": instance_key, "platform": "security_center", "reported_version": probed.version, "network_name": credential.network_name}, dims))
+        out.nodes.insert(0, inventory.envelope(center_ref, TenableSecurityCenter.ENTITY_TYPE, instance_key, {"instance_key": instance_key, "platform": "security_center", "reported_version": probed.version, "network_name": credential.network_name, "api_root": credential.api_root, "install_uuid": install_uuid}, dims))
+        for code, message in identity_changes:
+            # tenable-tap#53: the name is the key, so the collector cannot tell another address of one console from two
+            # consoles given one name; it says so, and blocks resolution by absence for this run (IR4).
+            ctx.report.warn(_SITE_INSTANCE_CHANGED, code, f"{credential.qualified}: {message}", message_data={"credential": credential.qualified})
         for code in sorted(set(warnings)):
             ctx.report.warn(_SITE_WARNING, code, f"{credential.qualified}: {code}", message_data={"credential": credential.qualified})
         for entity_type, name, stored, length in sorted(out.cut):
@@ -556,7 +604,7 @@ class TenableCollector(CollectorBase):
         out.edges.extend(staged.edges)
         out.cut.update(staged.cut)
         read.append(f"inventory:{entry.id}")
-        if entry.withdrawable and complete and not staged.unkeyed and not malformed:
+        if entry.withdrawable and complete and not staged.unkeyed and not malformed and not out.drifted:
             for number, row in enumerate(store.current_rows(entry.entity_type, instance_key, entry.constants)):
                 if str(row[entry.key_field]) not in staged.ids:
                     out.nodes.append(inventory.withdrawn_node(entry, row, f"{tag}:{entry.id}:w{number}", dims))
@@ -856,7 +904,8 @@ class TenableCollector(CollectorBase):
             linked.append(key)
         if parsed.state == "parsed":
             anchor = {"entity_type": results.FINDING, "key": {"instance_key": instance_key, "assertion_key": fields["assertion_key"]}}
-            out.claims.append({"edge_type": "FOUND_IN_PACKAGE__tenable", "anchor": anchor, "direction": "outbound", "read": "complete"})
+            # A drifted run's claims are partial: recorded, proposing no retirement (ID3).
+            out.claims.append({"edge_type": "FOUND_IN_PACKAGE__tenable", "anchor": anchor, "direction": "outbound", "read": "partial" if out.drifted else "complete"})
         if parsed.services and fields["state"] == "current":
             service = parsed.services[0]
             program_key = {"instance_key": instance_key, "host_key": fields["host_key"], "transport": fields["protocol"], "port_number": fields["port"]}
@@ -969,7 +1018,7 @@ def _unlanded(instance: _Instance, reason: str) -> None:
         instance.not_read.append({"scope": "inventory:batch", "reason": reason})
 
 
-def _report_scopes(ctx: CollectionContext, console: Scope, in_scope: list[probe_module.Repository], read: list[str], not_read: list[dict[str, str]], partial: dict[str, str] | None = None) -> None:
+def _report_scopes(ctx: CollectionContext, console: Scope, in_scope: list[probe_module.Repository], read: list[str], not_read: list[dict[str, str]], partial: dict[str, str] | None = None, drifted: bool = False) -> None:
     """End each declared scope from what the run read (req-tenable-run-report-1, -2).
 
     The console is complete when every inventory list and probe read succeeded, and partial otherwise. A
@@ -980,7 +1029,10 @@ def _report_scopes(ctx: CollectionContext, console: Scope, in_scope: list[probe_
     # that credential is allowed to see: it withdraws nothing and warns INVENTORY_NOT_VISIBLE, and a warning alone
     # never makes a run partial (req-tap-cares-run-conclusion-6). A read that failed is a gap.
     console_gaps = [n for n in not_read if n["scope"].startswith(("inventory:", "probe:")) and not n["scope"].endswith(":complete")]
-    if console_gaps:
+    if drifted:
+        # ID3: a run whose console identity drifted is partial, whatever it read, so its standing scope is held.
+        ctx.report.scope_done(console, "partial", reason="identity_drift", message="the console's address or install UUID changed; nothing was resolved or withdrawn this run")
+    elif console_gaps:
         ctx.report.scope_done(console, "partial", reason="inventory_not_read", message=f"{len(console_gaps)} inventory or probe read(s) not complete")
     else:
         ctx.report.scope_done(console, "complete")

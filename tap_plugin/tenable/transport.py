@@ -398,11 +398,11 @@ class GuardedSession(requests.Session):
     before each attempt; a body still arriving after it is abandoned.
     """
 
-    def __init__(self, instance_key: str, verify: bool | str, role: str, *, max_bytes: int = MAX_RESPONSE_BYTES, clock: Callable[[], float] = time.monotonic) -> None:
+    def __init__(self, api_root: str, verify: bool | str, role: str, *, max_bytes: int = MAX_RESPONSE_BYTES, clock: Callable[[], float] = time.monotonic) -> None:
         super().__init__()
         self.trust_env = False
         self.verify = verify
-        self._root = instance_key.rstrip("/")
+        self._root = api_root.rstrip("/")
         self._pinned_verify = verify
         self._role = role
         self._max_bytes = max_bytes
@@ -637,7 +637,7 @@ class SecurityCenterClient:
         self._timeout = timeout
         self._max_attempts = max_attempts
         self._budget = budget
-        self._session = GuardedSession(credential.instance_key, source.verify, role, max_bytes=max_bytes, clock=clock)
+        self._session = GuardedSession(credential.api_root, source.verify, role, max_bytes=max_bytes, clock=clock)
         adapter = transport if transport is not None else HTTPAdapter(max_retries=0)
         self._session.mount("https://", adapter)
         self._session.mount("http://", adapter)  # NOSONAR S5332: plain http is the operator's choice (req-tenable-connection-9); every run warns
@@ -645,7 +645,7 @@ class SecurityCenterClient:
         # Both envelopes' keys, so an error message echoing either pair is redacted whichever
         # client sent the request (the instance knows both).
         self._redact = credential.redact
-        self._url = credential.instance_key
+        self._url = credential.api_root
         self._verify = source.verify
         self._sc: Any = None
         self.version: str | None = None

@@ -21,10 +21,12 @@ def envelope(payload=None, **data):
 class TestStrictSchema:
     def test_a_valid_envelope_loads(self):
         c = cred.credential_from_envelope(envelope())
-        assert c.instance_key == "https://sc.example:443" and c.settings is None
+        assert c.api_root == "https://sc.example:443" and c.settings is None
         # What to read is never inferred from an envelope: it is the run configuration's (req-tenable-run-configuration).
         with pytest.raises(cred.SettingsError):
             c.network_name  # noqa: B018
+        # The console's name is the envelope's, and the address is only where it is reached (tenable-tap#53).
+        assert c.instance_key == "Security Center one"
         c = c.with_settings(cred.settings_from({"network_name": "corp", "scope": {}, "scan_result_window_days": 30, "feed_stale_days": 7, "detail_concurrency": 8}))
         assert c.network_name == "corp" and c.scan_result_window_days == 30 and c.feed_stale_days == 7 and c.scope == {} and c.detail_concurrency == 8
 
@@ -132,9 +134,9 @@ def test_ambiguous_base_urls_are_refused_before_any_request(url):
 
 
 @pytest.mark.spec("req-tenable-connection-5")
-def test_one_instance_one_key_however_spelled():
-    keys = {cred.credential_from_envelope(envelope(base_url=u)).instance_key for u in ("https://SC.example", "https://sc.example:443", "HTTPS://sc.example:443/")}
-    assert keys == {"https://sc.example:443"}
+def test_one_instance_one_root_however_spelled():
+    roots = {cred.credential_from_envelope(envelope(base_url=u)).api_root for u in ("https://SC.example", "https://sc.example:443", "HTTPS://sc.example:443/")}
+    assert roots == {"https://sc.example:443"}
 
 
 @pytest.mark.spec("req-tenable-connection-2")
@@ -163,7 +165,7 @@ def test_settings_imply_their_warnings():
     assert cred.credential_from_envelope(envelope()).warnings() == []
     assert cred.credential_from_envelope(envelope(ssl_verify=False)).warnings() == ["TLS_VERIFICATION_DISABLED"]
     plain = cred.credential_from_envelope(envelope(base_url="http://sc.example"))
-    assert plain.instance_key == "http://sc.example:80" and plain.warnings() == ["PLAINTEXT_TRANSPORT"]
+    assert plain.api_root == "http://sc.example:80" and plain.warnings() == ["PLAINTEXT_TRANSPORT"]
 
 
 @pytest.mark.spec("req-tenable-connection-3")
@@ -181,12 +183,20 @@ class TestDiscovery:
         usable, errors = cred.discover(tmp_path)
         assert sorted(c.key for c in usable) == ["a", "b"] and errors == []
 
-    def test_two_envelopes_for_one_instance_refuse_both_naming_both(self, tmp_path):
-        write_envelope(tmp_path, envelope_payload("a"))
-        write_envelope(tmp_path, envelope_payload("b", base_url="HTTPS://SC.EXAMPLE:443/"))
+    def test_several_envelopes_may_name_one_instance(self, tmp_path):
+        # Owner ruling IR5 (2026-12-07): one envelope per account on one instance, told apart by description;
+        # core checks that they agree, so the plugin refuses none for sharing a name.
+        write_envelope(tmp_path, envelope_payload("a", instance_name="corp-sc"))
+        write_envelope(tmp_path, envelope_payload("b", instance_name="corp-sc"))
         usable, errors = cred.discover(tmp_path)
-        assert usable == [] and len(errors) == 2
-        assert all("tenable:a" in str(e) and "tenable:b" in str(e) for e in errors)
+        assert sorted(c.key for c in usable) == ["a", "b"] and {c.instance_key for c in usable} == {"corp-sc"} and errors == []
+
+    def test_two_names_at_one_address_are_two_instances(self, tmp_path):
+        # The operator's names decide: the address is where an instance is reached, not what it is.
+        write_envelope(tmp_path, envelope_payload("a"))
+        write_envelope(tmp_path, envelope_payload("b"))
+        usable, errors = cred.discover(tmp_path)
+        assert sorted(c.instance_key for c in usable) == ["Security Center a", "Security Center b"] and errors == []
 
     def test_a_malformed_envelope_fails_only_itself(self, tmp_path):
         write_envelope(tmp_path, envelope_payload("a"))
@@ -265,3 +275,30 @@ def test_no_model_declares_a_connection_setting():
         model = getattr(models, name)
         fields = {f.name for f in model._meta.get_fields()}
         assert not (fields & forbidden), f"{name} declares {fields & forbidden}"
+
+
+@pytest.mark.spec("req-tenable-connection-12")
+class TestInstanceName:
+    """tenable-tap#53, owner ruling 2026-12-06: the envelope names its instance, and the name is its identity."""
+
+    def test_an_envelope_without_a_name_is_refused_naming_the_field(self):
+        with pytest.raises(cred.CredentialError, match="instance_name|required"):
+            cred.credential_from_envelope(envelope(instance_name=None))
+
+    @pytest.mark.parametrize("name", ["", "a" * 257, "corp\nsc", "corp\x7fsc", "corp\x85sc", "corp\x9fsc", "corp\n", "corp\r\n"])
+    def test_an_unusable_name_is_refused(self, name):
+        with pytest.raises(cred.CredentialError):
+            cred.credential_from_envelope(envelope(instance_name=name))
+
+    def test_the_widest_name_is_accepted(self):
+        assert cred.credential_from_envelope(envelope(instance_name="\U0001d538" * 256)).instance_key == "\U0001d538" * 256
+
+    def test_the_name_and_address_are_declared_not_secret(self):
+        # Core's masker hides every envelope string unless its kind says otherwise; owner ruling IR7 (2026-12-07):
+        # the name and the address appear unmasked in reports, in both envelope kinds.
+        import json
+
+        assert cred.credential_schema()["properties"]["instance_name"]["x-tap-secret"] is False
+        assert cred.credential_schema()["properties"]["base_url"]["x-tap-secret"] is False
+        admin = json.loads(cred.ADMIN_SCHEMA_PATH.read_text())
+        assert admin["properties"]["base_url"]["x-tap-secret"] is False

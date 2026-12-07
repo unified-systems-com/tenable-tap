@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import unicodedata
 from collections.abc import Mapping
 from urllib.parse import urlsplit
 
@@ -129,12 +130,28 @@ def assertion_key(repository_id: str, host_key_value: str, plugin_id: str, port:
 #: this constant, and rekey, on purpose. 194 is the observed program's index budget: two of these beside the
 #: 1024-character instance key and the 64-character host key.
 KEY_MAX = 194
+#: The longest instance name (the credential envelope's ``instance_name``, which is every node's ``instance_key``;
+#: tenable-tap#53). The name is the operator's, not Tenable's, so this is TAP's own bound, derived rather than chosen:
+#: the key budgets above hold 1024 bytes for the instance key, and 256 characters are at most 1024 bytes in UTF-8.
+INSTANCE_NAME_MAX = 256
 #: The longest indexed host fact (ip, dns_name, host_uuid, agent_uuid) before it is cut; each sits alone in its index,
 #: so (2704 - 64) / 4. A DNS name is at most 253 octets (RFC 1035), so no valid one is ever cut. Pinned like KEY_MAX.
 HOST_FACT_MAX = 660
 
 KEY_CUT_MARK = "~"
 _KEY_CUT_DIGEST = 16
+
+
+def instance_name_problem(value: object) -> str | None:
+    """Why ``value`` cannot be an instance name, or None when it can: a string of 1 to INSTANCE_NAME_MAX
+    characters with no control character (Unicode category Cc: C0, DEL and C1), as the envelope schema says."""
+    if not isinstance(value, str) or not value:
+        return "the instance name is empty"
+    if len(value) > INSTANCE_NAME_MAX:
+        return f"the instance name is longer than {INSTANCE_NAME_MAX} characters"
+    if any(unicodedata.category(c) == "Cc" for c in value):
+        return "the instance name holds a control character"
+    return None
 
 
 def fit_key(value: str, bound: int) -> str:
