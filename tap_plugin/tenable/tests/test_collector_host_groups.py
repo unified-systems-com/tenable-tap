@@ -192,3 +192,18 @@ class TestHostGroupScope:
         scoped(tmp_path, monkeypatch, hosts=[RULE], exclude_hosts=[RULE])
         done = run(monkeypatch, console_of(agent("a-1", INSTANCE)))
         assert [g["option"] for g in done.extensions["tenable.scope_dropped"]["data"]["groups"]] == ["hosts", "exclude_hosts"]
+
+    def test_a_contradictory_read_does_not_release_a_host_stored_as_a_member(self, tmp_path, monkeypatch):
+        # AI review on #65, round 3 (Codex): a-1 is stored as the member; this read gives a-1 two ids while a-2 proves
+        # the member, so no member is unlinked and nothing refuses. a-1 must still be left out on its stored link.
+        group_of(ec2_host(INSTANCE))
+        ec2_host(OTHER)
+        scoped(tmp_path, monkeypatch)
+        run(monkeypatch, console_of(agent("a-1", INSTANCE)))
+        scoped(tmp_path, monkeypatch, exclude_hosts=[RULE])
+        conflicted = [*agent("a-1", INSTANCE), record(plugin="90191", port="1", cve="", pluginText=metadata(OTHER), uniqueness=AGENT, uuid="a-1")]
+        done = run(monkeypatch, console_of(conflicted, agent("a-2", INSTANCE)))
+        a1 = TenableObservedHost.objects.get(agent_uuid="a-1")
+        # Not written this run: the conflict would have cleared its id, and its new port-1 result would exist.
+        assert a1.ec2_instance_id == INSTANCE and not TenableFinding.objects.filter(host_key=a1.host_key, port="1").exists()
+        assert written_agents() == ["a-1"] and done.extensions["tenable.scope_dropped"]["data"]["rules"][0]["hosts"] == 2

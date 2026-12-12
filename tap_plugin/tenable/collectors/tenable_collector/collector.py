@@ -772,8 +772,9 @@ class TenableCollector(CollectorBase):
             linked = frozenset(host_key for host_key, host in tracks.items() if host in hosts_of_members)
             unlinked = hosts_of_members - {tracks[host_key] for host_key in linked}
             # Fail closed on exclude: a stored link to a member keeps a host this read does not place out of the write and
-            # out of resolution by absence; it never admits a host the read proves to be elsewhere.
-            kept_out = frozenset(host_key for host_key, host in stored.items() if host in hosts_of_members and host_key not in proven) if option == "exclude_hosts" else frozenset()
+            # out of resolution by absence; it never admits a host the read proves to be elsewhere. A host whose read is
+            # contradictory (two ids) is not placed, so its stored link still keeps it out (AI review on #65, round 3).
+            kept_out = frozenset(host_key for host_key, host in stored.items() if host in hosts_of_members and host_key not in in_run) if option == "exclude_hosts" else frozenset()
             members[(option, number)] = linked | kept_out
             out.groups[(option, number)] = {"members": len(hosts_of_members), "hosts_linked": len(linked), "members_unlinked": len(unlinked), "hosts_unproven": len(unproven)}
             if not unlinked:
