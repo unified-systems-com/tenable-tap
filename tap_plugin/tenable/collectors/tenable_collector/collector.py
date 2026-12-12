@@ -128,6 +128,10 @@ class _Instance:
     packages: dict[tuple[tuple[str, str], ...], bool] = field(default_factory=dict)
     #: EC2 instance ids this run links an observed host to, each with whether the grid already held its host (#60).
     ec2_hosts: dict[str, bool] = field(default_factory=dict)
+    #: EC2 instance ids a stored id named whose host is neither live nor written by this run, looked up once per run. Kept
+    #: apart from ec2_hosts, whose keys mean "written or held", so a later repository never takes absence for a host
+    #: (AI review on #68).
+    ec2_absent: set[str] = field(default_factory=set)
     #: Each observed host's EC2 instance id as this run decides it: the id a current 90191 result proved, or None when
     #: this run's results conflict. A host absent here keeps its stored id (req-tenable-observed-host-2, -neutral-8).
     host_instance: dict[str, str | None] = field(default_factory=dict)
@@ -1049,15 +1053,16 @@ class TenableCollector(CollectorBase):
         stored = store.observed_instance_ids(instance_key, wanted - set(out.host_instance))
         ids = {host_key: out.host_instance.get(host_key, stored.get(host_key)) for host_key in wanted}
         ids = {host_key: instance_id for host_key, instance_id in ids.items() if instance_id}
-        unknown = {instance_id for instance_id in ids.values() if instance_id not in out.ec2_hosts}
+        unknown = {instance_id for instance_id in ids.values() if instance_id not in out.ec2_hosts and instance_id not in out.ec2_absent}
         if unknown:
-            for instance_id in unknown:
-                out.ec2_hosts[instance_id] = False
             held = store.ec2_hosts_held(unknown)
-            for instance_id in held:
-                out.ec2_hosts[instance_id] = True
-            ids = {host_key: instance_id for host_key, instance_id in ids.items() if instance_id not in unknown or instance_id in held}
-        return ids
+            for instance_id in unknown:
+                if instance_id in held:
+                    out.ec2_hosts[instance_id] = True
+                else:
+                    out.ec2_absent.add(instance_id)
+        # A key in ec2_hosts means this run wrote the host or the grid holds it; anything else falls back.
+        return {host_key: instance_id for host_key, instance_id in ids.items() if instance_id in out.ec2_hosts}
 
     @staticmethod
     def _track_hosts(proven: dict[str, set[str]], hosts: dict[str, str], instance_key: str, out: _Instance, counters: dict[str, int]) -> None:

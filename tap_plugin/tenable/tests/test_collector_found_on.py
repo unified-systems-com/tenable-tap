@@ -80,3 +80,36 @@ class TestFoundOnAuthority:
         _run_collection(monkeypatch, ec2_console(metadata(), metadata(OTHER)).adapter(), armed=True)
         host = str(TenableObservedHost.objects.get().entity_id)
         assert all(t == [host] for t in targets().values())
+
+
+@pytest.mark.spec("req-tenable-neutral-8")
+class TestFoundOnAcrossRepositories:
+    """AI review on #68 (Codex, Grok): _found_on runs once per repository on one run's _Instance."""
+
+    @staticmethod
+    def _exposure(host_key):
+        return {(host_key, "CVE-2026-0001"): object()}
+
+    def test_an_absent_host_stays_absent_for_a_later_repository(self, monkeypatch):
+        from tap_plugin.tenable.collectors.tenable_collector import collector as collector_module, store
+
+        lookups = []
+        monkeypatch.setattr(store, "observed_instance_ids", lambda _key, keys: dict.fromkeys(keys, INSTANCE))
+        monkeypatch.setattr(store, "ec2_hosts_held", lambda ids: lookups.append(set(ids)) or set())
+        out = collector_module._Instance()
+        first = collector_module.TenableCollector._found_on(self._exposure("h1"), "sc", out)
+        second = collector_module.TenableCollector._found_on(self._exposure("h2"), "sc", out)
+        assert first == {} and second == {} and lookups == [{INSTANCE}]
+        assert INSTANCE not in out.ec2_hosts
+
+    def test_an_id_absent_earlier_is_still_written_when_a_later_repository_proves_it(self, monkeypatch):
+        from tap_plugin.tenable.collectors.tenable_collector import collector as collector_module, results, store
+
+        monkeypatch.setattr(store, "observed_instance_ids", lambda _key, keys: dict.fromkeys(keys, INSTANCE))
+        monkeypatch.setattr(store, "ec2_hosts_held", lambda ids: set())
+        out = collector_module._Instance()
+        collector_module.TenableCollector._found_on(self._exposure("h1"), "sc", out)
+        out.nodes.append({"entity": {"ref": "host-ref", "entity_type": results.HOST}, "node": {}})
+        collector_module.TenableCollector._track_hosts({"h2": {INSTANCE}}, {"h2": "host-ref"}, "sc", out, {})
+        assert any(n["entity"]["entity_type"] == store.HOST and n["node"] == {"stable_id": INSTANCE} for n in out.nodes)
+        assert collector_module.TenableCollector._found_on(self._exposure("h3"), "sc", out) == {"h3": INSTANCE}
