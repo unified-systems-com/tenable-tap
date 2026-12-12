@@ -729,8 +729,10 @@ class TenableCollector(CollectorBase):
         An observed host tracks the computing_core host its current 90191 result in this read proves (the cumulative view
         holds current results only; read before the scope is applied, so an excluded host is still placed). A stored
         ``TRACKS_HOST__tenable`` edge is not used: an excluded host's newer proof is not written, so a stored link can be
-        stale and would let a member through on a later run (AI review on #65, Grok). A member no observed host on this
-        console tracks in this read is unlinked:
+        stale and would let a member through on a later run (AI review on #65, Grok). It is used the other way only: on
+        ``exclude_hosts``, a host this read does not place whose stored link names a member is also left out, so a member
+        absent from the read keeps its stored findings instead of having them resolved by absence (AI review on #65,
+        round 2). A member no observed host on this console tracks in this read is unlinked:
 
         - on ``hosts``, the run warns ``SCOPE_GROUP_MEMBER_UNLINKED`` and counts it;
         - on ``exclude_hosts``, it refuses the run, writing nothing, when the read also holds a host whose instance id is
@@ -763,12 +765,16 @@ class TenableCollector(CollectorBase):
         tracks = {host_key: by_instance[instance_id] for host_key, instance_id in in_run.items() if instance_id in by_instance}
         # A host with two ids in this read proves neither (req-tenable-observed-host-2), so it is unproven too.
         unproven = read_hosts - set(in_run)
+        stored = store.tracked_hosts(instance_key) if any(option == "exclude_hosts" for option, _n, _r in applied.group_rules()) else {}
         members: dict[tuple[str, int], frozenset[str]] = {}
         for option, number, _rule in applied.group_rules():
             hosts_of_members = self._group_hosts[(option, number)]
             linked = frozenset(host_key for host_key, host in tracks.items() if host in hosts_of_members)
             unlinked = hosts_of_members - {tracks[host_key] for host_key in linked}
-            members[(option, number)] = linked
+            # Fail closed on exclude: a stored link to a member keeps a host this read does not place out of the write and
+            # out of resolution by absence; it never admits a host the read proves to be elsewhere.
+            kept_out = frozenset(host_key for host_key, host in stored.items() if host in hosts_of_members and host_key not in proven) if option == "exclude_hosts" else frozenset()
+            members[(option, number)] = linked | kept_out
             out.groups[(option, number)] = {"members": len(hosts_of_members), "hosts_linked": len(linked), "members_unlinked": len(unlinked), "hosts_unproven": len(unproven)}
             if not unlinked:
                 continue
@@ -1200,7 +1206,8 @@ def scope_dropped(applied: scope_module.Scope, instance: _Instance) -> dict[str,
         "plugin_records": instance.plugin_records_dropped,
     }
     if instance.groups:
-        report["groups"] = [{"option": option, "rule": number, **counts} for (option, number), counts in sorted(instance.groups.items())]
+        # Settings order, hosts rules first, as the schema promises (AI review on #65): the dict is filled in that order.
+        report["groups"] = [{"option": option, "rule": number, **counts} for (option, number), counts in instance.groups.items()]
     return report
 
 

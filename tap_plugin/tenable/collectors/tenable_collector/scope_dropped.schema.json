@@ -36,7 +36,7 @@
           "option": {"description": "The scope option the rule is in.", "enum": ["hosts", "exclude_hosts"]},
           "rule": {"description": "The rule's position in that option, from 1.", "type": "integer", "minimum": 1},
           "members": {"description": "Live hosts in the named groups, read from the grid at run start.", "type": "integer", "minimum": 0},
-          "hosts_linked": {"description": "Observed hosts on this console that track a member: by an EC2 instance id proven in this read, else a stored TRACKS_HOST__tenable edge.", "type": "integer", "minimum": 0},
+          "hosts_linked": {"description": "Observed hosts on this console that track a member by an EC2 instance id a 90191 result in this read proves. On exclude_hosts, hosts the read does not place whose stored TRACKS_HOST__tenable edge names a member are also left out, but are not counted here.", "type": "integer", "minimum": 0},
           "members_unlinked": {"description": "Members no observed host on this console tracks.", "type": "integer", "minimum": 0},
           "hosts_unproven": {"description": "Hosts in the read with no proven EC2 instance id; on exclude_hosts, unlinked members with any of these refuse the run.", "type": "integer", "minimum": 0}
         }

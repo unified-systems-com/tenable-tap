@@ -174,3 +174,21 @@ class TestHostGroupScope:
         scoped(tmp_path, monkeypatch, hosts=[RULE])
         done = run(monkeypatch, console_of(agent("a-1", INSTANCE)))
         assert written_agents() == [] and done.extensions["tenable.scope_dropped"]["data"]["groups"][0]["members"] == 0
+
+    def test_an_absent_members_stored_findings_are_kept_on_exclude(self, tmp_path, monkeypatch):
+        # AI review on #65, round 2 (Grok): a member whose host is not in this read must not have its stored findings
+        # resolved by absence just because nothing in the read placed it.
+        group_of(ec2_host(INSTANCE))
+        scoped(tmp_path, monkeypatch)
+        run(monkeypatch, console_of(agent("a-1", INSTANCE), agent("a-2", OTHER)))
+        a1 = TenableObservedHost.objects.get(agent_uuid="a-1").host_key
+        scoped(tmp_path, monkeypatch, exclude_hosts=[RULE])
+        done = run(monkeypatch, console_of(agent("a-2", OTHER)))
+        assert {f.state for f in TenableFinding.objects.filter(host_key=a1)} == {"current"}
+        assert {"code": "SCOPE_GROUP_MEMBER_UNLINKED"} in done.warnings
+
+    def test_group_report_entries_follow_settings_order_hosts_first(self, tmp_path, monkeypatch):
+        group_of(ec2_host(INSTANCE))
+        scoped(tmp_path, monkeypatch, hosts=[RULE], exclude_hosts=[RULE])
+        done = run(monkeypatch, console_of(agent("a-1", INSTANCE)))
+        assert [g["option"] for g in done.extensions["tenable.scope_dropped"]["data"]["groups"]] == ["hosts", "exclude_hosts"]
