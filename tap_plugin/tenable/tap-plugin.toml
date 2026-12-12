@@ -1,5 +1,5 @@
 manifest_version = "0"
-plugin_version = "0.3.12" # x-release-please-version
+plugin_version = "0.3.13" # x-release-please-version
 # 0.7.1: the fleet floor (unified-systems-com/tap#1760). The boot schema requires the declared identity block (tap#1759,
 # req-tap-bake-identity-declared), CollectionContext takes a stated run= (tap#1737), and core's instance identity
 # (tap#1862: ctx.confirm_instance, the x-tap-instance marks and acknowledge_instance_id) is on the floor.
@@ -73,4 +73,4 @@ dimension = "grift/dimension.grift.json"
 [[boot.records]]
 name = "ci"
 description = "RESERVED NAME (req-boot-bootstrap-ci-record): the stack this plugin's own tests run in - depends_on closure + self, offline, credential-free. The consumer flips self to editable."
-sha256 = "6d2217714a64cca503d7424771f06c529b0a6e77e48edd29b535c4e066b15162"
+sha256 = "f08035319b1f859e30e9772eea032e8b7f527de56fc3cb062e7f84efeefc54a3"
