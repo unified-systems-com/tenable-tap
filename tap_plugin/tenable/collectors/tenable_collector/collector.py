@@ -955,7 +955,9 @@ class TenableCollector(CollectorBase):
         does not hold is created with its key alone (the shared-fact rule), once per run; one it holds is named by key and
         not rewritten. The edge is claimed ``complete`` on the observed host, so a later run proving a different id retires
         the old link (``partial`` in a drifted run). A host with no current proof this run sends nothing and claims nothing:
-        its last id and edge stay. A host whose current results name two ids is unproven and counted, never guessed.
+        its last id and edge stay. A host whose current results name two ids is counted and proves neither: its id is
+        cleared and its edge claimed with none, so a link an earlier run made is retired, never left standing on
+        contradicted evidence (AI review on #64, round 2).
         """
         if not proven:
             return
@@ -963,9 +965,13 @@ class TenableCollector(CollectorBase):
         if conflicted:
             counters["ec2_instance_conflicts"] = counters.get("ec2_instance_conflicts", 0) + len(conflicted)
         chosen = {host_key: next(iter(ids)) for host_key, ids in proven.items() if len(ids) == 1}
+        by_ref = {node["entity"].get("ref"): node for node in out.nodes if node["entity"]["entity_type"] == results.HOST}
+        for host_key in sorted(conflicted):
+            by_ref[hosts[host_key]]["node"]["ec2_instance_id"] = None
+            anchor = {"entity_type": results.HOST, "key": {"instance_key": instance_key, "host_key": host_key}}
+            out.claims.append({"edge_type": "TRACKS_HOST__tenable", "anchor": anchor, "direction": "outbound", "read": "partial" if out.drifted else "complete"})
         if not chosen:
             return
-        by_ref = {node["entity"].get("ref"): node for node in out.nodes if node["entity"]["entity_type"] == results.HOST}
         missing = {instance_id for instance_id in chosen.values() if instance_id not in out.ec2_hosts}
         if missing:
             held = store.ec2_hosts_held(missing)

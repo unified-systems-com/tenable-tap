@@ -1,4 +1,4 @@
-"""The EC2 instance a 90191/90427 result proves, and the observed host's link to its computing_core host (tenable-tap#60).
+"""The EC2 instance a 90191 result proves, and the observed host's link to its computing_core host (tenable-tap#60).
 
 The plugin output follows the fixture reconstructed from the published NASL source of 90191 (v1.47), not a recording:
 unverified against a live console. TODO(tenable-tap#60): re-check against the agent sample (A15).
@@ -50,9 +50,8 @@ def ec2_hosts():
 class TestInstanceProof:
     @pytest.mark.spec("req-tenable-observed-host-2")
     @pytest.mark.spec("req-tenable-shared-facts-6")
-    @pytest.mark.parametrize("plugin", ["90191", "90427"])
-    def test_a_proven_id_is_kept_and_the_host_is_created_with_its_key_only(self, secrets, monkeypatch, plugin):
-        console = ec2_console(metadata(), plugin=plugin)
+    def test_a_proven_id_is_kept_and_the_host_is_created_with_its_key_only(self, secrets, monkeypatch):
+        console = ec2_console(metadata())
         run(monkeypatch, console)
         run(monkeypatch, console)
         observed = TenableObservedHost.objects.get()
@@ -110,6 +109,13 @@ class TestTracksHostAuthority:
         assert edge.to_entity_id == Host.objects.get(stable_id=OTHER).entity_id
         assert TenableObservedHost.objects.get().ec2_instance_id == OTHER
         assert Host.objects.filter(stable_id=INSTANCE).exists()  # the old host is shared, never retired by tenable
+
+    @pytest.mark.spec("req-tenable-observed-host-2")
+    def test_a_conflict_after_a_link_retires_it_and_clears_the_id(self, secrets, monkeypatch, isolate_collector_registry):
+        # AI review on #64, round 2 (Codex, Grok): contradicted evidence must not leave the earlier link standing.
+        _run_collection(monkeypatch, ec2_console(metadata()).adapter(), armed=True)
+        _run_collection(monkeypatch, ec2_console(metadata(), metadata(OTHER)).adapter(), armed=True)
+        assert not live("TRACKS_HOST__tenable").exists() and TenableObservedHost.objects.get().ec2_instance_id is None
 
     @pytest.mark.spec("req-tenable-observed-host-2")
     def test_a_run_without_proof_keeps_the_last_link(self, secrets, monkeypatch, isolate_collector_registry):

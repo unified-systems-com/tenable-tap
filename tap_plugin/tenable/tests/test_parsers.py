@@ -173,10 +173,9 @@ def test_the_compliance_parser_is_not_a_per_plugin_parser():
 # unverified against a live Security Center. TODO(tenable-tap#60): re-check against the agent sample (A15).
 @pytest.mark.spec("req-tenable-observed-host-2")
 @pytest.mark.spec("req-tenable-parsers-6")
-@pytest.mark.parametrize("plugin_id", ["90191", "90427"])
-def test_the_instance_metadata_parser_proves_the_instance_id(plugin_id):
+def test_the_instance_metadata_parser_proves_the_instance_id():
     _, body = fixture("aws_instance_metadata")
-    parsed = parsers.parse(finding(plugin_id, body, port="0", protocol="TCP"), None)
+    parsed = parsers.parse(finding("90191", body, port="0", protocol="TCP"), None)
     assert parsed.state == "parsed"
     assert parsed.instances == [InstanceObservation(instance_id="i-0123456789abcdef0", evidence="- instanceId: i-0123456789abcdef0")]
     assert parsed.packages == [] and parsed.services == []
@@ -207,6 +206,12 @@ def test_the_instance_metadata_parser_fails_closed(text, why):
     with pytest.raises(parsers.ParseError, match=why):
         aws_instance_metadata.parse({"plugin_text": text})
     assert parsers.parse(finding("90191", text), None).state == "parser_failed"
+
+
+@pytest.mark.spec("req-tenable-observed-host-2")
+def test_the_unobserved_windows_plugin_is_not_read():
+    _, body = fixture("aws_instance_metadata")
+    assert parsers.parse(finding("90427", body), None).state == "no_parser"
 
 
 @pytest.mark.spec("req-tenable-observed-host-2")
