@@ -767,6 +767,7 @@ class TenableCollector(CollectorBase):
         unproven = read_hosts - set(in_run)
         stored = store.tracked_hosts(instance_key) if any(option == "exclude_hosts" for option, _n, _r in applied.group_rules()) else {}
         members: dict[tuple[str, int], frozenset[str]] = {}
+        resolvable: dict[tuple[str, int], frozenset[str]] = {}
         for option, number, _rule in applied.group_rules():
             hosts_of_members = self._group_hosts[(option, number)]
             linked = frozenset(host_key for host_key, host in tracks.items() if host in hosts_of_members)
@@ -779,6 +780,10 @@ class TenableCollector(CollectorBase):
             out.groups[(option, number)] = {"members": len(hosts_of_members), "hosts_linked": len(linked), "members_unlinked": len(unlinked), "hosts_unproven": len(unproven)}
             if not unlinked:
                 continue
+            if option == "exclude_hosts":
+                # A stored host this read does not prove (a historical host never linked, or one absent from the read)
+                # could be an unlinked member: only hosts this read proves may resolve by absence (follow-up to #65).
+                resolvable[(option, number)] = frozenset(in_run)
             if option == "exclude_hosts" and unproven:
                 raise _InstanceSkipped(
                     f"scope.exclude_hosts rule {number}: {len(unlinked)} host group member(s) are linked to no observed host on this console, "
@@ -787,7 +792,7 @@ class TenableCollector(CollectorBase):
                 )
             warnings.append("SCOPE_GROUP_MEMBER_UNLINKED")
             counters["scope_group_members_unlinked"] = counters.get("scope_group_members_unlinked", 0) + len(unlinked)
-        return applied.with_members(members)
+        return applied.with_members(members, resolvable)
 
     def _plugins(self, records: list[dict[str, Any]], instance_key: str, tag: str, out: _Instance, counters: dict[str, int]) -> dict[str, results.PluginSeen]:
         """One plugin node per distinct plugin id the run saw, and the vulnerability records their CVEs name (req-tenable-plugin, req-tenable-neutral-4, -5)."""

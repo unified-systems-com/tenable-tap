@@ -359,3 +359,9 @@ class TestHostGroupRule:
         rule = {**_GROUP, "groups": [*_GROUP["groups"], *_GROUP["groups"]]}
         (_option, _number, built), = scope.build({"hosts": [rule]}).group_rules()
         assert built.groups == (("team", "web"),)
+
+    def test_an_exclusion_with_an_unlinked_member_covers_only_hosts_the_read_proves(self):
+        applied = scope.build({"exclude_hosts": [_GROUP]}).with_members({("exclude_hosts", 1): frozenset({"k1"})}, {("exclude_hosts", 1): frozenset({"k1", "k2"})})
+        finding = {"host_uniqueness": "repositoryID,uuid", "plugin_id": "1"}
+        assert applied.covers({**finding, "host_key": "k2"})
+        assert not applied.covers({**finding, "host_key": "k3"}) and not applied.covers({**finding, "host_key": "k1"})

@@ -318,7 +318,7 @@
                   "match",
                   "groups"
                 ],
-                "description": "A host-group rule (req-tenable-scope-12): a host satisfies it when it is an observed host that tracks a member of any named computing_core host group, by the EC2 instance id plugin 90191 or 90427 proves (TRACKS_HOST__tenable). Resolved from the grid at run start: a group the grid does not hold live refuses the run before any read. It matches on the host's own key, so it can resolve a stored finding by absence wherever the other rules allow. A member no observed host tracks is warned and counted (SCOPE_GROUP_MEMBER_UNLINKED); in exclude_hosts the run is refused instead when the read also holds a host with no proven instance id.",
+                "description": "A host-group rule (req-tenable-scope-12): a host satisfies it when it is an observed host that tracks a member of any named computing_core host group, by the EC2 instance id a current plugin 90191 result in this read proves (90427 is not read until its output is observed). Resolved from the grid at run start: a group the grid does not hold live refuses the run before any read. It matches on the host's own key, so it can resolve a stored finding by absence wherever the other rules allow. A member no observed host tracks is warned and counted (SCOPE_GROUP_MEMBER_UNLINKED); in exclude_hosts the run is refused instead when the read also holds a host with no proven instance id, and otherwise only hosts this read proves may resolve stored findings by absence.",
                 "properties": {
                   "field": {
                     "description": "A host-group rule.",
@@ -596,7 +596,7 @@
                   "match",
                   "groups"
                 ],
-                "description": "A host-group rule (req-tenable-scope-12): a host satisfies it when it is an observed host that tracks a member of any named computing_core host group, by the EC2 instance id plugin 90191 or 90427 proves (TRACKS_HOST__tenable). Resolved from the grid at run start: a group the grid does not hold live refuses the run before any read. It matches on the host's own key, so it can resolve a stored finding by absence wherever the other rules allow. A member no observed host tracks is warned and counted (SCOPE_GROUP_MEMBER_UNLINKED); in exclude_hosts the run is refused instead when the read also holds a host with no proven instance id.",
+                "description": "A host-group rule (req-tenable-scope-12): a host satisfies it when it is an observed host that tracks a member of any named computing_core host group, by the EC2 instance id a current plugin 90191 result in this read proves (90427 is not read until its output is observed). Resolved from the grid at run start: a group the grid does not hold live refuses the run before any read. It matches on the host's own key, so it can resolve a stored finding by absence wherever the other rules allow. A member no observed host tracks is warned and counted (SCOPE_GROUP_MEMBER_UNLINKED); in exclude_hosts the run is refused instead when the read also holds a host with no proven instance id, and otherwise only hosts this read proves may resolve stored findings by absence.",
                 "properties": {
                   "field": {
                     "description": "A host-group rule.",

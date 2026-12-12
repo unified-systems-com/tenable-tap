@@ -133,6 +133,10 @@ class HostRule:
     values: tuple[str, ...]
     groups: tuple[tuple[str, str], ...] = ()
     members: frozenset[str] | None = None
+    #: For an ``exclude_hosts`` group rule with a member no host in the read is linked to: the only host keys whose stored
+    #: findings may resolve by absence, those this read proves to be some instance. Any other host could be that member,
+    #: so its findings keep what they had (req-tenable-scope-12). None: no such restriction.
+    resolvable: frozenset[str] | None = None
 
     @property
     def is_group(self) -> bool:
@@ -319,11 +323,16 @@ class Scope:
         """Every host-group rule, as (option, 1-based rule number, rule)."""
         return [(option, number, rule) for option, rules in (("hosts", self.host_rules), ("exclude_hosts", self.exclude_rules)) for number, rule in enumerate(rules, 1) if rule.is_group]
 
-    def with_members(self, members: Mapping[tuple[str, int], frozenset[str]]) -> Scope:
-        """This scope with each group rule's resolved observed-host keys, by (option, rule number)."""
+    def with_members(self, members: Mapping[tuple[str, int], frozenset[str]], resolvable: Mapping[tuple[str, int], frozenset[str]] | None = None) -> Scope:
+        """This scope with each group rule's resolved observed-host keys, by (option, rule number), and for an exclusion
+        with an unlinked member the host keys whose findings may still resolve by absence."""
+        limits = resolvable or {}
 
         def resolved(option: str, rules: tuple[HostRule, ...]) -> tuple[HostRule, ...]:
-            return tuple(replace(rule, members=members[(option, number)]) if rule.is_group else rule for number, rule in enumerate(rules, 1))
+            return tuple(
+                replace(rule, members=members[(option, number)], resolvable=limits.get((option, number))) if rule.is_group else rule
+                for number, rule in enumerate(rules, 1)
+            )
 
         return replace(self, host_rules=resolved("hosts", self.host_rules), exclude_rules=resolved("exclude_hosts", self.exclude_rules))
 
@@ -345,6 +354,10 @@ class Scope:
                 # A group rule matches on host_key itself, which is always the finding's key (-12).
                 keyed = {_UNIQUENESS_FIELD[n] for n in str(finding.get("host_uniqueness") or "").replace(" ", "").split(",") if n in _UNIQUENESS_FIELD}
                 if any(not rule.is_group and rule.field not in keyed for rule in rules) or not self.selects(finding):
+                    return False
+                # An exclusion with an unlinked member: a host this read does not prove could be that member, so its
+                # stored findings were not tested and keep what they had (-12).
+                if any(rule.resolvable is not None and finding.get("host_key") not in rule.resolvable for rule in rules):
                     return False
                 continue
             stored = finding.get(option.key_field or "")
