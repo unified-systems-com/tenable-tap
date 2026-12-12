@@ -16,7 +16,10 @@ host fields every result carries. It is a scope filter for a stored finding only
 selects on is part of that finding's host key; elsewhere the finding was not tested, so it keeps what it had
 (req-tenable-scope-9). ``exclude_hosts`` takes the same rules and leaves out a host that satisfies any one
 of them, under the same host-key test (req-tenable-scope-11). Which rule left each host out is counted for
-the run report (req-tenable-scope-13).
+the run report (req-tenable-scope-13). A rule may instead name computing_core host groups (``field``
+``host_group``): the collector resolves it at run start to the observed hosts that track a group member, by the EC2
+instance id a 90191 result in this read proves, and it then matches on ``host_key`` itself, so it is a scope filter for every stored
+finding (req-tenable-scope-12).
 
 Fail closed: an option this table does not know is refused before any read (req-tenable-scope-5);
 the envelope schema already refuses unknown keys, so that path is a second guard.
@@ -31,7 +34,7 @@ from __future__ import annotations
 import ipaddress
 import re
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from tap_plugin.tenable.analysis import flt
@@ -89,6 +92,10 @@ HOST_SELECTOR_FIELDS: dict[str, tuple[str, ...]] = {
     "agent_uuid": ("exact",),
     "operating_system": ("exact", "wildcard"),
 }
+#: A rule naming a computing_core host group (req-tenable-scope-12): its field and match, and the plugins whose output
+#: proves the EC2 instance id that links an observed host to a group member (req-tenable-observed-host-2).
+GROUP_FIELD, GROUP_MATCH = "host_group", "member"
+INSTANCE_PLUGIN_IDS = frozenset({"90191"})
 #: The stored host-key column each hostUniqueness name stands for, from the one table host keys are built from.
 _UNIQUENESS_FIELD = {name: column for name, column in HOST_UNIQUENESS_COLUMNS.items() if column in HOST_SELECTOR_FIELDS}
 
@@ -114,11 +121,30 @@ def _address(text: Any) -> Address | None:
 
 @dataclass(frozen=True)
 class HostRule:
-    """One rule of a host selector: the field, how it matches, and the values, any of which matches."""
+    """One rule of a host selector: the field, how it matches, and the values, any of which matches.
+
+    A group rule (``field`` ``host_group``) names computing_core host groups in ``groups`` instead of values. It matches
+    by host identity: ``members`` is the set of observed-host keys the collector resolved from the grid at run start
+    (req-tenable-scope-12), and is None until then, when testing a host is a defect, never a guess.
+    """
 
     field: str
     match: str
     values: tuple[str, ...]
+    groups: tuple[tuple[str, str], ...] = ()
+    members: frozenset[str] | None = None
+
+    @property
+    def is_group(self) -> bool:
+        return self.field == GROUP_FIELD
+
+    def holds(self, host: Mapping[str, Any]) -> bool:
+        """Whether a host (an observed host's or a finding's stored fields) satisfies the rule."""
+        if not self.is_group:
+            return self.matches(host.get(self.field))
+        if self.members is None:
+            raise ScopeError(f"a {GROUP_FIELD} rule was tested before its groups were resolved")
+        return host.get("host_key") in self.members
 
     def matches(self, value: Any) -> bool:
         """Whether a host's value of this field satisfies the rule. A host without the field never does."""
@@ -145,6 +171,8 @@ class HostRule:
         return False
 
     def record(self) -> dict[str, Any]:
+        if self.is_group:
+            return {"field": self.field, "match": self.match, "groups": [{"host_group_type": kind, "stable_id": ident} for kind, ident in self.groups]}
         return {"field": self.field, "match": self.match, "values": list(self.values)}
 
 
@@ -160,8 +188,11 @@ def _host_rules(rules: list[dict[str, Any]], option: str = "hosts") -> tuple[Hos
         if not isinstance(rule, dict):
             raise ScopeError(f"scope.{option} rule {number}: a rule is an object of field, match and values")
         name, match, values = rule.get("field"), rule.get("match"), rule.get("values")
+        if name == GROUP_FIELD:
+            out.append(_group_rule(rule, option, number))
+            continue
         if name not in HOST_SELECTOR_FIELDS:
-            raise ScopeError(f"scope.{option} rule {number}: field must be one of {', '.join(HOST_SELECTOR_FIELDS)}")
+            raise ScopeError(f"scope.{option} rule {number}: field must be one of {GROUP_FIELD}, {', '.join(HOST_SELECTOR_FIELDS)}")
         if match not in HOST_SELECTOR_FIELDS[name]:
             raise ScopeError(f"scope.{option} rule {number}: {name} takes match {', '.join(HOST_SELECTOR_FIELDS[name])}")
         # A value is checked as it will be applied, stripped, so whitespace alone is refused (AI review on #45).
@@ -182,6 +213,29 @@ def _host_rules(rules: list[dict[str, Any]], option: str = "hosts") -> tuple[Hos
                     raise ScopeError(f"scope.{option} rule {number}: a range value is not low-high addresses of one version")
         out.append(HostRule(name, match, tuple(v.strip() for v in values)))
     return tuple(out)
+
+
+def _group_rule(rule: dict[str, Any], option: str, number: int) -> HostRule:
+    """A host-group rule, checked like any other before the read; errors name no value (req-tenable-scope-12)."""
+    if rule.get("match") != GROUP_MATCH:
+        raise ScopeError(f"scope.{option} rule {number}: {GROUP_FIELD} takes match {GROUP_MATCH}")
+    if "values" in rule:
+        raise ScopeError(f"scope.{option} rule {number}: a {GROUP_FIELD} rule names groups, not values")
+    groups = rule.get("groups")
+    if not isinstance(groups, list) or not groups:
+        raise ScopeError(f"scope.{option} rule {number}: groups must be a non-empty list of host groups")
+    named: list[tuple[str, str]] = []
+    for group in groups:
+        if not isinstance(group, dict) or set(group) != {"host_group_type", "stable_id"}:
+            raise ScopeError(f"scope.{option} rule {number}: a group is an object of host_group_type and stable_id")
+        kind, ident = group["host_group_type"], group["stable_id"]
+        if not (isinstance(kind, str) and kind.strip() and isinstance(ident, str) and ident.strip()):
+            raise ScopeError(f"scope.{option} rule {number}: host_group_type and stable_id must be non-empty strings")
+        # Kept exactly as written: a group's key is the operator's copy of the grid's, and a stripped copy would name
+        # another group (unlike an address, nothing canonicalises it).
+        if (kind, ident) not in named:
+            named.append((kind, ident))
+    return HostRule(GROUP_FIELD, GROUP_MATCH, (), tuple(named))
 
 
 @dataclass(frozen=True)
@@ -254,12 +308,24 @@ class Scope:
         ``exclude_hosts`` rule it satisfies (req-tenable-scope-13).
         """
         for number, rule in enumerate(self.host_rules, 1):
-            if not rule.matches(host.get(rule.field)):
+            if not rule.holds(host):
                 return ("hosts", number)
         for number, rule in enumerate(self.exclude_rules, 1):
-            if rule.matches(host.get(rule.field)):
+            if rule.holds(host):
                 return ("exclude_hosts", number)
         return None
+
+    def group_rules(self) -> list[tuple[str, int, HostRule]]:
+        """Every host-group rule, as (option, 1-based rule number, rule)."""
+        return [(option, number, rule) for option, rules in (("hosts", self.host_rules), ("exclude_hosts", self.exclude_rules)) for number, rule in enumerate(rules, 1) if rule.is_group]
+
+    def with_members(self, members: Mapping[tuple[str, int], frozenset[str]]) -> Scope:
+        """This scope with each group rule's resolved observed-host keys, by (option, rule number)."""
+
+        def resolved(option: str, rules: tuple[HostRule, ...]) -> tuple[HostRule, ...]:
+            return tuple(replace(rule, members=members[(option, number)]) if rule.is_group else rule for number, rule in enumerate(rules, 1))
+
+        return replace(self, host_rules=resolved("hosts", self.host_rules), exclude_rules=resolved("exclude_hosts", self.exclude_rules))
 
     def covers(self, finding: dict[str, Any]) -> bool:
         """Whether a stored finding's key satisfies every scope filter, so absence from this read may count.
@@ -276,8 +342,9 @@ class Scope:
                 # finding was not tested by this read and keeps what it had (req-tenable-scope-9). An exclusion is
                 # tested the same way: a host it leaves out was not written, so its findings keep what they had (-11).
                 rules = self.host_rules if name == "hosts" else self.exclude_rules
+                # A group rule matches on host_key itself, which is always the finding's key (-12).
                 keyed = {_UNIQUENESS_FIELD[n] for n in str(finding.get("host_uniqueness") or "").replace(" ", "").split(",") if n in _UNIQUENESS_FIELD}
-                if any(rule.field not in keyed for rule in rules) or not self.selects(finding):
+                if any(not rule.is_group and rule.field not in keyed for rule in rules) or not self.selects(finding):
                     return False
                 continue
             stored = finding.get(option.key_field or "")
@@ -327,12 +394,18 @@ def build(options: dict[str, Any] | None) -> Scope:
             because.append(option.name)
         if option.filter_name is not None and option.encode is not None:
             filters.append(flt(option.filter_name, option.encode(value), option.operator))
+    host_rules = _host_rules(options["hosts"]) if "hosts" in options else ()
+    exclude_rules = _host_rules(options["exclude_hosts"], "exclude_hosts") if "exclude_hosts" in options else ()
+    hidden = sorted(INSTANCE_PLUGIN_IDS & {str(p) for p in options.get("exclude_plugin_ids", ())})
+    if hidden and any(rule.is_group for rule in (*host_rules, *exclude_rules)):
+        # A group rule links hosts by the instance id these plugins prove; excluding them would blind it (-12).
+        raise ScopeError(f"scope: a {GROUP_FIELD} rule needs plugins {', '.join(sorted(INSTANCE_PLUGIN_IDS))}, and exclude_plugin_ids leaves out {', '.join(hidden)}")
     return Scope(
         options=options,
         filters=filters,
         exclude_plugin_ids=frozenset(options.get("exclude_plugin_ids", ())),
-        host_rules=_host_rules(options["hosts"]) if "hosts" in options else (),
-        exclude_rules=_host_rules(options["exclude_hosts"], "exclude_hosts") if "exclude_hosts" in options else (),
+        host_rules=host_rules,
+        exclude_rules=exclude_rules,
         max_records=options.get("max_records"),
         incremental_because=tuple(because),
     )

@@ -20,6 +20,10 @@ HOST_TYPE = "tap.computing.host_type"
 DIMENSION_PREFIX = "dimension:"
 HOST_TYPE_ENTRY = f"{DIMENSION_PREFIX}{HOST_TYPE}"
 AWS_EC2 = "aws-ec2"
+#: computing_core's host group, its type dimension and the membership edge (computing_core v0.14.0+), spelled likewise.
+HOST_GROUP = "computing_core__host_group"
+HOST_GROUP_TYPE = "tap.computing.host_group_type"
+MEMBER_OF_HOST_GROUP = "MEMBER_OF_HOST_GROUP__computing_core"
 
 
 def console(instance_key: str) -> TenableSecurityCenter | None:
@@ -75,17 +79,56 @@ def ec2_hosts_held(instance_ids: set[str]) -> set[str]:
     The host type is a key dimension, so it is read from the spine the way core reads it; a host of another type that
     shares a ``stable_id`` is not counted. One query for the whole set.
     """
-    if not instance_ids:
-        return set()
+    return set(ec2_host_entities(instance_ids))
+
+
+def _by_typed_key(entity_type: str, dimension: str, kind: str, stable_ids: set[str]) -> dict[str, str]:
+    """``{stable_id: entity id}`` of the live nodes of a type keyed ``(<dimension>, stable_id)`` whose dimension is ``kind``."""
+    if not stable_ids:
+        return {}
     from tap_grid.natural_key import constituting_properties
 
-    model: Any = get_model_class(HOST)
-    held: set[str] = set()
-    for row in model.objects.filter(stable_id__in=instance_ids).select_related("entity"):
-        values = constituting_properties(model.NATURAL_KEY, {"stable_id": row.stable_id}, row.entity.dimensions)
-        if values.get(HOST_TYPE_ENTRY) == AWS_EC2:
-            held.add(str(row.stable_id))
-    return held
+    model: Any = get_model_class(entity_type)
+    entry = f"{DIMENSION_PREFIX}{dimension}"
+    out: dict[str, str] = {}
+    for row in model.objects.filter(stable_id__in=stable_ids).select_related("entity"):
+        if constituting_properties((entry,), {}, row.entity.dimensions).get(entry) == kind:
+            out[str(row.stable_id)] = str(row.entity_id)
+    return out
+
+
+def ec2_host_entities(instance_ids: set[str]) -> dict[str, str]:
+    """``{instance id: entity id}`` of the live ``(aws-ec2, id)`` computing_core hosts among these ids (req-tenable-scope-12)."""
+    return _by_typed_key(HOST, HOST_TYPE, AWS_EC2, instance_ids)
+
+
+def host_group_members(group_type: str, stable_id: str) -> set[str] | None:
+    """The entity ids of the live hosts in a live computing_core host group, or None when the grid holds no such live group.
+
+    A retired group is not live, so it is None too (req-tenable-scope-12, B1). Members are the hosts with a live
+    ``MEMBER_OF_HOST_GROUP__computing_core`` edge to it, whoever wrote the edge.
+    """
+    from tap_grid.models import Edge
+
+    group = _by_typed_key(HOST_GROUP, HOST_GROUP_TYPE, group_type, {stable_id}).get(stable_id)
+    if group is None:
+        return None
+    live = get_model_class(HOST).objects.values("entity_id")
+    edges = Edge.objects.filter(edge_type=MEMBER_OF_HOST_GROUP, to_entity_id=group, entity__deleted_at__isnull=True, from_entity_id__in=live)
+    return {str(ident) for ident in edges.values_list("from_entity_id", flat=True)}
+
+
+def tracked_hosts(instance_key: str) -> dict[str, str]:
+    """``{observed host_key: computing_core host entity id}`` over this console's live ``TRACKS_HOST__tenable`` edges.
+
+    Used by the host-group rule only to strengthen an exclusion, never to admit a host (req-tenable-scope-12).
+    """
+    from tap_grid.models import Edge
+
+    observed: Any = get_model_class("tenable__tenable_observed_host")
+    keys = dict(observed.objects.filter(instance_key=instance_key).values_list("entity_id", "host_key"))
+    edges = Edge.objects.filter(edge_type="TRACKS_HOST__tenable", entity__deleted_at__isnull=True, from_entity_id__in=list(keys))
+    return {keys[source]: str(target) for source, target in edges.values_list("from_entity_id", "to_entity_id")}
 
 
 def current_findings(instance_key: str, repository_id: str, entity_type: str = "tenable__tenable_finding") -> list[dict[str, Any]]:

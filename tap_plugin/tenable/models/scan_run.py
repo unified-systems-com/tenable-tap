@@ -24,6 +24,7 @@ WARNING_CODES = (
     "KEY_VALUE_CUT",
     "FOREIGN_VALUE_TOO_LONG",
     "INSTANCE_ADDRESS_CHANGED",
+    "SCOPE_GROUP_MEMBER_UNLINKED",
 )
 
 #: Every counter a run may record, from the same table.
@@ -39,6 +40,7 @@ COUNTER_NAMES = (
     "foreign_values_too_long",
     "facts_refused",
     "ec2_instance_conflicts",
+    "scope_group_members_unlinked",
     "cve_disagreements",
     "possibly_truncated",
     "plugins_not_read",

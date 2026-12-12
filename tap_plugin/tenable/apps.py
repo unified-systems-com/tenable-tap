@@ -17,10 +17,10 @@ class TenableConfig(TapPluginConfig):
         from tap_cares.registry import register_collector
         from tap_cares.run_report import register_report_extension
 
-        from tap_plugin.tenable.collectors.tenable_collector.collector import SCOPE_DROPPED_EXTENSION, SCOPE_DROPPED_SCHEMA, SCOPE_DROPPED_VERSION, TenableCollector
+        from tap_plugin.tenable.collectors.tenable_collector.collector import SCOPE_DROPPED_EXTENSION, SCOPE_DROPPED_SCHEMA, SCOPE_DROPPED_VERSIONS, TenableCollector
 
         # What the scope left out after the read, on each run's report (req-tenable-scope-13).
-        register_report_extension(SCOPE_DROPPED_EXTENSION, SCOPE_DROPPED_SCHEMA, versions=(SCOPE_DROPPED_VERSION,))
+        register_report_extension(SCOPE_DROPPED_EXTENSION, SCOPE_DROPPED_SCHEMA, versions=SCOPE_DROPPED_VERSIONS)
 
         register_collector(
             key="tenable",

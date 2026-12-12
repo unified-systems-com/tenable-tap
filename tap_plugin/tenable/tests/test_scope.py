@@ -306,3 +306,56 @@ def test_every_selector_field_is_a_host_field_the_write_and_the_store_both_carry
 
     assert set(scope.HOST_SELECTOR_FIELDS) <= set(HOST_FIELDS)
     assert set(HOST_UNIQUENESS_COLUMNS.values()) - {"repository_id"} <= set(scope.HOST_SELECTOR_FIELDS)
+
+
+_GROUP = {"field": "host_group", "match": "member", "groups": [{"host_group_type": "team", "stable_id": "web"}]}
+
+
+@pytest.mark.spec("req-tenable-scope-12")
+class TestHostGroupRule:
+    def test_it_is_built_unresolved_and_recorded_with_its_groups(self):
+        applied = scope.build({"exclude_hosts": [_GROUP], "hosts": [_SUBNET]})
+        assert [(option, number) for option, number, _rule in applied.group_rules()] == [("exclude_hosts", 1)]
+        assert applied.record()["client_side"]["exclude_hosts"] == [_GROUP]
+        with pytest.raises(scope.ScopeError, match="before its groups were resolved"):
+            applied.selects({"ip": "10.0.0.5", "host_key": "a" * 64})
+
+    def test_it_matches_on_the_resolved_host_keys(self):
+        applied = scope.build({"hosts": [_SUBNET], "exclude_hosts": [_GROUP]}).with_members({("exclude_hosts", 1): frozenset({"k1"})})
+        assert applied.dropped_by({"ip": "10.0.0.5", "host_key": "k1"}) == ("exclude_hosts", 1)
+        assert applied.selects({"ip": "10.0.0.5", "host_key": "k2"})
+        included = scope.build({"hosts": [_GROUP]}).with_members({("hosts", 1): frozenset({"k1"})})
+        assert included.selects({"host_key": "k1"}) and included.dropped_by({"host_key": "k2"}) == ("hosts", 1)
+
+    def test_it_covers_a_finding_by_its_host_key_whatever_the_uniqueness_list(self):
+        applied = scope.build({"exclude_hosts": [_GROUP]}).with_members({("exclude_hosts", 1): frozenset({"k1"})})
+        finding = {"host_uniqueness": "repositoryID,ip,dnsName", "host_key": "k2", "plugin_id": "1"}
+        assert applied.covers(finding) and not applied.covers({**finding, "host_key": "k1"})
+
+    @pytest.mark.parametrize(
+        ("rule", "why"),
+        [
+            ({**_GROUP, "match": "exact"}, "takes match member"),
+            ({**_GROUP, "values": ["x"]}, "names groups, not values"),
+            ({**_GROUP, "groups": []}, "non-empty list of host groups"),
+            ({**_GROUP, "groups": [{"host_group_type": "team"}]}, "object of host_group_type and stable_id"),
+            ({**_GROUP, "groups": [{"host_group_type": " ", "stable_id": "web"}]}, "non-empty strings"),
+        ],
+    )
+    def test_a_rule_it_cannot_apply_is_refused_before_any_read_naming_no_value(self, rule, why):
+        with pytest.raises(scope.ScopeError, match=why) as caught:
+            scope.build({"hosts": [rule]})
+        assert "web" not in str(caught.value) and "team" not in str(caught.value)
+
+    def test_excluding_the_plugins_that_prove_the_instance_id_is_refused(self):
+        with pytest.raises(scope.ScopeError, match="90191"):
+            scope.build({"hosts": [_GROUP], "exclude_plugin_ids": ["90191"]})
+        assert scope.build({"exclude_hosts": [_GROUP], "exclude_plugin_ids": ["90427"]})
+        with pytest.raises(scope.ScopeError, match="90191"):
+            scope.build({"exclude_hosts": [_GROUP], "exclude_plugin_ids": ["90191"]})
+        assert scope.build({"exclude_hosts": [_SUBNET], "exclude_plugin_ids": ["90191"]})
+
+    def test_a_group_named_twice_is_one_group(self):
+        rule = {**_GROUP, "groups": [*_GROUP["groups"], *_GROUP["groups"]]}
+        (_option, _number, built), = scope.build({"hosts": [rule]}).group_rules()
+        assert built.groups == (("team", "web"),)

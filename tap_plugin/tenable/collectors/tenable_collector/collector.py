@@ -100,7 +100,9 @@ CONSOLE, REPOSITORY = "console", "repository"
 CONSOLE_KEY = "inventory"
 
 #: The run report block that says what the scope left out after the read (req-tenable-scope-13), registered at ready().
-SCOPE_DROPPED_EXTENSION, SCOPE_DROPPED_VERSION = "tenable.scope_dropped", "1"
+SCOPE_DROPPED_EXTENSION, SCOPE_DROPPED_VERSION = "tenable.scope_dropped", "2"
+#: Every version of the block a report may carry: 2 adds the optional per-group-rule counts (req-tenable-scope-12).
+SCOPE_DROPPED_VERSIONS = ("1", "2")
 SCOPE_DROPPED_SCHEMA = Path(__file__).resolve().parent / "scope_dropped.schema.json"
 
 
@@ -144,6 +146,9 @@ class _Instance:
     #: number of result records; and the records exclude_plugin_ids left out.
     scope_dropped: dict[tuple[str, int], tuple[set[str], list[int]]] = field(default_factory=dict)
     plugin_records_dropped: int = 0
+    #: Per host-group rule, (option, rule number): counts of its members, the observed hosts linked to them, the
+    #: members linked to none, and the read's hosts with no proven instance id (req-tenable-scope-12). Counts only (C1).
+    groups: dict[tuple[str, int], dict[str, int]] = field(default_factory=dict)
     #: Repositories some, but not all, of whose host batches landed, each with the reason.
     partial: dict[str, str] = field(default_factory=dict)
     #: (entity type, field, stored value, full length) of each key value cut to fit its column, warned once each.
@@ -308,13 +313,19 @@ class TenableCollector(CollectorBase):
 
     # The run configuration (req-tenable-run-configuration, req-tap-cares-runconfig-schema-1).
     CONFIG_SCHEMA: ClassVar[dict[str, Any]] = settings_schema()
-    CONFIG_SCHEMA_VERSION: ClassVar[int] = 3
+    CONFIG_SCHEMA_VERSION: ClassVar[int] = 4
     # 1 -> 2 added the required detail_concurrency (tenable Q79). The step passes the settings through untouched:
     # no value is filled in, so a version-1 configuration fails the new schema, naming the field, and refuses to
     # run until its operator sets it (req-tap-cares-runconfig-schema-migration, explicit over silent defaults).
     # 2 -> 3 added the optional scope.exclude_hosts (req-tenable-scope-11): every version-2 setting is valid at 3,
     # so the step is the identity, and core's migration writes it as a new revision at version 3.
-    CONFIG_MIGRATIONS: ClassVar[dict[int, Callable[[dict[str, Any]], dict[str, Any]]]] = {2: lambda settings: dict(settings), 3: lambda settings: dict(settings)}
+    # 3 -> 4 added the optional host-group rule to hosts and exclude_hosts (req-tenable-scope-12): every version-3 setting is
+    # valid at 4, so the step is the identity too.
+    CONFIG_MIGRATIONS: ClassVar[dict[int, Callable[[dict[str, Any]], dict[str, Any]]]] = {
+        2: lambda settings: dict(settings),
+        3: lambda settings: dict(settings),
+        4: lambda settings: dict(settings),
+    }
     # Two runs of one configuration read and write the same console's nodes; the second waits.
     OVERLAP_WITHIN_CONFIGURATION: ClassVar[bool] = False
     # Two configurations may name the same envelope (core does not keep secret_ref unique), and two runs of one
@@ -349,6 +360,8 @@ class TenableCollector(CollectorBase):
         try:
             credential, refused = resolve_credential(self.config)
             applied = scope_module.build(credential.scope)
+            # A group the grid does not hold live refuses the run before any read (req-tenable-scope-12, ruling B1).
+            self._group_hosts = _group_hosts(applied)
         except (CredentialError, SettingsError, scope_module.ScopeError) as exc:
             ctx.report.declare_no_scopes()  # no console is known to declare
             ctx.report.error(_SITE_NO_CREDENTIAL, "NOT_CONFIGURED", f"{exc}; nothing was read or written.", message_data={"credential": self.config.secret_ref})
@@ -702,9 +715,79 @@ class TenableCollector(CollectorBase):
                     counters["possibly_truncated"] = counters.get("possibly_truncated", 0) + 1
         every = [r for w in walks.values() for r in w.records]
         plugins = self._plugins(every, instance_key, tag, out, counters)
+        if applied.group_rules():
+            applied = self._resolve_groups(applied, walks, instance_key, out, warnings, counters)
         hosts: dict[str, str] = {}
         for repository in repositories:
             self._repository(repository, walks, plugins, hosts, applied, instance_key, tag, out, not_read, warnings, counters, view_changed=view_changed)
+
+    def _resolve_groups(
+        self, applied: scope_module.Scope, walks: dict[tuple[str, str], results.Walk], instance_key: str, out: _Instance, warnings: list[str], counters: dict[str, int]
+    ) -> scope_module.Scope:
+        """Each host-group rule as the observed-host keys that track a member, by host identity (req-tenable-scope-12).
+
+        An observed host tracks the computing_core host its current 90191 result in this read proves (the cumulative view
+        holds current results only; read before the scope is applied, so an excluded host is still placed). A stored
+        ``TRACKS_HOST__tenable`` edge is not used: an excluded host's newer proof is not written, so a stored link can be
+        stale and would let a member through on a later run (AI review on #65, Grok). It is used the other way only: on
+        ``exclude_hosts``, a host this read does not place whose stored link names a member is also left out, so a member
+        absent from the read keeps its stored findings instead of having them resolved by absence (AI review on #65,
+        round 2). A member no observed host on this console tracks in this read is unlinked:
+
+        - on ``hosts``, the run warns ``SCOPE_GROUP_MEMBER_UNLINKED`` and counts it;
+        - on ``exclude_hosts``, it refuses the run, writing nothing, when the read also holds a host whose instance id is
+          unproven, since that host could be the member; otherwise it warns and counts (owner ruling Q66 "refine",
+          2026-12-12). A member with no host in the read has no records to leak.
+        """
+        proven: dict[str, set[str]] = {}
+        read_hosts: set[str] = set()
+        excluded = {fit_key(plugin_id, KEY_MAX) for plugin_id in applied.exclude_plugin_ids}
+        for (_repository, view), walk in walks.items():
+            for record in walk.records:
+                try:
+                    keyed = results.key_record(record, instance_key)
+                except UnkeyableError:
+                    continue
+                fields = keyed.fields
+                if fields["plugin_id"] in excluded:
+                    continue
+                read_hosts.add(fields["host_key"])
+                if view == results.CUMULATIVE and fields["plugin_id"] in scope_module.INSTANCE_PLUGIN_IDS:
+                    # A cut output is a prefix and proves nothing, as in the per-finding parse (req-tenable-findings-10).
+                    copy = dict(fields)
+                    results.cut_text(copy)
+                    if "plugin_text" in copy["truncated_fields"]:
+                        continue
+                    parsed = parsers.parse(copy, None, None)
+                    proven.setdefault(fields["host_key"], set()).update(o.instance_id for o in parsed.instances)
+        in_run = {host_key: next(iter(ids)) for host_key, ids in proven.items() if len(ids) == 1}
+        by_instance = store.ec2_host_entities(set(in_run.values()))
+        tracks = {host_key: by_instance[instance_id] for host_key, instance_id in in_run.items() if instance_id in by_instance}
+        # A host with two ids in this read proves neither (req-tenable-observed-host-2), so it is unproven too.
+        unproven = read_hosts - set(in_run)
+        stored = store.tracked_hosts(instance_key) if any(option == "exclude_hosts" for option, _n, _r in applied.group_rules()) else {}
+        members: dict[tuple[str, int], frozenset[str]] = {}
+        for option, number, _rule in applied.group_rules():
+            hosts_of_members = self._group_hosts[(option, number)]
+            linked = frozenset(host_key for host_key, host in tracks.items() if host in hosts_of_members)
+            unlinked = hosts_of_members - {tracks[host_key] for host_key in linked}
+            # Fail closed on exclude: a stored link to a member keeps a host this read does not place out of the write and
+            # out of resolution by absence; it never admits a host the read proves to be elsewhere. A host whose read is
+            # contradictory (two ids) is not placed, so its stored link still keeps it out (AI review on #65, round 3).
+            kept_out = frozenset(host_key for host_key, host in stored.items() if host in hosts_of_members and host_key not in in_run) if option == "exclude_hosts" else frozenset()
+            members[(option, number)] = linked | kept_out
+            out.groups[(option, number)] = {"members": len(hosts_of_members), "hosts_linked": len(linked), "members_unlinked": len(unlinked), "hosts_unproven": len(unproven)}
+            if not unlinked:
+                continue
+            if option == "exclude_hosts" and unproven:
+                raise _InstanceSkipped(
+                    f"scope.exclude_hosts rule {number}: {len(unlinked)} host group member(s) are linked to no observed host on this console, "
+                    f"and {len(unproven)} host(s) in the read have no proven EC2 instance id, so a member could be written; nothing was written "
+                    "(SCOPE_GROUP_MEMBER_UNLINKED, req-tenable-scope-12)"
+                )
+            warnings.append("SCOPE_GROUP_MEMBER_UNLINKED")
+            counters["scope_group_members_unlinked"] = counters.get("scope_group_members_unlinked", 0) + len(unlinked)
+        return applied.with_members(members)
 
     def _plugins(self, records: list[dict[str, Any]], instance_key: str, tag: str, out: _Instance, counters: dict[str, int]) -> dict[str, results.PluginSeen]:
         """One plugin node per distinct plugin id the run saw, and the vulnerability records their CVEs name (req-tenable-plugin, req-tenable-neutral-4, -5)."""
@@ -1085,6 +1168,24 @@ def _unlanded(instance: _Instance, reason: str) -> None:
         instance.not_read.append({"scope": "inventory:batch", "reason": reason})
 
 
+def _group_hosts(applied: scope_module.Scope) -> dict[tuple[str, int], frozenset[str]]:
+    """Each host-group rule's member hosts (computing_core host entity ids), read from the grid at run start.
+
+    A group the grid does not hold live, or holds retired, refuses the run as misconfigured before any read
+    (req-tenable-scope-12, owner ruling B1); the error names the rule and the group's position, not its key.
+    """
+    out: dict[tuple[str, int], frozenset[str]] = {}
+    for option, number, rule in applied.group_rules():
+        hosts: set[str] = set()
+        for position, (kind, ident) in enumerate(rule.groups, 1):
+            found = store.host_group_members(kind, ident)
+            if found is None:
+                raise scope_module.ScopeError(f"scope.{option} rule {number}: group {position} is not a live host group on the grid")
+            hosts |= found
+        out[(option, number)] = frozenset(hosts)
+    return out
+
+
 def scope_dropped(applied: scope_module.Scope, instance: _Instance) -> dict[str, Any]:
     """What the scope left out after the read, as counts only (req-tenable-scope-13; owner ruling C1, 2026-12-11).
 
@@ -1099,12 +1200,16 @@ def scope_dropped(applied: scope_module.Scope, instance: _Instance) -> dict[str,
         hosts, records = instance.scope_dropped.get((option, number), (set(), [0]))
         every |= hosts
         rows.append({"option": option, "rule": number, "hosts": len(hosts), "records": records[0]})
-    return {
+    report: dict[str, Any] = {
         "rules": rows,
         "hosts": len(every),
         "records": sum(row["records"] for row in rows),
         "plugin_records": instance.plugin_records_dropped,
     }
+    if instance.groups:
+        # Settings order, hosts rules first, as the schema promises (AI review on #65): the dict is filled in that order.
+        report["groups"] = [{"option": option, "rule": number, **counts} for (option, number), counts in instance.groups.items()]
+    return report
 
 
 def _report_scopes(ctx: CollectionContext, console: Scope, in_scope: list[probe_module.Repository], read: list[str], not_read: list[dict[str, str]], partial: dict[str, str] | None = None, drifted: bool = False) -> None:

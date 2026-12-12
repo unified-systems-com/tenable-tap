@@ -13,7 +13,7 @@ def test_the_collector_passes_core_s_declaration_check():
     from tap_cares.run_configuration import check_declaration
 
     declaration = check_declaration(TenableCollector)
-    assert declaration.configurability == "configurable" and declaration.schema_version == 3
+    assert declaration.configurability == "configurable" and declaration.schema_version == 4
     assert (declaration.overlap_within_configuration, declaration.overlap_across_configurations) == (False, False)
     assert set(declaration.secret_kinds) == {"tenable_sc_credential"}
 
@@ -81,6 +81,22 @@ def test_a_version_2_configuration_runs_unchanged_at_version_3():
 
     version_2 = {"network_name": "corp", "scope": {"hosts": [{"field": "ip", "match": "cidr", "values": ["10.0.0.0/24"]}]}, "scan_result_window_days": 30, "feed_stale_days": 7, "detail_concurrency": 4}
     assert migrate_settings(check_declaration(TenableCollector), version_2, 2) == version_2
+
+
+@pytest.mark.spec("req-tenable-scope-12")
+def test_a_version_3_configuration_runs_unchanged_at_version_4_and_a_group_rule_is_valid():
+    import jsonschema
+
+    from tap_cares.run_configuration import check_declaration, migrate_settings
+
+    version_3 = {"network_name": "corp", "scope": {"exclude_hosts": [{"field": "dns_name", "match": "wildcard", "values": ["*.lab"]}]}, "scan_result_window_days": 30, "feed_stale_days": 7, "detail_concurrency": 4}
+    assert migrate_settings(check_declaration(TenableCollector), version_3, 3) == version_3
+    schema = TenableCollector.CONFIG_SCHEMA
+    rule = {"field": "host_group", "match": "member", "groups": [{"host_group_type": "team", "stable_id": "web"}]}
+    jsonschema.validate({**version_3, "scope": {"exclude_hosts": [rule], "hosts": [rule]}}, schema)
+    for bad in ({**rule, "values": ["x"]}, {**rule, "groups": []}, {**rule, "match": "exact"}, {"field": "host_group", "match": "member", "groups": [{"host_group_type": "team"}]}):
+        with pytest.raises(jsonschema.ValidationError):
+            jsonschema.validate({**version_3, "scope": {"hosts": [bad]}}, schema)
 
 
 

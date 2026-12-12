@@ -17,9 +17,10 @@ dynamic = ["version"]
 # compliance_core the vulnerability type the Tenable nodes link to. pyTenable is the Security Center
 # client (req-tenable-transport), pinned EXACTLY and with no extra: the `pkcs12` and `all` extras pull in
 # `cryptography`, whose wheels bundle their own OpenSSL (req-tenable-fips). 26.10.1 is the version the
-# spec's survey read; nothing has been run against it yet.
+# spec's survey read; nothing has been run against it yet. computing_core 0.14.0 is the first release with
+# host_group and MEMBER_OF_HOST_GROUP, which the host-group scope rule reads (req-tenable-scope-12).
 dependencies = [
-    "computing-core-tap",
+    "computing-core-tap>=0.14.0",
     "compliance-core-tap",
     "pytenable==26.10.1",
 ]

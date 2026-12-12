@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/unified-systems-com/tenable-tap/schemas/scope_dropped.schema.json",
-  "title": "tenable.scope_dropped, version 1",
-  "description": "What the run configuration's scope left out after the read, on the run report (req-tenable-scope-13). Counts only, never a host key or value (owner ruling C1, 2026-12-11). Results left out were read from Security Center and not written.",
+  "title": "tenable.scope_dropped, versions 1 and 2",
+  "description": "What the run configuration's scope left out after the read, on the run report (req-tenable-scope-13). Counts only, never a host key or value (owner ruling C1, 2026-12-11). Results left out were read from Security Center and not written. Version 2 adds groups, present only when a host-group rule is configured (req-tenable-scope-12).",
   "type": "object",
   "additionalProperties": false,
   "required": ["rules", "hosts", "records", "plugin_records"],
@@ -24,6 +24,23 @@
     },
     "hosts": {"description": "Distinct hosts the host rules left out.", "type": "integer", "minimum": 0},
     "records": {"description": "Result records the host rules left out.", "type": "integer", "minimum": 0},
-    "plugin_records": {"description": "Result records exclude_plugin_ids left out; counted before the host rules, so a record is never in both.", "type": "integer", "minimum": 0}
+    "plugin_records": {"description": "Result records exclude_plugin_ids left out; counted before the host rules, so a record is never in both.", "type": "integer", "minimum": 0},
+    "groups": {
+      "description": "One entry per host-group rule, in settings order: how its groups resolved this run, as counts only (owner ruling C1).",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["option", "rule", "members", "hosts_linked", "members_unlinked", "hosts_unproven"],
+        "properties": {
+          "option": {"description": "The scope option the rule is in.", "enum": ["hosts", "exclude_hosts"]},
+          "rule": {"description": "The rule's position in that option, from 1.", "type": "integer", "minimum": 1},
+          "members": {"description": "Live hosts in the named groups, read from the grid at run start.", "type": "integer", "minimum": 0},
+          "hosts_linked": {"description": "Observed hosts on this console that track a member by an EC2 instance id a 90191 result in this read proves. On exclude_hosts, hosts the read does not place whose stored TRACKS_HOST__tenable edge names a member are also left out, but are not counted here.", "type": "integer", "minimum": 0},
+          "members_unlinked": {"description": "Members no observed host on this console tracks.", "type": "integer", "minimum": 0},
+          "hosts_unproven": {"description": "Hosts in the read with no proven EC2 instance id; on exclude_hosts, unlinked members with any of these refuse the run.", "type": "integer", "minimum": 0}
+        }
+      }
+    }
   }
 }
