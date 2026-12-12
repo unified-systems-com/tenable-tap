@@ -48,6 +48,7 @@ EXTERNAL = {
     "ABOUT_ADDRESS__tenable": (["tenable__tenable_finding"], "computing_core__ip_address"),
     "OBSERVED_AT_ADDRESS__tenable": (["tenable__tenable_observed_host"], "computing_core__ip_address"),
     "REPORTS_INTERFACE__tenable": (["tenable__tenable_observed_host"], "computing_core__network_interface"),
+    "TRACKS_HOST__tenable": (["tenable__tenable_observed_host"], "computing_core__host"),
     "OBSERVED_ON_PORT__tenable": (["tenable__tenable_observed_program"], "computing_core__port"),
 }
 

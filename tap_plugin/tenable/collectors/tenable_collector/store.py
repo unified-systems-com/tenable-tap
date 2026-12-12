@@ -12,6 +12,15 @@ from tap_grid.registry import get_model_class
 
 from tap_plugin.tenable.models import TenableSecurityCenter
 
+#: computing_core's host type, its host-type key entry and the aws-ec2 host type, as computing_core names them. Spelled
+#: here rather than imported: no tenable module imports computing_core (tap-plugin.toml, depends_on note).
+HOST = "computing_core__host"
+HOST_TYPE = "tap.computing.host_type"
+#: How a natural-key entry names an identity dimension rather than a column (tap_grid.natural_key).
+DIMENSION_PREFIX = "dimension:"
+HOST_TYPE_ENTRY = f"{DIMENSION_PREFIX}{HOST_TYPE}"
+AWS_EC2 = "aws-ec2"
+
 
 def console(instance_key: str) -> TenableSecurityCenter | None:
     """The stored console under this instance name, or None before its first run (tenable-tap#53)."""
@@ -40,9 +49,43 @@ def finished_with_scanners(instance_key: str) -> set[str]:
 
 
 def exists(entity_type: str, key: dict[str, str]) -> bool:
-    """Whether a live node of this type and natural key is on the grid."""
+    """Whether a live node of this type and natural key is on the grid.
+
+    A key entry naming an identity dimension (``dimension:<name>``, computing_core's host type) is not a column: the rows
+    matching the other entries are read and the dimension is checked on each spine the way core reads it.
+    """
     model: Any = get_model_class(entity_type)
-    return model.objects.filter(**key).exists()
+    columns = {name: value for name, value in key.items() if not name.startswith(DIMENSION_PREFIX)}
+    dimensions = {name: value for name, value in key.items() if name.startswith(DIMENSION_PREFIX)}
+    rows = model.objects.filter(**columns)
+    if not dimensions:
+        return rows.exists()
+    from tap_grid.natural_key import constituting_properties
+
+    names = tuple(dimensions)
+    return any(
+        all(constituting_properties(names, {}, row.entity.dimensions).get(name) == value for name, value in dimensions.items())
+        for row in rows.select_related("entity")
+    )
+
+
+def ec2_hosts_held(instance_ids: set[str]) -> set[str]:
+    """Of these EC2 instance ids, those whose ``(aws-ec2, id)`` computing_core host is live on the grid (req-tenable-observed-host-2).
+
+    The host type is a key dimension, so it is read from the spine the way core reads it; a host of another type that
+    shares a ``stable_id`` is not counted. One query for the whole set.
+    """
+    if not instance_ids:
+        return set()
+    from tap_grid.natural_key import constituting_properties
+
+    model: Any = get_model_class(HOST)
+    held: set[str] = set()
+    for row in model.objects.filter(stable_id__in=instance_ids).select_related("entity"):
+        values = constituting_properties(model.NATURAL_KEY, {"stable_id": row.stable_id}, row.entity.dimensions)
+        if values.get(HOST_TYPE_ENTRY) == AWS_EC2:
+            held.add(str(row.stable_id))
+    return held
 
 
 def current_findings(instance_key: str, repository_id: str, entity_type: str = "tenable__tenable_finding") -> list[dict[str, Any]]:

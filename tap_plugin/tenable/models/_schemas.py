@@ -7,7 +7,7 @@ null: null when Tenable did not report the field, the string when it did.
 
 from typing import Any
 
-from tap_plugin.tenable.identity import HOST_FACT_MAX, KEY_MAX
+from tap_plugin.tenable.identity import EC2_INSTANCE_ID_PATTERN, HOST_FACT_MAX, KEY_MAX
 
 STR = {"type": "string", "minLength": 1}
 STR_OR_NULL = {"type": ["string", "null"]}
@@ -34,6 +34,9 @@ PARSE_STATE = {"type": ["string", "null"], "enum": ["parsed", "no_parser", "pars
 
 #: Where a result was observed from (req-tenable-repository-2).
 OBSERVATION_PATH = {"type": ["string", "null"], "enum": ["network", "on_board", "passive", None]}
+
+#: An EC2 instance id a parser proved, or null when none is proven (req-tenable-observed-host-2).
+EC2_INSTANCE_ID_OR_NULL = {"type": ["string", "null"], "pattern": EC2_INSTANCE_ID_PATTERN}
 
 SHA256_HEX = {"type": "string", "pattern": "^[0-9a-f]{64}$"}
 

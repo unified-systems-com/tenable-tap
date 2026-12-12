@@ -124,6 +124,8 @@ class _Instance:
     credential_views: dict[str, Any] = field(default_factory=dict)
     #: Package keys this run links, each with whether the grid already held it.
     packages: dict[tuple[tuple[str, str], ...], bool] = field(default_factory=dict)
+    #: EC2 instance ids this run links an observed host to, each with whether the grid already held its host (#60).
+    ec2_hosts: dict[str, bool] = field(default_factory=dict)
     summary: str = ""
     #: What the scopes are ended from, once the batches have been written (req-tenable-run-report-1, -2).
     console: Any = None
@@ -821,13 +823,14 @@ class TenableCollector(CollectorBase):
                     out.nodes.append(inventory.envelope(host_ref, results.HOST, neutral.label(fields), keyed.host_fields, host_dims))
                     out.edges.append(inventory.edge_to_key(f"{host_ref}:repo", "RECORDED_IN_REPOSITORY__tenable", host_ref, "tenable__tenable_repository", {"instance_key": instance_key, "repository_id": repository.id}))
         current: list[tuple[str, dict[str, Any], list[dict[str, str]]]] = []
+        proven: dict[str, set[str]] = {}
         for number, ((entity_type, _key), fields) in enumerate(seen.items()):
             fields.pop("_view")
             kind = "finding" if entity_type == results.FINDING else "compliance"
             ref = f"{tag}:{kind}:{repository.id}:{number}"
             linked: list[dict[str, str]] = []
             if entity_type == results.FINDING:
-                linked = self._parse(fields, plugins.get(fields["plugin_id"]), ref, hosts, instance_key, tag, out)
+                linked = self._parse(fields, plugins.get(fields["plugin_id"]), ref, hosts, instance_key, tag, out, proven)
             counters[fields["parse_state"]] = counters.get(fields["parse_state"], 0) + 1
             name = f"{fields['plugin_id']} on {neutral.label(fields)}:{fields['port']}"
             out.nodes.append(inventory.envelope(ref, entity_type, name, fields, _dimensions(_model(entity_type), instance_key)))
@@ -837,6 +840,7 @@ class TenableCollector(CollectorBase):
             out.edges.append(inventory.edge_between(f"{ref}:host", "ABOUT_HOST__tenable", ref, hosts[fields["host_key"]]))
             if entity_type == results.FINDING and fields["state"] == "current":
                 current.append((ref, fields, linked))
+        self._track_hosts(proven, hosts, instance_key, out, counters)
         if unkeyable:
             counters["entries_not_stored"] = counters.get("entries_not_stored", 0) + unkeyable
         # One list is the repository's list. Several in one read mean identity is changing under this run: nothing is
@@ -887,7 +891,9 @@ class TenableCollector(CollectorBase):
                 out.nodes.append(inventory.envelope(f"{tag}:resolved:{entity_type}:{repository.id}:{number}", entity_type, f"{row['plugin_id']} resolved", fields, dims))
         self._resolve_neutral(stored_findings, seen, open_, cves_of, applied, instance_key, tag, repository.id, out, hosts)
 
-    def _parse(self, fields: dict[str, Any], plugin: results.PluginSeen | None, ref: str, hosts: dict[str, str], instance_key: str, tag: str, out: _Instance) -> list[dict[str, str]]:
+    def _parse(
+        self, fields: dict[str, Any], plugin: results.PluginSeen | None, ref: str, hosts: dict[str, str], instance_key: str, tag: str, out: _Instance, proven: dict[str, set[str]] | None = None
+    ) -> list[dict[str, str]]:
         """Parse one finding, link the packages its parser vouches for, and write the program it names.
 
         Returns the package keys this finding's FOUND_IN_PACKAGE edges reach. A package the grid does not hold
@@ -923,6 +929,9 @@ class TenableCollector(CollectorBase):
             anchor = {"entity_type": results.FINDING, "key": {"instance_key": instance_key, "assertion_key": fields["assertion_key"]}}
             # A drifted run's claims are partial: recorded, proposing no retirement (ID3).
             out.claims.append({"edge_type": "FOUND_IN_PACKAGE__tenable", "anchor": anchor, "direction": "outbound", "read": "partial" if out.drifted else "complete"})
+        if parsed.instances and fields["state"] == "current" and proven is not None:
+            # A current instance-metadata result proves the host's EC2 instance id; a mitigated one proves nothing now.
+            proven.setdefault(fields["host_key"], set()).update(o.instance_id for o in parsed.instances)
         if parsed.services and fields["state"] == "current":
             service = parsed.services[0]
             program_key = {"instance_key": instance_key, "host_key": fields["host_key"], "transport": fields["protocol"], "port_number": fields["port"]}
@@ -936,6 +945,47 @@ class TenableCollector(CollectorBase):
             out.nodes.append(inventory.envelope(program_ref, results.PROGRAM, name, program, _dimensions(_model(results.PROGRAM), instance_key)))
             out.edges.append(inventory.edge_between(f"{program_ref}:hosted", "HOSTS_PROGRAM__tenable", hosts[fields["host_key"]], program_ref))
         return linked
+
+    @staticmethod
+    def _track_hosts(proven: dict[str, set[str]], hosts: dict[str, str], instance_key: str, out: _Instance, counters: dict[str, int]) -> None:
+        """Link each observed host whose EC2 instance id a parser proved to its computing_core host (req-tenable-observed-host-2).
+
+        The observed host keeps the id in ``ec2_instance_id`` and gains ``TRACKS_HOST__tenable`` to the host keyed
+        ``(aws-ec2, <id>)``, the key aws_core writes for the same instance, so the two meet with no address. A host the grid
+        does not hold is created with its key alone (the shared-fact rule), once per run; one it holds is named by key and
+        not rewritten. The edge is claimed ``complete`` on the observed host, so a later run proving a different id retires
+        the old link (``partial`` in a drifted run). A host with no current proof this run sends nothing and claims nothing:
+        its last id and edge stay. A host whose current results name two ids is counted and proves neither: its id is
+        cleared and its edge claimed with none, so a link an earlier run made is retired, never left standing on
+        contradicted evidence (AI review on #64, round 2).
+        """
+        if not proven:
+            return
+        conflicted = {host_key for host_key, ids in proven.items() if len(ids) != 1}
+        if conflicted:
+            counters["ec2_instance_conflicts"] = counters.get("ec2_instance_conflicts", 0) + len(conflicted)
+        chosen = {host_key: next(iter(ids)) for host_key, ids in proven.items() if len(ids) == 1}
+        by_ref = {node["entity"].get("ref"): node for node in out.nodes if node["entity"]["entity_type"] == results.HOST}
+        for host_key in sorted(conflicted):
+            by_ref[hosts[host_key]]["node"]["ec2_instance_id"] = None
+            anchor = {"entity_type": results.HOST, "key": {"instance_key": instance_key, "host_key": host_key}}
+            out.claims.append({"edge_type": "TRACKS_HOST__tenable", "anchor": anchor, "direction": "outbound", "read": "partial" if out.drifted else "complete"})
+        if not chosen:
+            return
+        missing = {instance_id for instance_id in chosen.values() if instance_id not in out.ec2_hosts}
+        if missing:
+            held = store.ec2_hosts_held(missing)
+            for instance_id in sorted(missing):
+                out.ec2_hosts[instance_id] = instance_id in held
+                if instance_id not in held:
+                    dims = {**_model(store.HOST).DEFAULT_DIMENSIONS, store.HOST_TYPE: store.AWS_EC2}
+                    out.nodes.append(inventory.envelope(f"ec2-host:{instance_id}", store.HOST, instance_id, {"stable_id": instance_id}, dims))
+        for host_key, instance_id in sorted(chosen.items()):
+            host_ref = hosts[host_key]
+            by_ref[host_ref]["node"]["ec2_instance_id"] = instance_id
+            out.edges.append(inventory.edge_to_key(f"{host_ref}:tracks", "TRACKS_HOST__tenable", host_ref, store.HOST, {store.HOST_TYPE_ENTRY: store.AWS_EC2, "stable_id": instance_id}))
+            anchor = {"entity_type": results.HOST, "key": {"instance_key": instance_key, "host_key": host_key}}
+            out.claims.append({"edge_type": "TRACKS_HOST__tenable", "anchor": anchor, "direction": "outbound", "read": "partial" if out.drifted else "complete"})
 
     def _resolve_neutral(
         self,
@@ -1092,6 +1142,13 @@ def _report_scopes(ctx: CollectionContext, console: Scope, in_scope: list[probe_
             ctx.report.scope_done(scope, "partial" if whole else "failed", reason="view_not_read", message=reasons)
 
 
+def _key_value(envelope: dict[str, Any], name: str) -> Any:
+    """One natural-key entry of a staged node: a ``dimension:`` entry from its envelope's dimensions, else its payload."""
+    if name.startswith(store.DIMENSION_PREFIX):
+        return envelope["entity"].get("dimensions", {}).get(name.removeprefix(store.DIMENSION_PREFIX))
+    return envelope["node"].get(name)
+
+
 def _drop_dangling(out: _Instance, not_read: list[dict[str, str]]) -> None:
     """Keep an edge to a node by key only when that node is in this batch or already on the grid.
 
@@ -1099,7 +1156,7 @@ def _drop_dangling(out: _Instance, not_read: list[dict[str, str]]) -> None:
     (a rule's plugin before plugins are collected, an asset list not visible) is left unwritten and
     counted on the run, by edge type (req-tenable-risk-rules-4).
     """
-    staged = {(n["entity"]["entity_type"], tuple(sorted((k, str(n["node"].get(k))) for k in _key_fields(n["entity"]["entity_type"])))) for n in out.nodes}
+    staged = {(n["entity"]["entity_type"], tuple(sorted((k, str(_key_value(n, k))) for k in _key_fields(n["entity"]["entity_type"])))) for n in out.nodes}
     kept, dropped = [], {}
     for edge in out.edges:
         target = edge["edge"].get("to_key")

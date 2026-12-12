@@ -19,6 +19,11 @@ from urllib.parse import urlsplit
 #: The default port for each scheme a Security Center root may use.
 DEFAULT_PORTS = {"https": 443, "http": 80}
 
+#: An EC2 instance id as AWS issues it: ``i-`` and 8 or 17 lower-case hex digits, the same shape computing_core's
+#: aws-ec2 host convention and aws_core's host writer accept, so tenable never keys a host aws_core would refuse to
+#: meet (req-tenable-observed-host-2). Anything else is not an instance id, and no host is written for it.
+EC2_INSTANCE_ID_PATTERN = r"^i-[0-9a-f]{8}(?:[0-9a-f]{9})?$"
+
 #: Free text from Tenable is kept whole up to this many UTF-8 bytes (req-tenable-findings-10, -13).
 FREE_TEXT_CEILING_BYTES = 4 * 1024 * 1024
 

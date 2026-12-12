@@ -519,6 +519,27 @@
         "fingerprint": "957f069cfd6552c13dd27810a72e94511fa13587071c52e7c7068624dc07e37a",
         "version": 1
       }
+    ],
+    "TRACKS_HOST__tenable": [
+      {
+        "definition": {
+          "endpoint_rules": {
+            "sources": [
+              "tenable__tenable_observed_host"
+            ],
+            "targets": [
+              "computing_core__host"
+            ]
+          },
+          "event_time": null,
+          "identity": {
+            "discriminators": []
+          },
+          "property_rules": null
+        },
+        "fingerprint": "372e35d58a1cfef2f15c0562c9810f699d3fedf2d6413d2891baefd0cbf2398a",
+        "version": 1
+      }
     ]
   },
   "format": 1,
@@ -12873,6 +12894,403 @@
         },
         "fingerprint": "bcfdbab623ac74b813f8267f04f0f74340567abde9b4984be3a951a7364bcf6e",
         "version": 4
+      },
+      {
+        "definition": {
+          "constraints": [],
+          "edge_rules": {
+            "inbound": [
+              {
+                "edges": [
+                  {
+                    "type": "ABOUT_HOST__tenable"
+                  }
+                ],
+                "nodes": [
+                  {
+                    "type": "tenable__tenable_finding"
+                  },
+                  {
+                    "type": "tenable__tenable_compliance_result"
+                  }
+                ]
+              }
+            ],
+            "outbound": [
+              {
+                "edges": [
+                  {
+                    "type": "HOSTS_PROGRAM__tenable"
+                  }
+                ],
+                "nodes": [
+                  {
+                    "type": "tenable__tenable_observed_program"
+                  }
+                ]
+              },
+              {
+                "edges": [
+                  {
+                    "type": "OBSERVED_AT_ADDRESS__tenable"
+                  }
+                ],
+                "nodes": [
+                  {
+                    "type": "computing_core__ip_address"
+                  }
+                ]
+              },
+              {
+                "edges": [
+                  {
+                    "type": "RECORDED_IN_REPOSITORY__tenable"
+                  }
+                ],
+                "nodes": [
+                  {
+                    "type": "tenable__tenable_repository"
+                  }
+                ]
+              },
+              {
+                "edges": [
+                  {
+                    "type": "REPORTS_INTERFACE__tenable"
+                  }
+                ],
+                "nodes": [
+                  {
+                    "type": "computing_core__network_interface"
+                  }
+                ]
+              },
+              {
+                "edges": [
+                  {
+                    "type": "TRACKS_HOST__tenable"
+                  }
+                ],
+                "nodes": [
+                  {
+                    "type": "computing_core__host"
+                  }
+                ]
+              }
+            ]
+          },
+          "event_time": {
+            "shape": "none"
+          },
+          "fields": {
+            "agent_uuid": {
+              "null": true,
+              "type": "TextField"
+            },
+            "dns_name": {
+              "null": true,
+              "type": "TextField"
+            },
+            "ec2_instance_id": {
+              "null": true,
+              "type": "TextField"
+            },
+            "host_key": {
+              "max_length": 64,
+              "null": false,
+              "type": "CharField"
+            },
+            "host_summary": {
+              "null": true,
+              "type": "JSONField"
+            },
+            "host_uniqueness": {
+              "null": false,
+              "type": "TextField"
+            },
+            "host_uuid": {
+              "null": true,
+              "type": "TextField"
+            },
+            "id": {
+              "null": false,
+              "primary_key": true,
+              "type": "BigAutoField"
+            },
+            "instance_key": {
+              "max_length": 1024,
+              "null": false,
+              "type": "CharField"
+            },
+            "ip": {
+              "null": true,
+              "type": "TextField"
+            },
+            "ips": {
+              "null": true,
+              "type": "TextField"
+            },
+            "mac_address": {
+              "null": true,
+              "type": "TextField"
+            },
+            "netbios_name": {
+              "null": true,
+              "type": "TextField"
+            },
+            "operating_system": {
+              "null": true,
+              "type": "TextField"
+            },
+            "repository_id": {
+              "null": false,
+              "type": "TextField"
+            },
+            "truncated_fields": {
+              "null": true,
+              "type": "JSONField"
+            }
+          },
+          "key": [
+            "instance_key",
+            "host_key"
+          ],
+          "service_schema": {
+            "create_required": [
+              "host_key",
+              "host_uniqueness",
+              "instance_key",
+              "repository_id"
+            ],
+            "fields": {
+              "agent_uuid": {
+                "maxLength": 660,
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "dns_name": {
+                "maxLength": 660,
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "ec2_instance_id": {
+                "pattern": "^i-[0-9a-f]{8}(?:[0-9a-f]{9})?$",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "host_key": {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              "host_summary": {
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "host_uniqueness": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "host_uuid": {
+                "maxLength": 660,
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "instance_key": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "ip": {
+                "maxLength": 660,
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "ips": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "mac_address": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "netbios_name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "operating_system": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "repository_id": {
+                "maxLength": 194,
+                "minLength": 1,
+                "type": "string"
+              },
+              "truncated_fields": {
+                "type": [
+                  "array",
+                  "null"
+                ]
+              }
+            },
+            "validation": {
+              "agent_uuid": {
+                "schema": {
+                  "maxLength": 660,
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "dns_name": {
+                "schema": {
+                  "maxLength": 660,
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "ec2_instance_id": {
+                "schema": {
+                  "pattern": "^i-[0-9a-f]{8}(?:[0-9a-f]{9})?$",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "host_key": {
+                "schema": {
+                  "pattern": "^[0-9a-f]{64}$",
+                  "type": "string"
+                },
+                "validation": "jsonschema"
+              },
+              "host_summary": {
+                "schema": {
+                  "type": [
+                    "object",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "host_uniqueness": {
+                "schema": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "validation": "jsonschema"
+              },
+              "host_uuid": {
+                "schema": {
+                  "maxLength": 660,
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "instance_key": {
+                "schema": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "validation": "jsonschema"
+              },
+              "ip": {
+                "schema": {
+                  "maxLength": 660,
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "ips": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "mac_address": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "netbios_name": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "operating_system": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "repository_id": {
+                "schema": {
+                  "maxLength": 194,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "validation": "jsonschema"
+              },
+              "truncated_fields": {
+                "schema": {
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              }
+            }
+          }
+        },
+        "fingerprint": "705252c0edd1035f7e161a8257fcfee22584b3d97b1035bf662ba2bbd9facdfa",
+        "version": 5
       }
     ],
     "tenable__tenable_observed_program": [

@@ -5,8 +5,8 @@ plugin's CVE union and disagreement, a repository's host uniqueness list) is fin
 The run is then written lowest dependency first, each layer its own batch:
 
 1. ``inventory``: the console, repositories, scanners, zones, families, scan results, risk rules, asset lists;
-2. ``reference``: plugins, the vulnerability records they name, and the packages a parser resolved, which
-   any repository's findings may share;
+2. ``reference``: plugins, the vulnerability records they name, the packages a parser resolved and the EC2
+   hosts a parser proved (tenable-tap#60), which any repository's findings or hosts may share;
 3. ``findings``: per repository, batches of at most ``max_hosts`` whole hosts, in host-key order, each holding
    everything about its hosts: the observed hosts and programs, findings and compliance results, the stored
    findings resolved by absence, and the neutral findings. Every node here is about exactly one host, so a
@@ -39,7 +39,7 @@ COMPLIANCE = "tenable__tenable_compliance_result"
 NEUTRAL = "compliance_core__compliance_finding"
 HOST = "tenable__tenable_observed_host"
 PROGRAM = "tenable__tenable_observed_program"
-REFERENCE_TYPES = frozenset({"tenable__tenable_plugin", "compliance_core__compliance_vulnerability", "computing_core__package"})
+REFERENCE_TYPES = frozenset({"tenable__tenable_plugin", "compliance_core__compliance_vulnerability", "computing_core__package", "computing_core__host"})
 
 #: Refs the collector gives a repository's resolution: stored findings it resolves, and its neutral findings.
 _RESOLUTION_REF = re.compile(r":(?:resolved:[^:]+|neutral|neutral-resolved):(?P<repository>[^:]+):\d+$")

@@ -9,26 +9,30 @@ from tap_grid.event_time import NO_EVENT_TIME
 
 from ..identity import UnkeyableError, host_key
 from ._base import TenableNode
-from ._schemas import ARRAY_OR_NULL, HOST_FACT_STR_OR_NULL, KEY_STR, OBJECT_OR_NULL, SHA256_HEX, STR, STR_OR_NULL, validated
+from ._schemas import ARRAY_OR_NULL, EC2_INSTANCE_ID_OR_NULL, HOST_FACT_STR_OR_NULL, KEY_STR, OBJECT_OR_NULL, SHA256_HEX, STR, STR_OR_NULL, validated
 
 _REPORTED = ("host_uuid", "agent_uuid", "ip", "ips", "dns_name", "netbios_name", "mac_address", "operating_system")
 
 
 class TenableObservedHost(TenableNode):
-    """A host as Tenable tracks it in one repository: an observation, never a `computing_core` host.
+    """A host as Tenable tracks it in one repository: an observation, not a `computing_core` host.
 
     Keyed by the console and the host key derived from the record's own `hostUniqueness` list, by
     the same function the findings use, so every result, its host and its programs agree. The
     repository is always in the key, so one machine recorded in two repositories is two observed
     hosts, joined if ever by the reconciler. Facts Tenable can state for certain (an address on a
-    network, an interface's MAC) live on shared `computing_core` nodes this host points at.
+    network, an interface's MAC) live on shared `computing_core` nodes this host points at. When a parser
+    proves the host's EC2 instance id from plugin 90191 or 90427 output, it is kept in ``ec2_instance_id``
+    and the host links to the `computing_core` host keyed ``(aws-ec2, <id>)`` by ``TRACKS_HOST__tenable``
+    (req-tenable-observed-host-2, tenable-tap#60).
 
     Spec: specs/spec-tenable-v0.md (req-tenable-observed-host).
     """
 
     ENTITY_TYPE: ClassVar[str] = "tenable__tenable_observed_host"
     # 2: no edge joins a run to its console or what it read (owner ruling 2026-11-25); see model_links.
-    MODEL_VERSION: ClassVar[int] = 4
+    # 5: ec2_instance_id and TRACKS_HOST__tenable (tenable-tap#60); see model_links.
+    MODEL_VERSION: ClassVar[int] = 5
     ENTITY_NAME: ClassVar[str] = "Tenable Observed Host"
     ENTITY_DESCRIPTION: ClassVar[str] = (
         "A host as one Tenable Security Center repository tells it apart: the identifiers it reported "
@@ -44,6 +48,7 @@ class TenableObservedHost(TenableNode):
         {"nodes": [{"type": "tenable__tenable_observed_program"}], "edges": [{"type": "HOSTS_PROGRAM__tenable"}]},
         {"nodes": [{"type": "computing_core__ip_address"}], "edges": [{"type": "OBSERVED_AT_ADDRESS__tenable"}]},
         {"nodes": [{"type": "computing_core__network_interface"}], "edges": [{"type": "REPORTS_INTERFACE__tenable"}]},
+        {"nodes": [{"type": "computing_core__host"}], "edges": [{"type": "TRACKS_HOST__tenable"}]},
     ]
     INBOUND_EDGES: ClassVar[list[dict[str, Any]]] = [
         {
@@ -61,6 +66,7 @@ class TenableObservedHost(TenableNode):
         **dict.fromkeys(_REPORTED, STR_OR_NULL),
         **dict.fromkeys(("host_uuid", "agent_uuid", "ip", "dns_name"), HOST_FACT_STR_OR_NULL),
         "host_summary": OBJECT_OR_NULL,
+        "ec2_instance_id": EC2_INSTANCE_ID_OR_NULL,
     }
     FIELD_VALIDATION_SCHEMA: ClassVar[dict[str, Any]] = validated(FIELD_CRUD_SCHEMA)
     CREATE_REQUIRED: ClassVar[list[str]] = ["instance_key", "host_key", "repository_id", "host_uniqueness"]
@@ -84,6 +90,14 @@ class TenableObservedHost(TenableNode):
         blank=True,
         default=None,
         help_text="The host's record from the sumip analysis tool, as returned (last authenticated and unauthenticated scan, OS CPE, ...); null when not read.",
+    )
+
+    ec2_instance_id = models.TextField(
+        null=True,
+        blank=True,
+        default=None,
+        db_index=True,
+        help_text="The EC2 instance id a parser proved from plugin 90191 or 90427 output, as reported; null when none is proven (req-tenable-observed-host-2).",
     )
 
     class Meta(TenableNode.Meta):
