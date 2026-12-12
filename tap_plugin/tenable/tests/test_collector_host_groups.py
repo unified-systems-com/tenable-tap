@@ -1,6 +1,6 @@
 """A scope rule that names computing_core host groups, matched by host identity (req-tenable-scope-12, tenable-tap#61 part b).
 
-Members are linked to observed hosts by the EC2 instance id a 90191/90427 result proves (tenable-tap#60). The plugin
+Members are linked to observed hosts by the EC2 instance id a 90191 result proves (90427 is not read) (tenable-tap#60). The plugin
 output follows the fixture reconstructed from the published NASL source of 90191, unverified against a live console.
 """
 
@@ -207,3 +207,26 @@ class TestHostGroupScope:
         # Not written this run: the conflict would have cleared its id, and its new port-1 result would exist.
         assert a1.ec2_instance_id == INSTANCE and not TenableFinding.objects.filter(host_key=a1.host_key, port="1").exists()
         assert written_agents() == ["a-1"] and done.extensions["tenable.scope_dropped"]["data"]["rules"][0]["hosts"] == 2
+
+    def test_a_never_linked_historical_hosts_findings_are_kept_while_a_member_is_unlinked(self, tmp_path, monkeypatch):
+        # AI review on #65, round 4 (Codex): a-3 was collected before with no 90191, so no link; the member is linked to
+        # nothing; this read holds only a proven non-member. Nothing refuses, so a-3 must not be resolved: it could be the
+        # member under another identity.
+        group_of(ec2_host(INSTANCE))
+        scoped(tmp_path, monkeypatch)
+        run(monkeypatch, console_of(agent("a-3"), agent("a-2", OTHER)))
+        a3 = TenableObservedHost.objects.get(agent_uuid="a-3").host_key
+        scoped(tmp_path, monkeypatch, exclude_hosts=[RULE])
+        done = run(monkeypatch, console_of(agent("a-2", OTHER)))
+        assert {"code": "SCOPE_GROUP_MEMBER_UNLINKED"} in done.warnings
+        assert {f.state for f in TenableFinding.objects.filter(host_key=a3)} == {"current"}
+
+    def test_with_every_member_linked_an_absent_non_members_findings_still_resolve(self, tmp_path, monkeypatch):
+        # The restriction applies only while a member is unlinked: otherwise exclusion resolves as before.
+        group_of(ec2_host(INSTANCE))
+        scoped(tmp_path, monkeypatch)
+        run(monkeypatch, console_of(agent("a-3"), agent("a-1", INSTANCE)))
+        a3 = TenableObservedHost.objects.get(agent_uuid="a-3").host_key
+        scoped(tmp_path, monkeypatch, exclude_hosts=[RULE])
+        run(monkeypatch, console_of(agent("a-1", INSTANCE)))
+        assert {f.state for f in TenableFinding.objects.filter(host_key=a3)} == {"resolved"}
