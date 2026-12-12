@@ -32,6 +32,11 @@ NEUTRAL = "compliance_core__compliance_finding"
 VULNERABILITY = "compliance_core__compliance_vulnerability"
 PACKAGE = "computing_core__package"
 CARRIES = "CARRIES_COMPLIANCE_FINDING__compliance_core"
+#: Where a neutral finding was found (compliance_core v0.9.4+; owner rulings Q7a and Q11a, 2026-12-10).
+FOUND_ON = "FOUND_ON_COMPLIANCE_TARGET__compliance_core"
+HOST = "computing_core__host"
+#: computing_core's host-type dimension and its aws-ec2 value, as store.py spells them (no tenable module imports computing_core).
+HOST_TYPE, AWS_EC2 = "tap.computing.host_type", "aws-ec2"
 CONCERNS = "CONCERNS_COMPLIANCE_VULNERABILITY__compliance_core"
 DETAILS = "DETAILS_COMPLIANCE_FINDING__tenable"
 _CVSS_SOURCE = "NVD, as returned by Tenable"
@@ -131,8 +136,23 @@ def pairs(rows: list[dict[str, Any]], cves_of: dict[str, list[str]]) -> dict[tup
     return {(row["host_key"], cve): label(row) for row in rows for cve in cves_of.get(row["plugin_id"], []) if usable(cve)}
 
 
-def emit(out: Any, instance_key: str, tag: str, repository_id: str, open_: dict[tuple[str, str], Exposure], resolved: dict[tuple[str, str], str], host_refs: dict[str, str], *, claims: bool) -> None:
+def emit(
+    out: Any,
+    instance_key: str,
+    tag: str,
+    repository_id: str,
+    open_: dict[tuple[str, str], Exposure],
+    resolved: dict[tuple[str, str], str],
+    host_refs: dict[str, str],
+    *,
+    claims: bool,
+    found_on: dict[str, str] | None = None,
+) -> None:
     """Write the open and resolved neutral findings of one repository, with their edges and, when ``claims``, carrier claims.
+
+    Each open finding is found on one place (req-tenable-neutral-8): the computing_core host ``(aws-ec2, <id>)`` when
+    ``found_on`` names the observed host's EC2 instance id, else the observed host itself. A resolving run claims that
+    edge complete, so a finding whose host gains, loses or changes its proven instance moves to the new place.
 
     A carrier claim says the carriers written are all of them. Only a resolving run reads every finding that could
     name a (host, CVE) pair; an incremental or view-changed run may miss another plugin's package link for the same
@@ -157,8 +177,15 @@ def emit(out: Any, instance_key: str, tag: str, repository_id: str, open_: dict[
                 out.edges.append(inventory.edge_from_key(f"{ref}:carrier:{index}", CARRIES, PACKAGE, dict(package), ref))
         else:
             out.edges.append(inventory.edge_between(f"{ref}:carrier", CARRIES, host_refs[exposure.host_key], ref))
+        instance_id = (found_on or {}).get(exposure.host_key)
+        if instance_id:
+            target = {f"dimension:{HOST_TYPE}": AWS_EC2, "stable_id": instance_id}
+            out.edges.append(inventory.edge_to_key(f"{ref}:found-on", FOUND_ON, ref, HOST, target))
+        else:
+            out.edges.append(inventory.edge_between(f"{ref}:found-on", FOUND_ON, ref, host_refs[exposure.host_key]))
         if claims:
             out.claims.append({"edge_type": CARRIES, "anchor": {"entity_type": NEUTRAL, "key": key}, "direction": "inbound", "read": "complete"})
+            out.claims.append({"edge_type": FOUND_ON, "anchor": {"entity_type": NEUTRAL, "key": key}, "direction": "outbound", "read": "complete"})
         out.edges.append(inventory.edge_to_key(f"{ref}:concerns", CONCERNS, ref, VULNERABILITY, {"vuln_id": exposure.cve}))
     for number, ((host, cve), name) in enumerate(sorted(resolved.items())):
         key = {"source": SOURCE, "source_key": neutral_key(instance_key, host, cve)}
@@ -175,4 +202,4 @@ def _note_host(out: Any, ref: str, host_key: str) -> None:
         ref_host[ref] = host_key
 
 
-__all__ = ["CARRIES", "CONCERNS", "DETAILS", "NEUTRAL", "SOURCE", "VULNERABILITY", "emit", "exposures", "pairs", "score", "vulnerability_nodes"]
+__all__ = ["CARRIES", "CONCERNS", "DETAILS", "FOUND_ON", "NEUTRAL", "SOURCE", "VULNERABILITY", "emit", "exposures", "pairs", "score", "vulnerability_nodes"]

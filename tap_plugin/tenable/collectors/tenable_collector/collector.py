@@ -128,6 +128,9 @@ class _Instance:
     packages: dict[tuple[tuple[str, str], ...], bool] = field(default_factory=dict)
     #: EC2 instance ids this run links an observed host to, each with whether the grid already held its host (#60).
     ec2_hosts: dict[str, bool] = field(default_factory=dict)
+    #: Each observed host's EC2 instance id as this run decides it: the id a current 90191 result proved, or None when
+    #: this run's results conflict. A host absent here keeps its stored id (req-tenable-observed-host-2, -neutral-8).
+    host_instance: dict[str, str | None] = field(default_factory=dict)
     summary: str = ""
     #: What the scopes are ended from, once the batches have been written (req-tenable-run-report-1, -2).
     console: Any = None
@@ -958,7 +961,7 @@ class TenableCollector(CollectorBase):
                     else "entries could not be stored"
                 )
                 not_read.append({"scope": f"resolution:repository:{repository.id}", "reason": f"nothing resolved by absence: {why}"})
-            neutral.emit(out, instance_key, tag, repository.id, open_, {}, hosts, claims=False)
+            neutral.emit(out, instance_key, tag, repository.id, open_, {}, hosts, claims=False, found_on=self._found_on(open_, instance_key, out))
             return
         now = results.now()
         stored_findings: list[dict[str, Any]] = []
@@ -1035,6 +1038,28 @@ class TenableCollector(CollectorBase):
         return linked
 
     @staticmethod
+    def _found_on(open_: dict[tuple[str, str], neutral.Exposure], instance_key: str, out: _Instance) -> dict[str, str]:
+        """``{observed host_key: EC2 instance id}`` for the hosts whose neutral findings are found on their computing_core host.
+
+        The id is the one this run proved, or else the one the observed host stores; a conflict this run proves none. An
+        id whose ``(aws-ec2, id)`` host is not live, and not written by this run, is dropped, so the finding is found on
+        the observed host rather than on nothing (req-tenable-neutral-8).
+        """
+        wanted = {host_key for host_key, _cve in open_}
+        stored = store.observed_instance_ids(instance_key, wanted - set(out.host_instance))
+        ids = {host_key: out.host_instance.get(host_key, stored.get(host_key)) for host_key in wanted}
+        ids = {host_key: instance_id for host_key, instance_id in ids.items() if instance_id}
+        unknown = {instance_id for instance_id in ids.values() if instance_id not in out.ec2_hosts}
+        if unknown:
+            for instance_id in unknown:
+                out.ec2_hosts[instance_id] = False
+            held = store.ec2_hosts_held(unknown)
+            for instance_id in held:
+                out.ec2_hosts[instance_id] = True
+            ids = {host_key: instance_id for host_key, instance_id in ids.items() if instance_id not in unknown or instance_id in held}
+        return ids
+
+    @staticmethod
     def _track_hosts(proven: dict[str, set[str]], hosts: dict[str, str], instance_key: str, out: _Instance, counters: dict[str, int]) -> None:
         """Link each observed host whose EC2 instance id a parser proved to its computing_core host (req-tenable-observed-host-2).
 
@@ -1055,6 +1080,7 @@ class TenableCollector(CollectorBase):
         chosen = {host_key: next(iter(ids)) for host_key, ids in proven.items() if len(ids) == 1}
         by_ref = {node["entity"].get("ref"): node for node in out.nodes if node["entity"]["entity_type"] == results.HOST}
         for host_key in sorted(conflicted):
+            out.host_instance[host_key] = None
             by_ref[hosts[host_key]]["node"]["ec2_instance_id"] = None
             anchor = {"entity_type": results.HOST, "key": {"instance_key": instance_key, "host_key": host_key}}
             out.claims.append({"edge_type": "TRACKS_HOST__tenable", "anchor": anchor, "direction": "outbound", "read": "partial" if out.drifted else "complete"})
@@ -1069,6 +1095,7 @@ class TenableCollector(CollectorBase):
                     dims = {**_model(store.HOST).DEFAULT_DIMENSIONS, store.HOST_TYPE: store.AWS_EC2}
                     out.nodes.append(inventory.envelope(f"ec2-host:{instance_id}", store.HOST, instance_id, {"stable_id": instance_id}, dims))
         for host_key, instance_id in sorted(chosen.items()):
+            out.host_instance[host_key] = instance_id
             host_ref = hosts[host_key]
             by_ref[host_ref]["node"]["ec2_instance_id"] = instance_id
             out.edges.append(inventory.edge_to_key(f"{host_ref}:tracks", "TRACKS_HOST__tenable", host_ref, store.HOST, {store.HOST_TYPE_ENTRY: store.AWS_EC2, "stable_id": instance_id}))
@@ -1105,7 +1132,7 @@ class TenableCollector(CollectorBase):
         resolved = {pair: name for pair, name in candidates.items() if pair not in still_open}
         held = store.neutral_keys(neutral.SOURCE, {neutral_key(instance_key, host, cve) for host, cve in resolved})
         resolved = {(host, cve): name for (host, cve), name in resolved.items() if neutral_key(instance_key, host, cve) in held}
-        neutral.emit(out, instance_key, tag, repository_id, open_, resolved, hosts, claims=True)
+        neutral.emit(out, instance_key, tag, repository_id, open_, resolved, hosts, claims=True, found_on=self._found_on(open_, instance_key, out))
 
     @staticmethod
     def _set_repository_uniqueness(out: _Instance, repository_id: str, uniqueness: str) -> None:

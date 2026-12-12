@@ -118,6 +118,15 @@ def host_group_members(group_type: str, stable_id: str) -> set[str] | None:
     return {str(ident) for ident in edges.values_list("from_entity_id", flat=True)}
 
 
+def observed_instance_ids(instance_key: str, host_keys: set[str]) -> dict[str, str]:
+    """``{host_key: ec2_instance_id}`` of this console's observed hosts among these keys that store a proven id."""
+    if not host_keys:
+        return {}
+    model: Any = get_model_class("tenable__tenable_observed_host")
+    rows = model.objects.filter(instance_key=instance_key, host_key__in=host_keys, ec2_instance_id__isnull=False)
+    return dict(rows.values_list("host_key", "ec2_instance_id"))
+
+
 def tracked_hosts(instance_key: str) -> dict[str, str]:
     """``{observed host_key: computing_core host entity id}`` over this console's live ``TRACKS_HOST__tenable`` edges.
 

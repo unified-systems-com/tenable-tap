@@ -18,10 +18,11 @@ dynamic = ["version"]
 # client (req-tenable-transport), pinned EXACTLY and with no extra: the `pkcs12` and `all` extras pull in
 # `cryptography`, whose wheels bundle their own OpenSSL (req-tenable-fips). 26.10.1 is the version the
 # spec's survey read; nothing has been run against it yet. computing_core 0.14.0 is the first release with
-# host_group and MEMBER_OF_HOST_GROUP, which the host-group scope rule reads (req-tenable-scope-12).
+# host_group and MEMBER_OF_HOST_GROUP, which the host-group scope rule reads (req-tenable-scope-12). compliance_core
+# 0.9.4 is the first with FOUND_ON_COMPLIANCE_TARGET, which the neutral finding is written with (req-tenable-neutral-8).
 dependencies = [
     "computing-core-tap>=0.14.0",
-    "compliance-core-tap",
+    "compliance-core-tap>=0.9.4",
     "pytenable==26.10.1",
 ]
 
