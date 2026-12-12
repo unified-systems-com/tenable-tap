@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/unified-systems-com/tenable-tap/schemas/scope_dropped.schema.json",
+  "title": "tenable.scope_dropped, version 1",
+  "description": "What the run configuration's scope left out after the read, on the run report (req-tenable-scope-13). Counts only, never a host key or value (owner ruling C1, 2026-12-11). Results left out were read from Security Center and not written.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["rules", "hosts", "records", "plugin_records"],
+  "properties": {
+    "rules": {
+      "description": "One entry per configured host rule, in settings order, hosts rules first. A rule that left nothing out is listed with zeros.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["option", "rule", "hosts", "records"],
+        "properties": {
+          "option": {"description": "The scope option the rule is in.", "enum": ["hosts", "exclude_hosts"]},
+          "rule": {"description": "The rule's position in that option, from 1.", "type": "integer", "minimum": 1},
+          "hosts": {"description": "Distinct hosts (by host key) this rule left out: the first hosts rule a host fails, else the first exclude_hosts rule it satisfies.", "type": "integer", "minimum": 0},
+          "records": {"description": "Result records this rule left out, across the cumulative and patched views.", "type": "integer", "minimum": 0}
+        }
+      }
+    },
+    "hosts": {"description": "Distinct hosts the host rules left out.", "type": "integer", "minimum": 0},
+    "records": {"description": "Result records the host rules left out.", "type": "integer", "minimum": 0},
+    "plugin_records": {"description": "Result records exclude_plugin_ids left out; counted before the host rules, so a record is never in both.", "type": "integer", "minimum": 0}
+  }
+}

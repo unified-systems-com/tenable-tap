@@ -132,6 +132,7 @@ class RunView:
         self.counters = done.report["counts"]["component"]
         self.warnings = [{"code": code} for code in done.report["counts"]["diagnostics"]["warn"]["by_code"]]
         self.scopes = {(s["kind"], s["key"]): s for s in done.report["scopes"]}
+        self.extensions = done.report.get("extensions", {})
 
     def __getattr__(self, name):
         return getattr(self.node, name)
@@ -417,6 +418,59 @@ class TestResolution:
         assert [f.ip for f in TenableFinding.objects.all()] == ["10.0.0.5"]
         assert [h.ip for h in TenableObservedHost.objects.all()] == ["10.0.0.5"]
         assert done.node.applied_filter["client_side"]["hosts"][0]["values"] == ["10.0.0.0/30", "10.0.0.4/30"] and done.node.applied_filter["incremental"] is False
+
+    @pytest.mark.spec("req-tenable-scope-11")
+    @pytest.mark.spec("req-tenable-scope-13")
+    def test_exclude_hosts_leaves_out_the_hosts_it_names_and_the_report_counts_them(self, tmp_path, monkeypatch):
+        rules = {"hosts": [{"field": "ip", "match": "cidr", "values": ["10.0.0.0/24"]}], "exclude_hosts": [{"field": "dns_name", "match": "wildcard", "values": ["node-*"]}, {"field": "ip", "match": "exact", "values": ["10.0.0.9"]}]}
+        write_envelope(tmp_path, envelope_payload("sc-one", scope={**rules, "exclude_plugin_ids": ["99999"]}))
+        install_secrets(monkeypatch, tmp_path, collector_module)
+        console = Console()
+        console.views["cumulative"] = [
+            record(),
+            record(ip="10.0.0.6", dnsName="node-a.corp.example"),
+            record(ip="10.0.0.6", dnsName="node-a.corp.example", pluginID="19507"),
+            record(ip="10.0.0.7", dnsName="node-b.corp.example"),
+            record(ip="10.0.1.8", dnsName="outside.corp.example"),
+            record(ip="10.0.0.5", pluginID="99999"),
+        ]
+        done = run(monkeypatch, console)
+        assert [f.ip for f in TenableFinding.objects.all()] == ["10.0.0.5"]
+        assert done.node.applied_filter["client_side"]["exclude_hosts"] == rules["exclude_hosts"]
+        assert done.extensions["tenable.scope_dropped"] == {
+            "schema_version": "1",
+            "data": {
+                "rules": [
+                    {"option": "hosts", "rule": 1, "hosts": 1, "records": 1},
+                    {"option": "exclude_hosts", "rule": 1, "hosts": 2, "records": 3},
+                    {"option": "exclude_hosts", "rule": 2, "hosts": 0, "records": 0},
+                ],
+                "hosts": 3,
+                "records": 4,
+                "plugin_records": 1,
+            },
+        }
+
+    @pytest.mark.spec("req-tenable-scope-13")
+    def test_a_run_without_host_rules_reports_that_it_dropped_nothing(self, secrets, monkeypatch):
+        done = run(monkeypatch, Console())
+        assert done.extensions["tenable.scope_dropped"]["data"] == {"rules": [], "hosts": 0, "records": 0, "plugin_records": 0}
+
+    @pytest.mark.spec("req-tenable-scope-11")
+    def test_an_excluded_reload_resolves_only_hosts_keyed_on_the_field_it_does_not_exclude(self, tmp_path, monkeypatch):
+        write_envelope(tmp_path, envelope_payload("sc-one"))
+        install_secrets(monkeypatch, tmp_path, collector_module)
+        console = Console()
+        console.views["cumulative"] = [record(), record(ip="10.0.0.6", dnsName="b.corp.example"), record(ip="10.0.0.7", dnsName="c.corp.example", uniqueness="repositoryID,hostUUID")]
+        run(monkeypatch, console)
+        write_envelope(tmp_path, envelope_payload("sc-one", scope={"exclude_hosts": [{"field": "ip", "match": "exact", "values": ["10.0.0.6"]}]}))
+        install_secrets(monkeypatch, tmp_path, collector_module)
+        console.views["cumulative"] = []
+        run(monkeypatch, console)
+        states = {f.ip: (f.state, f.resolution_source) for f in TenableFinding.objects.all()}
+        # 10.0.0.5 was read and is gone: resolved. 10.0.0.6 was left out, so it keeps what it had; 10.0.0.7's host is
+        # keyed by uuid, so the ip exclusion cannot be tested against it and it keeps what it had too.
+        assert states == {"10.0.0.5": ("resolved", "not_reported"), "10.0.0.6": ("current", None), "10.0.0.7": ("current", None)}
 
     @pytest.mark.spec("req-tenable-scope-9")
     def test_a_host_selected_reload_resolves_only_selected_hosts_keyed_on_the_field(self, tmp_path, monkeypatch):

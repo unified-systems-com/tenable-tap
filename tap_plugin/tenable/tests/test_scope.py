@@ -196,6 +196,73 @@ class TestHostSelectorCovers:
         assert not applied.covers({**self.stored("10.0.0.5", "repositoryID,ip"), "operating_system": "Linux"})
 
 
+_NODES = {"field": "dns_name", "match": "wildcard", "values": ["node-*"]}
+_SUBNET = {"field": "ip", "match": "cidr", "values": ["10.0.0.0/24"]}
+
+
+@pytest.mark.spec("req-tenable-scope-11")
+class TestExcludeHosts:
+
+    def test_alone_it_keeps_every_host_but_those_it_names(self):
+        applied = scope.build({"exclude_hosts": [_NODES]})
+        assert applied.selects({"dns_name": "web01"}) and applied.selects({})
+        assert not applied.selects({"dns_name": "NODE-7"})
+
+    def test_any_one_rule_leaves_a_host_out(self):
+        applied = scope.build({"exclude_hosts": [_NODES, {"field": "ip", "match": "exact", "values": ["10.0.0.9"]}]})
+        assert not applied.selects({"ip": "10.0.0.9", "dns_name": "web01"})
+        assert not applied.selects({"ip": "10.0.0.1", "dns_name": "node-1"})
+        assert applied.selects({"ip": "10.0.0.1", "dns_name": "web01"})
+
+    def test_with_hosts_a_host_must_satisfy_every_include_and_no_exclude(self):
+        applied = scope.build({"hosts": [_SUBNET], "exclude_hosts": [_NODES]})
+        assert applied.selects({"ip": "10.0.0.5", "dns_name": "web01"})
+        assert not applied.selects({"ip": "10.0.0.5", "dns_name": "node-1"})
+        assert not applied.selects({"ip": "10.0.1.5", "dns_name": "web01"})
+
+    @pytest.mark.spec("req-tenable-scope-13")
+    def test_each_dropped_host_names_one_rule_include_first(self):
+        applied = scope.build({"hosts": [_SUBNET], "exclude_hosts": [_NODES, {"field": "dns_name", "match": "exact", "values": ["node-1"]}]})
+        assert applied.dropped_by({"ip": "10.0.1.5", "dns_name": "node-1"}) == ("hosts", 1)
+        assert applied.dropped_by({"ip": "10.0.0.5", "dns_name": "node-1"}) == ("exclude_hosts", 1)
+        assert applied.dropped_by({"ip": "10.0.0.5", "dns_name": "web01"}) is None
+
+    def test_it_is_a_scope_filter_recorded_as_client_side(self):
+        applied = scope.build({"exclude_hosts": [_SUBNET]})
+        assert applied.incremental is False and applied.filters == []
+        assert applied.record()["client_side"] == {"exclude_hosts": [_SUBNET]}
+
+    def stored(self, ip, uniqueness, dns_name="web01"):
+        return {"repository_id": "1", "plugin_id": "19506", "port": "443", "protocol": "6", "ip": ip, "dns_name": dns_name, "host_uniqueness": uniqueness}
+
+    def test_a_host_it_does_not_leave_out_keyed_on_the_field_is_covered(self):
+        applied = scope.build({"exclude_hosts": [{"field": "ip", "match": "exact", "values": ["10.0.0.9"]}]})
+        assert applied.covers(self.stored("10.0.0.5", "repositoryID,ip"))
+
+    def test_a_host_it_leaves_out_is_not_covered(self):
+        applied = scope.build({"exclude_hosts": [{"field": "ip", "match": "exact", "values": ["10.0.0.9"]}]})
+        assert not applied.covers(self.stored("10.0.0.9", "repositoryID,ip"))
+
+    def test_a_host_not_keyed_on_an_excluded_field_is_never_covered(self):
+        # The DNS name can change while an ip-keyed host keeps its key, so the read may have left this very host out.
+        applied = scope.build({"exclude_hosts": [_NODES]})
+        assert not applied.covers(self.stored("10.0.0.5", "repositoryID,ip"))
+
+    @pytest.mark.spec("req-tenable-scope-5")
+    def test_a_rule_that_cannot_be_applied_refuses_naming_the_option(self):
+        with pytest.raises(scope.ScopeError, match=r"scope\.exclude_hosts rule 1: a cidr value") as raised:
+            scope.build({"exclude_hosts": [{"field": "ip", "match": "cidr", "values": ["10.0.0.0/99"]}]})
+        assert "10.0.0.0/99" not in str(raised.value)
+
+    def test_the_settings_schema_accepts_it_and_refuses_a_malformed_rule(self):
+        base = {"network_name": "corp", "scan_result_window_days": 30, "feed_stale_days": 7, "detail_concurrency": 1}
+        assert cred.settings_from({**base, "scope": {"exclude_hosts": [_NODES]}})
+        with pytest.raises(cred.SettingsError):
+            cred.settings_from({**base, "scope": {"exclude_hosts": [{**_NODES, "match": "regex"}]}})
+        with pytest.raises(cred.SettingsError):
+            cred.settings_from({**base, "scope": {"exclude_hosts": []}})
+
+
 @pytest.mark.spec("req-tenable-scope-5")
 @pytest.mark.parametrize(
     ("rule", "message"),

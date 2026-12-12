@@ -36,6 +36,7 @@ from concurrent.futures import ThreadPoolExecutor
 from collections import Counter
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any, ClassVar
 
 from requests.adapters import BaseAdapter
@@ -98,6 +99,10 @@ COUNTERS = frozenset(COUNTER_NAMES)
 CONSOLE, REPOSITORY = "console", "repository"
 CONSOLE_KEY = "inventory"
 
+#: The run report block that says what the scope left out after the read (req-tenable-scope-13), registered at ready().
+SCOPE_DROPPED_EXTENSION, SCOPE_DROPPED_VERSION = "tenable.scope_dropped", "1"
+SCOPE_DROPPED_SCHEMA = Path(__file__).resolve().parent / "scope_dropped.schema.json"
+
 
 class TenableCollectorError(Exception):
     """The run wrote nothing."""
@@ -133,6 +138,10 @@ class _Instance:
     ref_host: dict[str, str] = field(default_factory=dict)
     #: Values too long for another plugin's column, each skipped or cut and warned (req-tenable-response-contract-9).
     foreign: set[foreign_module.TooLong] = field(default_factory=set)
+    #: What the scope left out after the read (req-tenable-scope-13): per (option, rule number), the host keys and the
+    #: number of result records; and the records exclude_plugin_ids left out.
+    scope_dropped: dict[tuple[str, int], tuple[set[str], list[int]]] = field(default_factory=dict)
+    plugin_records_dropped: int = 0
     #: Repositories some, but not all, of whose host batches landed, each with the reason.
     partial: dict[str, str] = field(default_factory=dict)
     #: (entity type, field, stored value, full length) of each key value cut to fit its column, warned once each.
@@ -297,11 +306,13 @@ class TenableCollector(CollectorBase):
 
     # The run configuration (req-tenable-run-configuration, req-tap-cares-runconfig-schema-1).
     CONFIG_SCHEMA: ClassVar[dict[str, Any]] = settings_schema()
-    CONFIG_SCHEMA_VERSION: ClassVar[int] = 2
+    CONFIG_SCHEMA_VERSION: ClassVar[int] = 3
     # 1 -> 2 added the required detail_concurrency (tenable Q79). The step passes the settings through untouched:
     # no value is filled in, so a version-1 configuration fails the new schema, naming the field, and refuses to
     # run until its operator sets it (req-tap-cares-runconfig-schema-migration, explicit over silent defaults).
-    CONFIG_MIGRATIONS: ClassVar[dict[int, Callable[[dict[str, Any]], dict[str, Any]]]] = {2: lambda settings: dict(settings)}
+    # 2 -> 3 added the optional scope.exclude_hosts (req-tenable-scope-11): every version-2 setting is valid at 3,
+    # so the step is the identity, and core's migration writes it as a new revision at version 3.
+    CONFIG_MIGRATIONS: ClassVar[dict[int, Callable[[dict[str, Any]], dict[str, Any]]]] = {2: lambda settings: dict(settings), 3: lambda settings: dict(settings)}
     # Two runs of one configuration read and write the same console's nodes; the second waits.
     OVERLAP_WITHIN_CONFIGURATION: ClassVar[bool] = False
     # Two configurations may name the same envelope (core does not keep secret_ref unique), and two runs of one
@@ -529,6 +540,7 @@ class TenableCollector(CollectorBase):
             counters["foreign_values_too_long"] = len(out.foreign)
         for name, value in sorted(counters.items()):
             ctx.report.count(name, value)
+        ctx.report.extension(SCOPE_DROPPED_EXTENSION, schema_version=SCOPE_DROPPED_VERSION, data=scope_dropped(applied, out))
         run_fields = {
             "instance_key": instance_key,
             "run_id": run_id,
@@ -770,9 +782,15 @@ class TenableCollector(CollectorBase):
                 fields = keyed.fields
                 # The exclusion names the id as Security Center returns it; a long one is held cut, so compare cut forms.
                 if fields["plugin_id"] in excluded:
+                    out.plugin_records_dropped += 1
                     continue
-                # The host selector keeps only the hosts it names; the rest were read and are not written (req-tenable-scope-8).
-                if not applied.selects(keyed.host_fields):
+                # The host selector keeps only the hosts it names and leaves out those exclude_hosts names; the rest were
+                # read and are not written (req-tenable-scope-8, -11). Each is counted against the rule that left it out (-13).
+                dropped_by = applied.dropped_by(keyed.host_fields)
+                if dropped_by is not None:
+                    hosts_left, records_left = out.scope_dropped.setdefault(dropped_by, (set(), [0]))
+                    hosts_left.add(keyed.host_fields["host_key"])
+                    records_left[0] += 1
                     continue
                 plugin = plugins.get(fields["plugin_id"])
                 entity_type = results.COMPLIANCE if results.is_compliance(record, plugin.plugin_type if plugin else None) else results.FINDING
@@ -1015,6 +1033,28 @@ def _unlanded(instance: _Instance, reason: str) -> None:
             instance.not_read.append({"scope": name, "reason": reason})
     if not inventory_landed and "inventory:batch" not in marked:
         instance.not_read.append({"scope": "inventory:batch", "reason": reason})
+
+
+def scope_dropped(applied: scope_module.Scope, instance: _Instance) -> dict[str, Any]:
+    """What the scope left out after the read, as counts only (req-tenable-scope-13; owner ruling C1, 2026-12-11).
+
+    Every configured host rule is listed, a rule that left nothing out with zeros, so "set and dropped nothing" reads
+    differently from "not set". A host is counted against the one rule that left it out (Scope.dropped_by); records
+    are counted across both views. The totals count distinct host keys. No host key or value is recorded.
+    """
+    rules = [("hosts", n) for n in range(1, len(applied.host_rules) + 1)] + [("exclude_hosts", n) for n in range(1, len(applied.exclude_rules) + 1)]
+    every: set[str] = set()
+    rows = []
+    for option, number in rules:
+        hosts, records = instance.scope_dropped.get((option, number), (set(), [0]))
+        every |= hosts
+        rows.append({"option": option, "rule": number, "hosts": len(hosts), "records": records[0]})
+    return {
+        "rules": rows,
+        "hosts": len(every),
+        "records": sum(row["records"] for row in rows),
+        "plugin_records": instance.plugin_records_dropped,
+    }
 
 
 def _report_scopes(ctx: CollectionContext, console: Scope, in_scope: list[probe_module.Repository], read: list[str], not_read: list[dict[str, str]], partial: dict[str, str] | None = None, drifted: bool = False) -> None:

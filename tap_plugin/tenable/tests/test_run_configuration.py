@@ -13,7 +13,7 @@ def test_the_collector_passes_core_s_declaration_check():
     from tap_cares.run_configuration import check_declaration
 
     declaration = check_declaration(TenableCollector)
-    assert declaration.configurability == "configurable" and declaration.schema_version == 2
+    assert declaration.configurability == "configurable" and declaration.schema_version == 3
     assert (declaration.overlap_within_configuration, declaration.overlap_across_configurations) == (False, False)
     assert set(declaration.secret_kinds) == {"tenable_sc_credential"}
 
@@ -73,6 +73,14 @@ def test_a_version_1_configuration_is_refused_naming_the_new_setting_not_filled_
         migrate_settings(check_declaration(TenableCollector), version_1, 1)
     assert "detail_concurrency" in repr(refused.value.errors)
     assert migrate_settings(check_declaration(TenableCollector), {**version_1, "detail_concurrency": 8}, 1)["detail_concurrency"] == 8
+
+
+@pytest.mark.spec("req-tenable-run-configuration-7")
+def test_a_version_2_configuration_runs_unchanged_at_version_3():
+    from tap_cares.run_configuration import check_declaration, migrate_settings
+
+    version_2 = {"network_name": "corp", "scope": {"hosts": [{"field": "ip", "match": "cidr", "values": ["10.0.0.0/24"]}]}, "scan_result_window_days": 30, "feed_stale_days": 7, "detail_concurrency": 4}
+    assert migrate_settings(check_declaration(TenableCollector), version_2, 2) == version_2
 
 
 
