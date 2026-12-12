@@ -197,7 +197,9 @@ def test_the_hyphenated_item_and_an_eight_digit_id_are_read():
         ("    - instanceId: i-0123456789ABCDEF0\n", "not an EC2 instance id"),
         ("    - instanceId: i-0123456789abcd\n", "not an EC2 instance id"),
         ("    - instanceId: \n", "not an EC2 instance id"),
-        ("    - instanceId: i-0123456789abcdef0 extra\n", "no instance id item"),
+        ("    - instanceId: i-0123456789abcdef0 extra\n", "not an item of the expected shape"),
+        ("    - instanceId: i-0123456789abcdef0\n    - instanceId: i-0fedcba9876543210 extra\n", "not an item of the expected shape"),
+        ("    - instanceId = i-0123456789abcdef0\n", "not an item of the expected shape"),
         ("The EC2 instance metadata below appears to be from a proxy due to the\n    - instanceId: i-0123456789abcdef0\n", "proxy"),
     ],
 )
