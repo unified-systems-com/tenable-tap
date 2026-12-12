@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.3.13](https://github.com/unified-systems-com/tenable-tap/compare/v0.3.12...v0.3.13) (2026-12-12)
+
+
+### Features
+
+* a neutral finding is found on the EC2 host its 90191 result proves, else on the observed host ([b253241](https://github.com/unified-systems-com/tenable-tap/commit/b25324113436120d8d648ba2c6a6936e38038980))
+* a neutral finding is found on the EC2 host its 90191 result proves, else on the observed host ([8ee47c7](https://github.com/unified-systems-com/tenable-tap/commit/8ee47c734b147821e74ee0364d65671c7dd4eba0))
+
+
+### Bug Fixes
+
+* a host found absent for one repository is never taken as written for a later one ([ed66707](https://github.com/unified-systems-com/tenable-tap/commit/ed66707d013d9fb9bbb3d16d99caec9a65023cc7))
+
 ## [0.3.12](https://github.com/unified-systems-com/tenable-tap/compare/v0.3.11...v0.3.12) (2026-12-12)
 
 
