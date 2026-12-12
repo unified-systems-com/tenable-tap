@@ -184,7 +184,8 @@ def test_the_instance_metadata_parser_proves_the_instance_id():
 
 @pytest.mark.spec("req-tenable-observed-host-2")
 def test_the_hyphenated_item_and_an_eight_digit_id_are_read():
-    assert aws_instance_metadata.parse({"plugin_text": "    - instance-id: i-0123abcd\n"}) == [InstanceObservation("i-0123abcd", "- instance-id: i-0123abcd")]
+    text = "  It was possible to retrieve the following API items :\n\n    - instance-id: i-0123abcd\n"
+    assert aws_instance_metadata.parse({"plugin_text": text}) == [InstanceObservation("i-0123abcd", "- instance-id: i-0123abcd")]
 
 
 @pytest.mark.spec("req-tenable-observed-host-2")
@@ -200,9 +201,12 @@ def test_the_hyphenated_item_and_an_eight_digit_id_are_read():
         ("    - instanceId: i-0123456789abcdef0\n    - instanceId: i-0fedcba9876543210 extra\n", "not an item of the expected shape"),
         ("    - instanceId = i-0123456789abcdef0\n", "not an item of the expected shape"),
         ("The EC2 instance metadata below appears to be from a proxy due to the\n    - instanceId: i-0123456789abcdef0\n", "proxy"),
+        ("    - instanceId: i-0123456789abcdef0\n", "no retrieved-items heading"),
+        ("    - instanceId: i-0123456789abcdef0\n  It was possible to retrieve the following API items :\n    - instanceId: i-0123456789abcdef0\n", "before the retrieved-items heading"),
     ],
 )
 def test_the_instance_metadata_parser_fails_closed(text, why):
+    text = text if "heading" in why else "  It was possible to retrieve the following API items :\n" + text
     with pytest.raises(parsers.ParseError, match=why):
         aws_instance_metadata.parse({"plugin_text": text})
     assert parsers.parse(finding("90191", text), None).state == "parser_failed"

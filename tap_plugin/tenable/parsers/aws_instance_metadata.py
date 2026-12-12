@@ -11,6 +11,8 @@ agent sample and mark the fixture observed; add 90427 only once a real 90427 out
 Fail-closed (req-tenable-observed-host-2):
 - only an ``instanceId`` or ``instance-id`` item is read, every line naming one must be an item of exactly that shape,
   and every one the output carries must be the same id, in the shape AWS issues (``identity.EC2_INSTANCE_ID_PATTERN``);
+- items are read only after the plugin's "It was possible to retrieve the following API items :" heading, and a line
+  naming the id before it fails the parse;
 - the plugin's own warning that the metadata "appears to be from a proxy" (its addresses match none collected from
   the host) means the id may be another machine's, so nothing is proven;
 - no item, an item of another shape, or two ids is a ``ParseError``; an empty list never stands for "no id".
@@ -34,14 +36,22 @@ INSTANCE_ID = re.compile(r"^i-[0-9a-f]{8}(?:[0-9a-f]{9})?$")
 _CANDIDATE = re.compile(r"^.*\b(?:instanceId|instance-id)\b.*$", re.MULTILINE)
 _ITEM = re.compile(r"[ \t]*-[ \t]*(instanceId|instance-id)[ \t]*:[ \t]*(\S*)[ \t]*")
 _PROXY = re.compile(r"appears to be from a proxy", re.IGNORECASE)
+#: The heading the plugin writes before the items it retrieved; an item is read only after it, so a bullet elsewhere in
+#: the output (a diagnostic, a changed shape) never counts as proof (AI review on #64, round 3).
+_RETRIEVED = re.compile(r"^[ \t]*It was possible to retrieve the following API items[ \t]*:[ \t]*$", re.MULTILINE)
 
 
 def parse(finding: dict[str, Any]) -> list[InstanceObservation]:
     text = finding["plugin_text"]
     if _PROXY.search(text):
         raise ParseError("the plugin reports the metadata may come from a proxy, not this host")
+    heading = _RETRIEVED.search(text)
+    if heading is None:
+        raise ParseError("no retrieved-items heading")
+    if _CANDIDATE.search(text, 0, heading.start()):
+        raise ParseError("a line naming the instance id comes before the retrieved-items heading")
     items = []
-    for line in _CANDIDATE.findall(text):
+    for line in _CANDIDATE.findall(text, heading.end()):
         match = _ITEM.fullmatch(line)
         if match is None:
             raise ParseError("a line naming the instance id is not an item of the expected shape")
