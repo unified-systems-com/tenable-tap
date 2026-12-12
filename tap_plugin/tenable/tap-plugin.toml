@@ -13,7 +13,7 @@ description = "Tenable Security Center's results, plugins, observed hosts and se
 # (new-plugin Step 6, Tier 1b), declared here with a note. No module imports either plugin.
 depends_on = [
   { slug = "computing_core", note = "FOUND_IN_PACKAGE__tenable targets computing_core__package; ABOUT_PORT, ABOUT_ADDRESS, OBSERVED_AT_ADDRESS, OBSERVED_ON_PORT and REPORTS_INTERFACE target its port, ip_address and network_interface; TRACKS_HOST__tenable targets its host, and the collector creates an absent aws-ec2 host with its key only when plugin 90191 output proves the instance id (req-tenable-observed-host-2); the collector creates an absent package a parser vouches for, with its key fields only (req-tenable-package-link); the host-group scope rule reads its host_group and MEMBER_OF_HOST_GROUP, from 0.14.0 (req-tenable-scope-12)" },
-  { slug = "compliance_core", note = "ABOUT_VULNERABILITY__tenable targets compliance_core__compliance_vulnerability and DETAILS_COMPLIANCE_FINDING__tenable targets compliance_core__compliance_finding; the collector writes the neutral finding per observed host and CVE and creates an absent vulnerability record (req-tenable-neutral)" },
+  { slug = "compliance_core", note = "ABOUT_VULNERABILITY__tenable targets compliance_core__compliance_vulnerability and DETAILS_COMPLIANCE_FINDING__tenable targets compliance_core__compliance_finding; the collector writes the neutral finding per observed host and CVE and creates an absent vulnerability record (req-tenable-neutral), with compliance_core's FOUND_ON_COMPLIANCE_TARGET from 0.9.4 to where it was found (req-tenable-neutral-8)" },
 ]
 
 # The author's DECLARED crypto posture (req-tap-plugin-manifest-v0-fips; spec-fips.md declare-vs-decide).
@@ -73,4 +73,4 @@ dimension = "grift/dimension.grift.json"
 [[boot.records]]
 name = "ci"
 description = "RESERVED NAME (req-boot-bootstrap-ci-record): the stack this plugin's own tests run in - depends_on closure + self, offline, credential-free. The consumer flips self to editable."
-sha256 = "fc30435dadec859e6b7617f86d74bcd320e39392a6ce02c27eb9023b5e94c78f"
+sha256 = "6d2217714a64cca503d7424771f06c529b0a6e77e48edd29b535c4e066b15162"
