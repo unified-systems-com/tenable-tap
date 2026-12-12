@@ -14,8 +14,8 @@
         "source": {
           "type": "git",
           "url": "https://github.com/unified-systems-com/computing-core-tap",
-          "rev": "v0.13.1",
-          "commit": "b41a1daeaa3899820e00a826546485ec2ddbe2cb"
+          "rev": "v0.14.2",
+          "commit": "1aa82e77ce2a1f74caac903698c519799b4e1732"
         }
       },
       {
@@ -24,8 +24,8 @@
         "source": {
           "type": "git",
           "url": "https://github.com/unified-systems-com/compliance-core-tap",
-          "rev": "v0.9.3",
-          "commit": "0a1c25ab5747d93f412f42f118e3efb1f195bc14"
+          "rev": "v0.9.6",
+          "commit": "22bdf8c1af9339df14bfa6417ea8ae77f05217d0"
         }
       },
       {
@@ -35,7 +35,7 @@
           "type": "git",
           "url": "https://github.com/unified-systems-com/tenable-tap",
           "rev": "v0.3.10",
-          "commit": "f829b211fc3c68d0d31806cfd93e1fd2ca1287ef"
+          "commit": "dbca531eafa41059e173f07f4b019c9e05b3a256"
         }
       }
     ]
