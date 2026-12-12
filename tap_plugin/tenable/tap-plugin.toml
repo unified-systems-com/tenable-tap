@@ -1,5 +1,5 @@
 manifest_version = "0"
-plugin_version = "0.3.10" # x-release-please-version
+plugin_version = "0.3.11" # x-release-please-version
 # 0.7.1: the fleet floor (unified-systems-com/tap#1760). The boot schema requires the declared identity block (tap#1759,
 # req-tap-bake-identity-declared), CollectionContext takes a stated run= (tap#1737), and core's instance identity
 # (tap#1862: ctx.confirm_instance, the x-tap-instance marks and acknowledge_instance_id) is on the floor.
