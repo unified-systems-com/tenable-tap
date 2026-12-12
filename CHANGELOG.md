@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.3.12](https://github.com/unified-systems-com/tenable-tap/compare/v0.3.11...v0.3.12) (2026-12-12)
+
+
+### Features
+
+* a host scope rule that names computing_core host groups, matched by host identity ([54e8106](https://github.com/unified-systems-com/tenable-tap/commit/54e810628738d0606cb28a1fd25de016a30f0257))
+* a host scope rule that names computing_core host groups, matched by host identity ([5ccc2b4](https://github.com/unified-systems-com/tenable-tap/commit/5ccc2b4a936853af5920665a2450b2905b87a57f))
+* prove a host's EC2 instance id from 90191/90427 and link it to its computing_core host ([e95f115](https://github.com/unified-systems-com/tenable-tap/commit/e95f115e25842a58766a18c2cc292fe16234516b))
+* prove a host's EC2 instance id from 90191/90427 and link it to its computing_core host ([180bc14](https://github.com/unified-systems-com/tenable-tap/commit/180bc147937717c03a285952b5e801e2583f7313))
+
+
+### Bug Fixes
+
+* a conflicting instance id retires an earlier link; plugin 90427 is not read until its output is observed ([f7730b4](https://github.com/unified-systems-com/tenable-tap/commit/f7730b43615b7edb171b7692678d8ee3ba8dcd8d))
+* a contradictory 90191 read does not release a host stored as an excluded member ([f6e84a1](https://github.com/unified-systems-com/tenable-tap/commit/f6e84a16364bd3b218419890b15c474303164afb))
+* a host-group rule trusts only this read's 90191 proof, never a stored link ([c2f38d7](https://github.com/unified-systems-com/tenable-tap/commit/c2f38d7a35c2bc29b63e8add5236def789d0e722))
+* a malformed instance-id line fails the 90191/90427 parse instead of being read past ([029cd3e](https://github.com/unified-systems-com/tenable-tap/commit/029cd3ea3a3b2b8363867df997808fcbedc10fe7))
+* an exclude host-group rule keeps an absent member's stored findings; group report in settings order ([cb088b5](https://github.com/unified-systems-com/tenable-tap/commit/cb088b5a84d7042cd92d5f333e4a1607c6a1d895))
+* an exclude host-group rule with an unlinked member resolves only hosts this read proves ([7532f48](https://github.com/unified-systems-com/tenable-tap/commit/7532f48e920dac485d13a7e732c2d9e079ae8f0d))
+* an exclude host-group rule with an unlinked member resolves only hosts this read proves ([2382770](https://github.com/unified-systems-com/tenable-tap/commit/2382770e9b92ce1ef453fc575347f62101c18ed4))
+* an instance id is read only after 90191's retrieved-items heading ([a14af06](https://github.com/unified-systems-com/tenable-tap/commit/a14af06348076ef7130fce2a24e4a691508bf798))
+
 ## [0.3.11](https://github.com/unified-systems-com/tenable-tap/compare/v0.3.10...v0.3.11) (2026-12-12)
 
 
