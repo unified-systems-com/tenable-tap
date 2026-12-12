@@ -1,0 +1,22 @@
+# fixture-evidence: documented (reconstructed from the published NASL source of plugin 90191, enumerate_aws_ami_nix.nasl v1.47, which builds the report; no real output was found in public; unverified against a live console; TODO(tenable-tap#60) replace with the agent sample, A15). Values are placeholders.
+<plugin_output>
+
+  It was possible to retrieve the following API items :
+
+    - accountId: 123456789012
+    - architecture: x86_64
+    - availabilityZone: us-east-1a
+    - imageId: ami-0123456789abcdef0
+    - instanceId: i-0123456789abcdef0
+    - instanceType: t3.medium
+    - privateIp: 10.0.0.1
+    - region: us-east-1
+    - version: 2017-09-30
+    - mac: 0a:00:00:00:00:01
+    - vpc-id: vpc-0123456789abcdef0
+
+  The following items could not be retrieved :
+
+    - kernelId
+    - ramdiskId
+</plugin_output>

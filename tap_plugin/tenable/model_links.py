@@ -84,9 +84,16 @@ _KEYED = (
     "asset_list",
 )
 
+def _observed_host() -> TypeLinks:
+    """Version 5: ``ec2_instance_id`` and the ``TRACKS_HOST__tenable`` edge rule (tenable-tap#60). A version-4 record
+    carries over unchanged: the new field is unobserved, and the new edge rule only admits an edge none had."""
+    return TypeLinks({**_keys_widened().links, 5: Step(_same)})
+
+
 LINKS: dict[str, TypeLinks] = {
     "tenable__tenable_security_center": _console(),
     **{f"tenable__tenable_{slug}": _keys_widened() for slug in _KEYED},
+    "tenable__tenable_observed_host": _observed_host(),
     "tenable__tenable_scan_run": TypeLinks({2: Step(_scan_run_2, drops=_SCAN_RUN_STATUS, tightens_edges=_RUN_EDGES), 3: _widened()}),
     "tenable__tenable_plugin": TypeLinks({2: _widened(), 3: _widened()}),
 }

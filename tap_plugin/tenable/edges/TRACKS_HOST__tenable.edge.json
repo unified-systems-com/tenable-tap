@@ -1,0 +1,9 @@
+{
+  "slug": "TRACKS_HOST__tenable",
+  "name": "Tracks Host",
+  "description": "This observed host is that computing_core host: the machine Tenable tracks, as every source that sees it keys it. Drawn only for an EC2 host, whose computing_core host is (aws-ec2, instance id), when a registered parser proves the instance id from Nessus plugin 90191 or 90427 output (req-tenable-observed-host-2). A reference: the host outlives any one observation of it. The target is closed to computing_core's host type, declared in depends_on as a vocabulary dependency; it mirrors TRACKS_HOST__qualys, so both plugins meet on the host aws_core keys the same way.",
+  "sources": ["tenable__tenable_observed_host"],
+  "targets": ["computing_core__host"],
+  "identity": {"discriminators": []},
+  "default_dimensions": {"tenable.area": "observation"}
+}

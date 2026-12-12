@@ -23,13 +23,13 @@ from __future__ import annotations
 
 import importlib
 import re
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from functools import cache
 from types import ModuleType
 from typing import Any
 
 #: Every per-plugin parser module, by module name.
-REGISTERED = ("service_detection", "deb_packages", "rpm_packages")
+REGISTERED = ("service_detection", "deb_packages", "rpm_packages", "aws_instance_metadata")
 
 #: Plugins known to carry no package information, each with why (documented, not observed).
 NOT_APPLICABLE = {
@@ -84,11 +84,20 @@ class ServiceObservation:
 
 
 @dataclass(frozen=True)
+class InstanceObservation:
+    """The cloud instance the output says the host is (req-tenable-observed-host-2): today an EC2 instance id only."""
+
+    instance_id: str
+    evidence: str
+
+
+@dataclass(frozen=True)
 class Parsed:
     state: str
     packages: list[PackageObservation] | None
     services: list[ServiceObservation]
     version: str | None
+    instances: list[InstanceObservation] = field(default_factory=list)
 
     def stored(self) -> list[dict[str, Any]] | None:
         """``package_observations`` as stored: a list when a parser ran, ``None`` otherwise."""
@@ -143,4 +152,5 @@ def parse(fields: dict[str, Any], cpe: str | None, family: str | None = None) ->
         return Parsed(PARSER_FAILED, None, [], parser_id(module))
     packages = [o for o in found if isinstance(o, PackageObservation)]
     services = [o for o in found if isinstance(o, ServiceObservation)]
-    return Parsed(PARSED, packages, services, parser_id(module))
+    instances = [o for o in found if isinstance(o, InstanceObservation)]
+    return Parsed(PARSED, packages, services, parser_id(module), instances)

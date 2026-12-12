@@ -9,7 +9,7 @@ import pathlib
 import pytest
 
 from tap_plugin.tenable import parsers
-from tap_plugin.tenable.parsers import PackageObservation, ServiceObservation, compliance
+from tap_plugin.tenable.parsers import InstanceObservation, PackageObservation, ServiceObservation, aws_instance_metadata, compliance
 
 PARSERS = pathlib.Path(parsers.__file__).parent
 FIXTURES = pathlib.Path(__file__).parent / "fixtures"
@@ -167,3 +167,48 @@ def test_output_with_no_package_line_fails_the_family_parsers():
 
 def test_the_compliance_parser_is_not_a_per_plugin_parser():
     assert "compliance" not in parsers.REGISTERED and compliance.PARSER_VERSION
+
+
+# The 90191/90427 fixture is reconstructed from the published NASL source of 90191 (v1.47), not observed on a console:
+# unverified against a live Security Center. TODO(tenable-tap#60): re-check against the agent sample (A15).
+@pytest.mark.spec("req-tenable-observed-host-2")
+@pytest.mark.spec("req-tenable-parsers-6")
+@pytest.mark.parametrize("plugin_id", ["90191", "90427"])
+def test_the_instance_metadata_parser_proves_the_instance_id(plugin_id):
+    _, body = fixture("aws_instance_metadata")
+    parsed = parsers.parse(finding(plugin_id, body, port="0", protocol="TCP"), None)
+    assert parsed.state == "parsed"
+    assert parsed.instances == [InstanceObservation(instance_id="i-0123456789abcdef0", evidence="- instanceId: i-0123456789abcdef0")]
+    assert parsed.packages == [] and parsed.services == []
+    assert parsed.version == "aws_instance_metadata/1"
+
+
+@pytest.mark.spec("req-tenable-observed-host-2")
+def test_the_hyphenated_item_and_an_eight_digit_id_are_read():
+    assert aws_instance_metadata.parse({"plugin_text": "    - instance-id: i-0123abcd\n"}) == [InstanceObservation("i-0123abcd", "- instance-id: i-0123abcd")]
+
+
+@pytest.mark.spec("req-tenable-observed-host-2")
+@pytest.mark.parametrize(
+    ("text", "why"),
+    [
+        ("    - accountId: 123456789012\n", "no instance id item"),
+        ("    - instanceId: i-0123456789abcdef0\n    - instance-id: i-0fedcba9876543210\n", "more than one"),
+        ("    - instanceId: i-0123456789ABCDEF0\n", "not an EC2 instance id"),
+        ("    - instanceId: i-0123456789abcd\n", "not an EC2 instance id"),
+        ("    - instanceId: \n", "not an EC2 instance id"),
+        ("    - instanceId: i-0123456789abcdef0 extra\n", "no instance id item"),
+        ("The EC2 instance metadata below appears to be from a proxy due to the\n    - instanceId: i-0123456789abcdef0\n", "proxy"),
+    ],
+)
+def test_the_instance_metadata_parser_fails_closed(text, why):
+    with pytest.raises(parsers.ParseError, match=why):
+        aws_instance_metadata.parse({"plugin_text": text})
+    assert parsers.parse(finding("90191", text), None).state == "parser_failed"
+
+
+@pytest.mark.spec("req-tenable-observed-host-2")
+def test_the_parser_and_the_model_accept_the_same_instance_ids():
+    from tap_plugin.tenable.identity import EC2_INSTANCE_ID_PATTERN
+
+    assert aws_instance_metadata.INSTANCE_ID.pattern == EC2_INSTANCE_ID_PATTERN

@@ -38,6 +38,7 @@ COUNTER_NAMES = (
     "key_values_cut",
     "foreign_values_too_long",
     "facts_refused",
+    "ec2_instance_conflicts",
     "cve_disagreements",
     "possibly_truncated",
     "plugins_not_read",

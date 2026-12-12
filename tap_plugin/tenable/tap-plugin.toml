@@ -12,7 +12,7 @@ description = "Tenable Security Center's results, plugins, observed hosts and se
 # ip_address, port and network_interface and compliance_core's vulnerability: a vocabulary dependency
 # (new-plugin Step 6, Tier 1b), declared here with a note. No module imports either plugin.
 depends_on = [
-  { slug = "computing_core", note = "FOUND_IN_PACKAGE__tenable targets computing_core__package; ABOUT_PORT, ABOUT_ADDRESS, OBSERVED_AT_ADDRESS, OBSERVED_ON_PORT and REPORTS_INTERFACE target its port, ip_address and network_interface; the collector creates an absent package a parser vouches for, with its key fields only (req-tenable-package-link)" },
+  { slug = "computing_core", note = "FOUND_IN_PACKAGE__tenable targets computing_core__package; ABOUT_PORT, ABOUT_ADDRESS, OBSERVED_AT_ADDRESS, OBSERVED_ON_PORT and REPORTS_INTERFACE target its port, ip_address and network_interface; TRACKS_HOST__tenable targets its host, and the collector creates an absent aws-ec2 host with its key only when 90191/90427 output proves the instance id (req-tenable-observed-host-2); the collector creates an absent package a parser vouches for, with its key fields only (req-tenable-package-link)" },
   { slug = "compliance_core", note = "ABOUT_VULNERABILITY__tenable targets compliance_core__compliance_vulnerability and DETAILS_COMPLIANCE_FINDING__tenable targets compliance_core__compliance_finding; the collector writes the neutral finding per observed host and CVE and creates an absent vulnerability record (req-tenable-neutral)" },
 ]
 
@@ -58,6 +58,7 @@ IMPORTED_INTO_REPOSITORY__tenable = "edges/IMPORTED_INTO_REPOSITORY__tenable.edg
 RECORDED_IN_REPOSITORY__tenable = "edges/RECORDED_IN_REPOSITORY__tenable.edge.json"
 OBSERVED_AT_ADDRESS__tenable = "edges/OBSERVED_AT_ADDRESS__tenable.edge.json"
 REPORTS_INTERFACE__tenable = "edges/REPORTS_INTERFACE__tenable.edge.json"
+TRACKS_HOST__tenable = "edges/TRACKS_HOST__tenable.edge.json"
 HOSTS_PROGRAM__tenable = "edges/HOSTS_PROGRAM__tenable.edge.json"
 OBSERVED_ON_PORT__tenable = "edges/OBSERVED_ON_PORT__tenable.edge.json"
 COVERS_PLUGIN__tenable = "edges/COVERS_PLUGIN__tenable.edge.json"
