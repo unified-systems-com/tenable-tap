@@ -81,97 +81,559 @@
           "uniqueItems": true
         },
         "hosts": {
-          "description": "Scope filter over hosts: keep only results on hosts that satisfy every rule (req-tenable-scope-8). Applied by the collector to each record after the read, so results on other hosts are read but not written. Use it to reload chosen hosts and their findings. A stored finding can be resolved by absence only when every field the rules name is part of its host key (its repository's hostUniqueness); otherwise it keeps what it had (req-tenable-scope-9).",
+          "description": "Scope filter over hosts: keep only results on hosts that satisfy every rule (req-tenable-scope-8). Applied by the collector to each record after the read, so results on other hosts are read but not written. Use it to reload chosen hosts and their findings. A stored finding can be resolved by absence only when every field the rules name is part of its host key (its repository's hostUniqueness); otherwise it keeps what it had (req-tenable-scope-9). A rule may instead name computing_core host groups (field host_group); see that rule's description.",
           "type": "array",
           "minItems": 1,
           "items": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": [
-              "field",
-              "match",
-              "values"
-            ],
-            "description": "One rule: the host field, how it matches, and the values, any one of which satisfies the rule. A host without the field never satisfies it.",
-            "properties": {
-              "field": {
-                "description": "The host field as the finding stores it.",
-                "enum": [
-                  "ip",
-                  "dns_name",
-                  "netbios_name",
-                  "mac_address",
-                  "host_uuid",
-                  "agent_uuid",
-                  "operating_system"
-                ]
+            "description": "One rule: a field rule (field, match, values), one branch per field so each takes only its own matches, or a host-group rule (field host_group, match member, groups).",
+            "oneOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "field",
+                  "match",
+                  "values"
+                ],
+                "description": "A rule on ip: One rule: the host field, how it matches, and the values, any one of which satisfies the rule. A host without the field never satisfies it.",
+                "properties": {
+                  "field": {
+                    "description": "The host field as the finding stores it.",
+                    "const": "ip"
+                  },
+                  "match": {
+                    "description": "exact: equal, ignoring case (ip compares addresses). cidr: the ip is in one of these networks. range: the ip is within one of these low-high ranges, both ends included. wildcard: * matches any run of characters and ? one character, everything else (brackets included) is literal, ignoring case. ip matches across address families never succeed. ip takes exact, cidr or range; host_uuid and agent_uuid take exact; the other fields take exact or wildcard. A match the field does not take is refused when the run applies its scope, before any read.",
+                    "enum": [
+                      "exact",
+                      "cidr",
+                      "range"
+                    ]
+                  },
+                  "values": {
+                    "description": "The values to match; any one is enough.",
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  }
+                }
               },
-              "match": {
-                "description": "exact: equal, ignoring case (ip compares addresses). cidr: the ip is in one of these networks. range: the ip is within one of these low-high ranges, both ends included. wildcard: * matches any run of characters and ? one character, everything else (brackets included) is literal, ignoring case. ip matches across address families never succeed. ip takes exact, cidr or range; host_uuid and agent_uuid take exact; the other fields take exact or wildcard. A match the field does not take is refused when the run applies its scope, before any read.",
-                "enum": [
-                  "exact",
-                  "cidr",
-                  "range",
-                  "wildcard"
-                ]
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "field",
+                  "match",
+                  "values"
+                ],
+                "description": "A rule on dns_name: One rule: the host field, how it matches, and the values, any one of which satisfies the rule. A host without the field never satisfies it.",
+                "properties": {
+                  "field": {
+                    "description": "The host field as the finding stores it.",
+                    "const": "dns_name"
+                  },
+                  "match": {
+                    "description": "exact: equal, ignoring case (ip compares addresses). cidr: the ip is in one of these networks. range: the ip is within one of these low-high ranges, both ends included. wildcard: * matches any run of characters and ? one character, everything else (brackets included) is literal, ignoring case. ip matches across address families never succeed. ip takes exact, cidr or range; host_uuid and agent_uuid take exact; the other fields take exact or wildcard. A match the field does not take is refused when the run applies its scope, before any read.",
+                    "enum": [
+                      "exact",
+                      "wildcard"
+                    ]
+                  },
+                  "values": {
+                    "description": "The values to match; any one is enough.",
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  }
+                }
               },
-              "values": {
-                "description": "The values to match; any one is enough.",
-                "type": "array",
-                "minItems": 1,
-                "items": {
-                  "type": "string",
-                  "minLength": 1
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "field",
+                  "match",
+                  "values"
+                ],
+                "description": "A rule on netbios_name: One rule: the host field, how it matches, and the values, any one of which satisfies the rule. A host without the field never satisfies it.",
+                "properties": {
+                  "field": {
+                    "description": "The host field as the finding stores it.",
+                    "const": "netbios_name"
+                  },
+                  "match": {
+                    "description": "exact: equal, ignoring case (ip compares addresses). cidr: the ip is in one of these networks. range: the ip is within one of these low-high ranges, both ends included. wildcard: * matches any run of characters and ? one character, everything else (brackets included) is literal, ignoring case. ip matches across address families never succeed. ip takes exact, cidr or range; host_uuid and agent_uuid take exact; the other fields take exact or wildcard. A match the field does not take is refused when the run applies its scope, before any read.",
+                    "enum": [
+                      "exact",
+                      "wildcard"
+                    ]
+                  },
+                  "values": {
+                    "description": "The values to match; any one is enough.",
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "field",
+                  "match",
+                  "values"
+                ],
+                "description": "A rule on mac_address: One rule: the host field, how it matches, and the values, any one of which satisfies the rule. A host without the field never satisfies it.",
+                "properties": {
+                  "field": {
+                    "description": "The host field as the finding stores it.",
+                    "const": "mac_address"
+                  },
+                  "match": {
+                    "description": "exact: equal, ignoring case (ip compares addresses). cidr: the ip is in one of these networks. range: the ip is within one of these low-high ranges, both ends included. wildcard: * matches any run of characters and ? one character, everything else (brackets included) is literal, ignoring case. ip matches across address families never succeed. ip takes exact, cidr or range; host_uuid and agent_uuid take exact; the other fields take exact or wildcard. A match the field does not take is refused when the run applies its scope, before any read.",
+                    "enum": [
+                      "exact",
+                      "wildcard"
+                    ]
+                  },
+                  "values": {
+                    "description": "The values to match; any one is enough.",
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "field",
+                  "match",
+                  "values"
+                ],
+                "description": "A rule on host_uuid: One rule: the host field, how it matches, and the values, any one of which satisfies the rule. A host without the field never satisfies it.",
+                "properties": {
+                  "field": {
+                    "description": "The host field as the finding stores it.",
+                    "const": "host_uuid"
+                  },
+                  "match": {
+                    "description": "exact: equal, ignoring case (ip compares addresses). cidr: the ip is in one of these networks. range: the ip is within one of these low-high ranges, both ends included. wildcard: * matches any run of characters and ? one character, everything else (brackets included) is literal, ignoring case. ip matches across address families never succeed. ip takes exact, cidr or range; host_uuid and agent_uuid take exact; the other fields take exact or wildcard. A match the field does not take is refused when the run applies its scope, before any read.",
+                    "enum": [
+                      "exact"
+                    ]
+                  },
+                  "values": {
+                    "description": "The values to match; any one is enough.",
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "field",
+                  "match",
+                  "values"
+                ],
+                "description": "A rule on agent_uuid: One rule: the host field, how it matches, and the values, any one of which satisfies the rule. A host without the field never satisfies it.",
+                "properties": {
+                  "field": {
+                    "description": "The host field as the finding stores it.",
+                    "const": "agent_uuid"
+                  },
+                  "match": {
+                    "description": "exact: equal, ignoring case (ip compares addresses). cidr: the ip is in one of these networks. range: the ip is within one of these low-high ranges, both ends included. wildcard: * matches any run of characters and ? one character, everything else (brackets included) is literal, ignoring case. ip matches across address families never succeed. ip takes exact, cidr or range; host_uuid and agent_uuid take exact; the other fields take exact or wildcard. A match the field does not take is refused when the run applies its scope, before any read.",
+                    "enum": [
+                      "exact"
+                    ]
+                  },
+                  "values": {
+                    "description": "The values to match; any one is enough.",
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "field",
+                  "match",
+                  "values"
+                ],
+                "description": "A rule on operating_system: One rule: the host field, how it matches, and the values, any one of which satisfies the rule. A host without the field never satisfies it.",
+                "properties": {
+                  "field": {
+                    "description": "The host field as the finding stores it.",
+                    "const": "operating_system"
+                  },
+                  "match": {
+                    "description": "exact: equal, ignoring case (ip compares addresses). cidr: the ip is in one of these networks. range: the ip is within one of these low-high ranges, both ends included. wildcard: * matches any run of characters and ? one character, everything else (brackets included) is literal, ignoring case. ip matches across address families never succeed. ip takes exact, cidr or range; host_uuid and agent_uuid take exact; the other fields take exact or wildcard. A match the field does not take is refused when the run applies its scope, before any read.",
+                    "enum": [
+                      "exact",
+                      "wildcard"
+                    ]
+                  },
+                  "values": {
+                    "description": "The values to match; any one is enough.",
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "field",
+                  "match",
+                  "groups"
+                ],
+                "description": "A host-group rule (req-tenable-scope-12): a host satisfies it when it is an observed host that tracks a member of any named computing_core host group, by the EC2 instance id plugin 90191 or 90427 proves (TRACKS_HOST__tenable). Resolved from the grid at run start: a group the grid does not hold live refuses the run before any read. It matches on the host's own key, so it can resolve a stored finding by absence wherever the other rules allow. A member no observed host tracks is warned and counted (SCOPE_GROUP_MEMBER_UNLINKED); in exclude_hosts the run is refused instead when the read also holds a host with no proven instance id.",
+                "properties": {
+                  "field": {
+                    "description": "A host-group rule.",
+                    "const": "host_group"
+                  },
+                  "match": {
+                    "description": "The host tracks a member of one of the groups.",
+                    "const": "member"
+                  },
+                  "groups": {
+                    "description": "The host groups, any one of which is enough, each by its key as the grid holds it.",
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "host_group_type",
+                        "stable_id"
+                      ],
+                      "properties": {
+                        "host_group_type": {
+                          "description": "The group's tap.computing.host_group_type, exactly as the grid holds it (computing_core names no group type).",
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "stable_id": {
+                          "description": "The group's stable_id, exactly as the grid holds it.",
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      }
+                    }
+                  }
                 }
               }
-            }
+            ]
           }
         },
         "exclude_hosts": {
-          "description": "Scope filter over hosts: leave out results on hosts that satisfy any one of these rules (req-tenable-scope-11). The rules take the same fields, matches and values as hosts. Used alone it reads everything except these hosts; with hosts, a host is kept when it satisfies every hosts rule and no exclude_hosts rule. Applied by the collector to each record after the read, so results on excluded hosts are read but not written. A stored finding can be resolved by absence only when every field these rules name is part of its host key; otherwise it keeps what it had. The run report counts the hosts and records each rule left out (req-tenable-scope-13).",
+          "description": "Scope filter over hosts: leave out results on hosts that satisfy any one of these rules (req-tenable-scope-11). The rules take the same fields, matches and values as hosts. Used alone it reads everything except these hosts; with hosts, a host is kept when it satisfies every hosts rule and no exclude_hosts rule. Applied by the collector to each record after the read, so results on excluded hosts are read but not written. A stored finding can be resolved by absence only when every field these rules name is part of its host key; otherwise it keeps what it had. The run report counts the hosts and records each rule left out (req-tenable-scope-13). A rule may instead name computing_core host groups (field host_group); see that rule's description.",
           "type": "array",
           "minItems": 1,
           "items": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": [
-              "field",
-              "match",
-              "values"
-            ],
-            "description": "One rule: the host field, how it matches, and the values, any one of which satisfies the rule. A host without the field never satisfies it, so it is not left out by that rule.",
-            "properties": {
-              "field": {
-                "description": "The host field as the finding stores it.",
-                "enum": [
-                  "ip",
-                  "dns_name",
-                  "netbios_name",
-                  "mac_address",
-                  "host_uuid",
-                  "agent_uuid",
-                  "operating_system"
-                ]
+            "description": "One rule: a field rule (field, match, values), one branch per field so each takes only its own matches, or a host-group rule (field host_group, match member, groups).",
+            "oneOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "field",
+                  "match",
+                  "values"
+                ],
+                "description": "A rule on ip: One rule: the host field, how it matches, and the values, any one of which satisfies the rule. A host without the field never satisfies it, so it is not left out by that rule.",
+                "properties": {
+                  "field": {
+                    "description": "The host field as the finding stores it.",
+                    "const": "ip"
+                  },
+                  "match": {
+                    "description": "exact: equal, ignoring case (ip compares addresses). cidr: the ip is in one of these networks. range: the ip is within one of these low-high ranges, both ends included. wildcard: * matches any run of characters and ? one character, everything else (brackets included) is literal, ignoring case. ip matches across address families never succeed. ip takes exact, cidr or range; host_uuid and agent_uuid take exact; the other fields take exact or wildcard. A match the field does not take is refused when the run applies its scope, before any read.",
+                    "enum": [
+                      "exact",
+                      "cidr",
+                      "range"
+                    ]
+                  },
+                  "values": {
+                    "description": "The values to match; any one is enough.",
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  }
+                }
               },
-              "match": {
-                "description": "exact: equal, ignoring case (ip compares addresses). cidr: the ip is in one of these networks. range: the ip is within one of these low-high ranges, both ends included. wildcard: * matches any run of characters and ? one character, everything else (brackets included) is literal, ignoring case. ip matches across address families never succeed. ip takes exact, cidr or range; host_uuid and agent_uuid take exact; the other fields take exact or wildcard. A match the field does not take is refused when the run applies its scope, before any read.",
-                "enum": [
-                  "exact",
-                  "cidr",
-                  "range",
-                  "wildcard"
-                ]
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "field",
+                  "match",
+                  "values"
+                ],
+                "description": "A rule on dns_name: One rule: the host field, how it matches, and the values, any one of which satisfies the rule. A host without the field never satisfies it, so it is not left out by that rule.",
+                "properties": {
+                  "field": {
+                    "description": "The host field as the finding stores it.",
+                    "const": "dns_name"
+                  },
+                  "match": {
+                    "description": "exact: equal, ignoring case (ip compares addresses). cidr: the ip is in one of these networks. range: the ip is within one of these low-high ranges, both ends included. wildcard: * matches any run of characters and ? one character, everything else (brackets included) is literal, ignoring case. ip matches across address families never succeed. ip takes exact, cidr or range; host_uuid and agent_uuid take exact; the other fields take exact or wildcard. A match the field does not take is refused when the run applies its scope, before any read.",
+                    "enum": [
+                      "exact",
+                      "wildcard"
+                    ]
+                  },
+                  "values": {
+                    "description": "The values to match; any one is enough.",
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  }
+                }
               },
-              "values": {
-                "description": "The values to match; any one is enough.",
-                "type": "array",
-                "minItems": 1,
-                "items": {
-                  "type": "string",
-                  "minLength": 1
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "field",
+                  "match",
+                  "values"
+                ],
+                "description": "A rule on netbios_name: One rule: the host field, how it matches, and the values, any one of which satisfies the rule. A host without the field never satisfies it, so it is not left out by that rule.",
+                "properties": {
+                  "field": {
+                    "description": "The host field as the finding stores it.",
+                    "const": "netbios_name"
+                  },
+                  "match": {
+                    "description": "exact: equal, ignoring case (ip compares addresses). cidr: the ip is in one of these networks. range: the ip is within one of these low-high ranges, both ends included. wildcard: * matches any run of characters and ? one character, everything else (brackets included) is literal, ignoring case. ip matches across address families never succeed. ip takes exact, cidr or range; host_uuid and agent_uuid take exact; the other fields take exact or wildcard. A match the field does not take is refused when the run applies its scope, before any read.",
+                    "enum": [
+                      "exact",
+                      "wildcard"
+                    ]
+                  },
+                  "values": {
+                    "description": "The values to match; any one is enough.",
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "field",
+                  "match",
+                  "values"
+                ],
+                "description": "A rule on mac_address: One rule: the host field, how it matches, and the values, any one of which satisfies the rule. A host without the field never satisfies it, so it is not left out by that rule.",
+                "properties": {
+                  "field": {
+                    "description": "The host field as the finding stores it.",
+                    "const": "mac_address"
+                  },
+                  "match": {
+                    "description": "exact: equal, ignoring case (ip compares addresses). cidr: the ip is in one of these networks. range: the ip is within one of these low-high ranges, both ends included. wildcard: * matches any run of characters and ? one character, everything else (brackets included) is literal, ignoring case. ip matches across address families never succeed. ip takes exact, cidr or range; host_uuid and agent_uuid take exact; the other fields take exact or wildcard. A match the field does not take is refused when the run applies its scope, before any read.",
+                    "enum": [
+                      "exact",
+                      "wildcard"
+                    ]
+                  },
+                  "values": {
+                    "description": "The values to match; any one is enough.",
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "field",
+                  "match",
+                  "values"
+                ],
+                "description": "A rule on host_uuid: One rule: the host field, how it matches, and the values, any one of which satisfies the rule. A host without the field never satisfies it, so it is not left out by that rule.",
+                "properties": {
+                  "field": {
+                    "description": "The host field as the finding stores it.",
+                    "const": "host_uuid"
+                  },
+                  "match": {
+                    "description": "exact: equal, ignoring case (ip compares addresses). cidr: the ip is in one of these networks. range: the ip is within one of these low-high ranges, both ends included. wildcard: * matches any run of characters and ? one character, everything else (brackets included) is literal, ignoring case. ip matches across address families never succeed. ip takes exact, cidr or range; host_uuid and agent_uuid take exact; the other fields take exact or wildcard. A match the field does not take is refused when the run applies its scope, before any read.",
+                    "enum": [
+                      "exact"
+                    ]
+                  },
+                  "values": {
+                    "description": "The values to match; any one is enough.",
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "field",
+                  "match",
+                  "values"
+                ],
+                "description": "A rule on agent_uuid: One rule: the host field, how it matches, and the values, any one of which satisfies the rule. A host without the field never satisfies it, so it is not left out by that rule.",
+                "properties": {
+                  "field": {
+                    "description": "The host field as the finding stores it.",
+                    "const": "agent_uuid"
+                  },
+                  "match": {
+                    "description": "exact: equal, ignoring case (ip compares addresses). cidr: the ip is in one of these networks. range: the ip is within one of these low-high ranges, both ends included. wildcard: * matches any run of characters and ? one character, everything else (brackets included) is literal, ignoring case. ip matches across address families never succeed. ip takes exact, cidr or range; host_uuid and agent_uuid take exact; the other fields take exact or wildcard. A match the field does not take is refused when the run applies its scope, before any read.",
+                    "enum": [
+                      "exact"
+                    ]
+                  },
+                  "values": {
+                    "description": "The values to match; any one is enough.",
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "field",
+                  "match",
+                  "values"
+                ],
+                "description": "A rule on operating_system: One rule: the host field, how it matches, and the values, any one of which satisfies the rule. A host without the field never satisfies it, so it is not left out by that rule.",
+                "properties": {
+                  "field": {
+                    "description": "The host field as the finding stores it.",
+                    "const": "operating_system"
+                  },
+                  "match": {
+                    "description": "exact: equal, ignoring case (ip compares addresses). cidr: the ip is in one of these networks. range: the ip is within one of these low-high ranges, both ends included. wildcard: * matches any run of characters and ? one character, everything else (brackets included) is literal, ignoring case. ip matches across address families never succeed. ip takes exact, cidr or range; host_uuid and agent_uuid take exact; the other fields take exact or wildcard. A match the field does not take is refused when the run applies its scope, before any read.",
+                    "enum": [
+                      "exact",
+                      "wildcard"
+                    ]
+                  },
+                  "values": {
+                    "description": "The values to match; any one is enough.",
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "field",
+                  "match",
+                  "groups"
+                ],
+                "description": "A host-group rule (req-tenable-scope-12): a host satisfies it when it is an observed host that tracks a member of any named computing_core host group, by the EC2 instance id plugin 90191 or 90427 proves (TRACKS_HOST__tenable). Resolved from the grid at run start: a group the grid does not hold live refuses the run before any read. It matches on the host's own key, so it can resolve a stored finding by absence wherever the other rules allow. A member no observed host tracks is warned and counted (SCOPE_GROUP_MEMBER_UNLINKED); in exclude_hosts the run is refused instead when the read also holds a host with no proven instance id.",
+                "properties": {
+                  "field": {
+                    "description": "A host-group rule.",
+                    "const": "host_group"
+                  },
+                  "match": {
+                    "description": "The host tracks a member of one of the groups.",
+                    "const": "member"
+                  },
+                  "groups": {
+                    "description": "The host groups, any one of which is enough, each by its key as the grid holds it.",
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "host_group_type",
+                        "stable_id"
+                      ],
+                      "properties": {
+                        "host_group_type": {
+                          "description": "The group's tap.computing.host_group_type, exactly as the grid holds it (computing_core names no group type).",
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "stable_id": {
+                          "description": "The group's stable_id, exactly as the grid holds it.",
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      }
+                    }
+                  }
                 }
               }
-            }
+            ]
           }
         },
         "ports": {

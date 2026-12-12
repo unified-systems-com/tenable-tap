@@ -12,7 +12,7 @@ description = "Tenable Security Center's results, plugins, observed hosts and se
 # ip_address, port and network_interface and compliance_core's vulnerability: a vocabulary dependency
 # (new-plugin Step 6, Tier 1b), declared here with a note. No module imports either plugin.
 depends_on = [
-  { slug = "computing_core", note = "FOUND_IN_PACKAGE__tenable targets computing_core__package; ABOUT_PORT, ABOUT_ADDRESS, OBSERVED_AT_ADDRESS, OBSERVED_ON_PORT and REPORTS_INTERFACE target its port, ip_address and network_interface; TRACKS_HOST__tenable targets its host, and the collector creates an absent aws-ec2 host with its key only when plugin 90191 output proves the instance id (req-tenable-observed-host-2); the collector creates an absent package a parser vouches for, with its key fields only (req-tenable-package-link)" },
+  { slug = "computing_core", note = "FOUND_IN_PACKAGE__tenable targets computing_core__package; ABOUT_PORT, ABOUT_ADDRESS, OBSERVED_AT_ADDRESS, OBSERVED_ON_PORT and REPORTS_INTERFACE target its port, ip_address and network_interface; TRACKS_HOST__tenable targets its host, and the collector creates an absent aws-ec2 host with its key only when plugin 90191 output proves the instance id (req-tenable-observed-host-2); the collector creates an absent package a parser vouches for, with its key fields only (req-tenable-package-link); the host-group scope rule reads its host_group and MEMBER_OF_HOST_GROUP, from 0.14.0 (req-tenable-scope-12)" },
   { slug = "compliance_core", note = "ABOUT_VULNERABILITY__tenable targets compliance_core__compliance_vulnerability and DETAILS_COMPLIANCE_FINDING__tenable targets compliance_core__compliance_finding; the collector writes the neutral finding per observed host and CVE and creates an absent vulnerability record (req-tenable-neutral)" },
 ]
 
@@ -73,4 +73,4 @@ dimension = "grift/dimension.grift.json"
 [[boot.records]]
 name = "ci"
 description = "RESERVED NAME (req-boot-bootstrap-ci-record): the stack this plugin's own tests run in - depends_on closure + self, offline, credential-free. The consumer flips self to editable."
-sha256 = "fd52721fd06ad8473159cc4c98f2ab4873b69717fee81c0ec0a7fd07baf3884b"
+sha256 = "ace990ece35137f762509fa42e8322be8a2f951ae4e097c8ea89511a83f6c074"

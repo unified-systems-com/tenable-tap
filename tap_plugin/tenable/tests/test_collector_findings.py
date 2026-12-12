@@ -438,7 +438,7 @@ class TestResolution:
         assert [f.ip for f in TenableFinding.objects.all()] == ["10.0.0.5"]
         assert done.node.applied_filter["client_side"]["exclude_hosts"] == rules["exclude_hosts"]
         assert done.extensions["tenable.scope_dropped"] == {
-            "schema_version": "1",
+            "schema_version": "2",
             "data": {
                 "rules": [
                     {"option": "hosts", "rule": 1, "hosts": 1, "records": 1},
