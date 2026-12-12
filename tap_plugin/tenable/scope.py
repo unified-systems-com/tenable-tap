@@ -18,7 +18,7 @@ selects on is part of that finding's host key; elsewhere the finding was not tes
 of them, under the same host-key test (req-tenable-scope-11). Which rule left each host out is counted for
 the run report (req-tenable-scope-13). A rule may instead name computing_core host groups (``field``
 ``host_group``): the collector resolves it at run start to the observed hosts that track a group member, by the EC2
-instance id 90191/90427 prove, and it then matches on ``host_key`` itself, so it is a scope filter for every stored
+instance id a 90191 result in this read proves, and it then matches on ``host_key`` itself, so it is a scope filter for every stored
 finding (req-tenable-scope-12).
 
 Fail closed: an option this table does not know is refused before any read (req-tenable-scope-5);
@@ -95,7 +95,7 @@ HOST_SELECTOR_FIELDS: dict[str, tuple[str, ...]] = {
 #: A rule naming a computing_core host group (req-tenable-scope-12): its field and match, and the plugins whose output
 #: proves the EC2 instance id that links an observed host to a group member (req-tenable-observed-host-2).
 GROUP_FIELD, GROUP_MATCH = "host_group", "member"
-INSTANCE_PLUGIN_IDS = frozenset({"90191", "90427"})
+INSTANCE_PLUGIN_IDS = frozenset({"90191"})
 #: The stored host-key column each hostUniqueness name stands for, from the one table host keys are built from.
 _UNIQUENESS_FIELD = {name: column for name, column in HOST_UNIQUENESS_COLUMNS.items() if column in HOST_SELECTOR_FIELDS}
 

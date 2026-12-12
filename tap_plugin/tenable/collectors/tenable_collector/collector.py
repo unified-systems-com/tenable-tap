@@ -726,9 +726,11 @@ class TenableCollector(CollectorBase):
     ) -> scope_module.Scope:
         """Each host-group rule as the observed-host keys that track a member, by host identity (req-tenable-scope-12).
 
-        An observed host tracks the computing_core host its current 90191/90427 result proves in this read (read before
-        the scope is applied, so an excluded host is still placed), else the one its stored ``TRACKS_HOST__tenable`` edge
-        names. A member no observed host on this console tracks is unlinked:
+        An observed host tracks the computing_core host its current 90191 result in this read proves (the cumulative view
+        holds current results only; read before the scope is applied, so an excluded host is still placed). A stored
+        ``TRACKS_HOST__tenable`` edge is not used: an excluded host's newer proof is not written, so a stored link can be
+        stale and would let a member through on a later run (AI review on #65, Grok). A member no observed host on this
+        console tracks in this read is unlinked:
 
         - on ``hosts``, the run warns ``SCOPE_GROUP_MEMBER_UNLINKED`` and counts it;
         - on ``exclude_hosts``, it refuses the run, writing nothing, when the read also holds a host whose instance id is
@@ -758,13 +760,9 @@ class TenableCollector(CollectorBase):
                     proven.setdefault(fields["host_key"], set()).update(o.instance_id for o in parsed.instances)
         in_run = {host_key: next(iter(ids)) for host_key, ids in proven.items() if len(ids) == 1}
         by_instance = store.ec2_host_entities(set(in_run.values()))
-        # This read's proof wins over a stored link: the run is about to move that link (req-tenable-observed-host-2).
-        tracks = store.tracked_hosts(instance_key)
-        for host_key, ids in proven.items():
-            tracks.pop(host_key, None)
-            if len(ids) == 1 and next(iter(ids)) in by_instance:
-                tracks[host_key] = by_instance[next(iter(ids))]
-        unproven = read_hosts - set(in_run) - set(tracks)
+        tracks = {host_key: by_instance[instance_id] for host_key, instance_id in in_run.items() if instance_id in by_instance}
+        # A host with two ids in this read proves neither (req-tenable-observed-host-2), so it is unproven too.
+        unproven = read_hosts - set(in_run)
         members: dict[tuple[str, int], frozenset[str]] = {}
         for option, number, _rule in applied.group_rules():
             hosts_of_members = self._group_hosts[(option, number)]

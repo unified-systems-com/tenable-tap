@@ -349,6 +349,9 @@ class TestHostGroupRule:
 
     def test_excluding_the_plugins_that_prove_the_instance_id_is_refused(self):
         with pytest.raises(scope.ScopeError, match="90191"):
+            scope.build({"hosts": [_GROUP], "exclude_plugin_ids": ["90191"]})
+        assert scope.build({"exclude_hosts": [_GROUP], "exclude_plugin_ids": ["90427"]})
+        with pytest.raises(scope.ScopeError, match="90191"):
             scope.build({"exclude_hosts": [_GROUP], "exclude_plugin_ids": ["90191"]})
         assert scope.build({"exclude_hosts": [_SUBNET], "exclude_plugin_ids": ["90191"]})
 

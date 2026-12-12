@@ -118,16 +118,6 @@ def host_group_members(group_type: str, stable_id: str) -> set[str] | None:
     return {str(ident) for ident in edges.values_list("from_entity_id", flat=True)}
 
 
-def tracked_hosts(instance_key: str) -> dict[str, str]:
-    """``{observed host_key: computing_core host entity id}`` over this console's live ``TRACKS_HOST__tenable`` edges."""
-    from tap_grid.models import Edge
-
-    observed: Any = get_model_class("tenable__tenable_observed_host")
-    keys = dict(observed.objects.filter(instance_key=instance_key).values_list("entity_id", "host_key"))
-    edges = Edge.objects.filter(edge_type="TRACKS_HOST__tenable", entity__deleted_at__isnull=True, from_entity_id__in=list(keys))
-    return {keys[source]: str(target) for source, target in edges.values_list("from_entity_id", "to_entity_id")}
-
-
 def current_findings(instance_key: str, repository_id: str, entity_type: str = "tenable__tenable_finding") -> list[dict[str, Any]]:
     """The stored fields of every result of a type in a repository that no read has resolved."""
     return current_rows_where(entity_type, instance_key=instance_key, repository_id=repository_id, state="current")

@@ -84,19 +84,42 @@ class TestHostGroupScope:
         run(monkeypatch, console_of(agent("a-1", INSTANCE), agent("a-2", OTHER), agent("a-3")))
         assert written_agents() == ["a-1"]
 
-    def test_a_stored_link_places_a_host_whose_proof_is_not_in_this_read(self, tmp_path, monkeypatch):
+    def test_a_stored_link_does_not_place_a_host_whose_proof_is_not_in_this_read(self, tmp_path, monkeypatch):
+        # AI review on #65 (Grok): an excluded host's newer proof is not written, so a stored link can be stale; only this
+        # read's proof counts, and a member placed by nothing in the read refuses an exclude run while a host is unproven.
         group_of(ec2_host(INSTANCE))
         scoped(tmp_path, monkeypatch)
         run(monkeypatch, console_of(agent("a-1", INSTANCE), agent("a-2", OTHER)))
         assert live("TRACKS_HOST__tenable").count() == 2
         scoped(tmp_path, monkeypatch, exclude_hosts=[RULE])
-        before = set(TenableFinding.objects.filter(state="current").values_list("assertion_key", flat=True))
-        done = run(monkeypatch, console_of(agent("a-1"), agent("a-2")))
-        assert done.extensions["tenable.scope_dropped"]["data"]["groups"][0]["hosts_linked"] == 1
-        # The excluded host was not written, so its stored findings keep what they had; a-2's 90191 result was resolved.
-        a1 = TenableObservedHost.objects.get(agent_uuid="a-1").host_key
-        assert set(TenableFinding.objects.filter(host_key=a1, state="current").values_list("assertion_key", flat=True)) <= before
-        assert TenableFinding.objects.filter(host_key=a1, state="current").count() == 2
+        before = set(TenableFinding.objects.values_list("assertion_key", "state"))
+        with pytest.raises(TenableCollectorError, match="SCOPE_GROUP_MEMBER_UNLINKED"):
+            run(monkeypatch, console_of(agent("a-1"), agent("a-2")))
+        assert set(TenableFinding.objects.values_list("assertion_key", "state")) == before
+
+    def test_an_excluded_host_that_moved_to_a_member_is_still_left_out(self, tmp_path, monkeypatch):
+        # The sequence Grok named: a stored link to a non-member, then a read proving a member. The host is left out on
+        # this read's proof, and a later read without proof refuses rather than trusting the stale stored link.
+        group_of(ec2_host(INSTANCE))
+        ec2_host(OTHER)
+        scoped(tmp_path, monkeypatch)
+        run(monkeypatch, console_of(agent("a-1", OTHER)))
+        scoped(tmp_path, monkeypatch, exclude_hosts=[RULE])
+        run(monkeypatch, console_of(agent("a-1", INSTANCE), agent("a-2", THIRD)))
+        assert written_agents() == ["a-1", "a-2"] and TenableObservedHost.objects.get(agent_uuid="a-1").ec2_instance_id == OTHER
+        a1_findings = TenableFinding.objects.filter(host_key=TenableObservedHost.objects.get(agent_uuid="a-1").host_key)
+        assert {f.state for f in a1_findings} == {"current"}
+        with pytest.raises(TenableCollectorError, match="SCOPE_GROUP_MEMBER_UNLINKED"):
+            run(monkeypatch, console_of(agent("a-1"), agent("a-2", THIRD)))
+
+    def test_a_retired_group_refuses_the_run(self, tmp_path, monkeypatch):
+        from tap_grid.services import delete_node
+
+        group = group_of(ec2_host(INSTANCE))
+        assert delete_node(group.id).success
+        scoped(tmp_path, monkeypatch, exclude_hosts=[RULE])
+        with pytest.raises(TenableCollectorError, match="not a live host group"):
+            run(monkeypatch, console_of(agent("a-1", INSTANCE)))
 
     def test_a_group_the_grid_does_not_hold_refuses_the_run_before_any_read(self, tmp_path, monkeypatch):
         scoped(tmp_path, monkeypatch, exclude_hosts=[RULE])
