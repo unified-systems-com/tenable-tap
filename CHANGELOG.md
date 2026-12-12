@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.3.11](https://github.com/unified-systems-com/tenable-tap/compare/v0.3.10...v0.3.11) (2026-12-12)
+
+
+### Features
+
+* exclude_hosts and a count of what the scope dropped ([d764f8a](https://github.com/unified-systems-com/tenable-tap/commit/d764f8a0abfc18b74212b36a9948251ed17bda66))
+* exclude_hosts and a count of what the scope dropped ([85b45f3](https://github.com/unified-systems-com/tenable-tap/commit/85b45f331ac4c8c7b42854e0988d79809579bc86))
+
 ## [0.3.10](https://github.com/unified-systems-com/tenable-tap/compare/v0.3.9...v0.3.10) (2026-12-07)
 
 
