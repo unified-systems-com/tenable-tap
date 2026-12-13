@@ -1,7 +1,7 @@
 """The EC2 instance a 90191 result proves, and the observed host's link to its computing_core host (tenable-tap#60).
 
-The plugin output follows the fixture reconstructed from the published NASL source of 90191 (v1.47), not a recording:
-unverified against a live console. TODO(tenable-tap#60): re-check against the agent sample (A15).
+The plugin output here is a short form of the 90191 report; the full structure a live console prints is the parser
+fixture, observed by the field check (A27, 2026-12-13).
 """
 
 # ruff: noqa: F811 — the imported fixtures are requested by name, which reads as a redefinition.
