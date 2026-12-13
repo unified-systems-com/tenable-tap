@@ -1,6 +1,6 @@
 """A scope rule that names computing_core host groups, matched by host identity (req-tenable-scope-12, tenable-tap#61 part b).
 
-Members are linked to observed hosts by the EC2 instance id a 90191 result proves (90427 is not read) (tenable-tap#60). The plugin
+Members are linked to observed hosts by the EC2 instance id a 90191 or 90427 result proves (tenable-tap#60). The plugin
 output follows the fixture reconstructed from the published NASL source of 90191, unverified against a live console.
 """
 

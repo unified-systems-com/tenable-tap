@@ -71,6 +71,19 @@ under `~/.tenable-recordings/`, owner-only and refused inside a git repository:
 the scanned hosts, so delete the bodies when done. The report marks each assumption in
 `observe_assumptions.json` settled, contradicted or not reached (`req-tenable-observe`).
 
+## Checking the instance-metadata parser in the field
+
+The parser that reads EC2 instance ids from plugins 90191 (Unix) and 90427 (Windows) was built from Tenable's
+published plugin source, not from real output, because none is public. After the collector has run against a
+Security Center with agent-scanned EC2 hosts, run this on the TAP instance as a user who holds `grid.read`:
+
+    python manage.py tenable_instance_metadata_check --as <username>
+
+Add `--instance <instance name>` to report one Security Center. It reads the grid and writes nothing. Paste
+its output, as it is, into a new issue on this repository titled "instance-metadata field check". Every value
+(instance and account ids, addresses, host names) is replaced by a placeholder naming its kind, and the command
+refuses to print anything if a value it read would appear (`req-tenable-instance-metadata-check`).
+
 ## Upgrading
 
 **Each Security Center is named, not addressed (tenable-tap#53).** Every `tenable_sc_credential` envelope now

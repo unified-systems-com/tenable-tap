@@ -1,4 +1,4 @@
-# fixture-evidence: documented (reconstructed from the published NASL source of plugin 90191, enumerate_aws_ami_nix.nasl v1.47, which builds the report; no real output was found in public; unverified against a live console; TODO(tenable-tap#60) replace with the agent sample, A15). Values are placeholders.
+# fixture-evidence: documented (reconstructed from the published NASL source of plugin 90191, enumerate_aws_ami_nix.nasl v1.47, which builds the report; no real output of 90191 or 90427 is public, searched again 2026-12-12; unverified against a live console; TODO(tenable-tap#60) replace with output the field check, req-tenable-instance-metadata-check, shows matches). Values are placeholders.
 <plugin_output>
 
   It was possible to retrieve the following API items :

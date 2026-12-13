@@ -132,7 +132,7 @@ class _Instance:
     #: apart from ec2_hosts, whose keys mean "written or held", so a later repository never takes absence for a host
     #: (AI review on #68).
     ec2_absent: set[str] = field(default_factory=set)
-    #: Each observed host's EC2 instance id as this run decides it: the id a current 90191 result proved, or None when
+    #: Each observed host's EC2 instance id as this run decides it: the id a current 90191 or 90427 result proved, or None when
     #: this run's results conflict. A host absent here keeps its stored id (req-tenable-observed-host-2, -neutral-8).
     host_instance: dict[str, str | None] = field(default_factory=dict)
     summary: str = ""
@@ -733,7 +733,7 @@ class TenableCollector(CollectorBase):
     ) -> scope_module.Scope:
         """Each host-group rule as the observed-host keys that track a member, by host identity (req-tenable-scope-12).
 
-        An observed host tracks the computing_core host its current 90191 result in this read proves (the cumulative view
+        An observed host tracks the computing_core host its current 90191 or 90427 result in this read proves (the cumulative view
         holds current results only; read before the scope is applied, so an excluded host is still placed). A stored
         ``TRACKS_HOST__tenable`` edge is not used: an excluded host's newer proof is not written, so a stored link can be
         stale and would let a member through on a later run (AI review on #65, Grok). It is used the other way only: on

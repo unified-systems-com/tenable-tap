@@ -1,21 +1,33 @@
-"""EC2 instance metadata (plugin 90191, Unix): the instance id the host's own metadata service names.
+"""EC2 instance metadata (plugins 90191, Unix, and 90427, Windows): the instance id the host's own metadata service names.
 
-Neither plugin's output is documented and no real output has been seen yet. The shape read here is the one the
-published NASL source of 90191 (``enumerate_aws_ami_nix.nasl`` v1.47, 2022-11-07, a public mirror) builds: an
-``It was possible to retrieve the following API items :`` heading, then one ``    - <item>: <value>`` line per item,
-where the identity document's items are camelCase (``instanceId``) and the older metadata items hyphenated
-(``instance-id``). 90427 (Windows) is a compiled plugin with no public source and is NOT read: an unobserved shape
-must not decide a host's identity or a group scope (AI review on #65). TODO(tenable-tap#60): check 90191 against the
-agent sample and mark the fixture observed; add 90427 only once a real 90427 output shows its shape.
+No real output of either plugin has been seen, here or in public (searched again 2026-12-12: Tenable's plugin pages and
+changelogs, Tenable's docs, GitHub code, community and blog posts; tenable-tap#60). The shapes read here are the ones the
+published NASL source of 90191 builds (``enumerate_aws_ami_nix.nasl``, v1.47 of 2022-11-07 and v1.7, both on public
+mirrors), the owner's best-guess ruling for the rest (A15, 2026-12-12: "take your best guess for how it works, then we'll
+run it in the field to verify"), and ``manage.py tenable_instance_metadata_check`` shows a field operator which shape
+their output matches (req-tenable-instance-metadata-check). From the v1.47 source:
+
+- an ``It was possible to retrieve the following API items :`` heading, then one ``    - <item>: <value>`` line per item.
+  The metadata paths print hyphenated (``instance-id``) and the identity document's keys camelCase (``instanceId``), so
+  both can appear, naming the same id; item order is unspecified;
+- then, when some items failed, a ``The following items could not be retrieved :`` heading and one ``    - <item>`` line
+  per failed item, names only. A failed ``instance-id`` there is not a value and does not stop an ``instanceId`` above it;
+- and, before the heading, a warning that the metadata "appears to be from a proxy" when its addresses match none
+  collected from the host.
+
+v1.52 (2026-09-28) also reports "the full ARN of EC2 instances" under a label nobody has published, so an
+``arn:aws…:ec2:<region>:<account>:instance/<id>`` item in the retrieved items must name the same id as the id items, and
+alone proves nothing. v1.7 printed item names without values, which proves nothing. 90427 is compiled and its output unpublished;
+the best guess, per the owner's ruling, is that it reports through the same builder, so it is read by the same strict
+rules and a different shape is simply unproven.
 
 Fail-closed (req-tenable-observed-host-2):
-- only an ``instanceId`` or ``instance-id`` item is read, every line naming one must be an item of exactly that shape,
-  and every one the output carries must be the same id, in the shape AWS issues (``identity.EC2_INSTANCE_ID_PATTERN``);
-- items are read only after the plugin's "It was possible to retrieve the following API items :" heading, and a line
-  naming the id before it fails the parse;
-- the plugin's own warning that the metadata "appears to be from a proxy" (its addresses match none collected from
-  the host) means the id may be another machine's, so nothing is proven;
-- no item, an item of another shape, or two ids is a ``ParseError``; an empty list never stands for "no id".
+- only ``instanceId`` and ``instance-id`` items and instance ARNs are read; every line naming such an item must be an item
+  of exactly that shape, and every id the output carries must be the same, in the shape AWS issues
+  (``identity.EC2_INSTANCE_ID_PATTERN``);
+- items are read only after the retrieved-items heading, and a line naming the id before it fails the parse;
+- the proxy warning means the id may be another machine's, so nothing is proven;
+- no id, an id of another shape, or two ids is a ``ParseError``; an empty list never stands for "no id".
 """
 
 from __future__ import annotations
@@ -25,8 +37,8 @@ from typing import Any
 
 from tap_plugin.tenable.parsers import InstanceObservation, ParseError
 
-PLUGIN_IDS = ("90191",)
-PARSER_VERSION = "1"
+PLUGIN_IDS = ("90191", "90427")
+PARSER_VERSION = "2"
 
 #: The pattern ``identity.EC2_INSTANCE_ID_PATTERN`` holds; repeated because a parser imports nothing outside the
 #: parsers package (req-tenable-parsers-4). A test asserts the two agree.
@@ -35,33 +47,75 @@ INSTANCE_ID = re.compile(r"^i-[0-9a-f]{8}(?:[0-9a-f]{9})?$")
 #: item beside a good one fails the parse instead of being read past (AI review on #64, Codex).
 _CANDIDATE = re.compile(r"^.*\b(?:instanceId|instance-id)\b.*$", re.MULTILINE)
 _ITEM = re.compile(r"[ \t]*-[ \t]*(instanceId|instance-id)[ \t]*:[ \t]*(\S*)[ \t]*")
+#: A failed item: its name only.
+_FAILED_ITEM = re.compile(r"[ \t]*-[ \t]*(?:instanceId|instance-id)[ \t]*")
+#: Any line naming an EC2 instance ARN, however malformed: each one must also be an item whose whole value is one complete
+#: ARN (``_ARN_ITEM``), so an ARN in prose or a diagnostic is never proof (AI review on #70, Codex).
+_ARN = re.compile(r"^.*arn:aws[a-z-]*:ec2:.*$", re.MULTILINE)
+#: A retrieved item whose value is a complete instance ARN: partition, region, 12-digit account, then the id, checked
+#: against ``INSTANCE_ID``. The label is not published (v1.52), so any item label is accepted.
+_ARN_ITEM = re.compile(r"[ \t]*-[ \t]*[A-Za-z][A-Za-z-]{0,63}[ \t]*:[ \t]*(arn:aws(?:-[a-z]+)*:ec2:[a-z]{2}(?:-[a-z]+)+-\d+:\d{12}:instance/(\S*))[ \t]*")
 _PROXY = re.compile(r"appears to be from a proxy", re.IGNORECASE)
 #: The heading the plugin writes before the items it retrieved; an item is read only after it, so a bullet elsewhere in
 #: the output (a diagnostic, a changed shape) never counts as proof (AI review on #64, round 3).
 _RETRIEVED = re.compile(r"^[ \t]*It was possible to retrieve the following API items[ \t]*:[ \t]*$", re.MULTILINE)
+_NOT_RETRIEVED = re.compile(r"^[ \t]*The following items could not be retrieved[ \t]*:[ \t]*$", re.MULTILINE)
+
+#: The shapes ``match_shape`` names, by what proved the id.
+ITEMS, ITEMS_AND_ARN = "retrieved items: instance id item", "retrieved items: instance id item and instance ARN"
 
 
-def parse(finding: dict[str, Any]) -> list[InstanceObservation]:
-    text = finding["plugin_text"]
+def _read(text: str) -> tuple[str, str, str]:
+    """The id, its evidence line and the shape that proved it; ``ParseError`` naming why when nothing does."""
     if _PROXY.search(text):
         raise ParseError("the plugin reports the metadata may come from a proxy, not this host")
     heading = _RETRIEVED.search(text)
     if heading is None:
         raise ParseError("no retrieved-items heading")
-    if _CANDIDATE.search(text, 0, heading.start()):
+    if _CANDIDATE.search(text, 0, heading.start()) or _ARN.search(text, 0, heading.start()):
         raise ParseError("a line naming the instance id comes before the retrieved-items heading")
+    failed = _NOT_RETRIEVED.search(text, heading.end())
+    end = failed.start() if failed else len(text)
+    if failed:
+        for line in _CANDIDATE.findall(text, failed.end()):
+            if _FAILED_ITEM.fullmatch(line) is None:
+                raise ParseError("a line naming the instance id after the not-retrieved heading is not a failed item")
+        if _ARN.search(text, failed.end()):
+            raise ParseError("an instance ARN comes after the not-retrieved heading")
     items = []
-    for line in _CANDIDATE.findall(text, heading.end()):
+    for line in _CANDIDATE.findall(text, heading.end(), end):
         match = _ITEM.fullmatch(line)
         if match is None:
             raise ParseError("a line naming the instance id is not an item of the expected shape")
         items.append((line.strip(), match.group(2)))
+    arns = []
+    for line in _ARN.findall(text, heading.end(), end):
+        match = _ARN_ITEM.fullmatch(line)
+        if match is None:
+            raise ParseError("a line naming an instance ARN is not an item whose value is one complete ARN")
+        arns.append((line.strip(), match.group(2)))
     if not items:
-        raise ParseError("no instance id item")
-    ids = {value for _line, value in items}
+        # An ARN under an unpublished label only corroborates an id item: alone, a label nobody has seen (a tag, a
+        # diagnostic) could carry another instance's ARN (AI review on #70, Codex).
+        raise ParseError("no instance id item" + (" (an instance ARN alone proves nothing)" if arns else ""))
+    ids = {value for _evidence, value in items + arns}
     if len(ids) != 1:
         raise ParseError("the output names more than one instance id")
     instance_id = ids.pop()
     if not INSTANCE_ID.match(instance_id):
         raise ParseError("the instance id item is not an EC2 instance id")
-    return [InstanceObservation(instance_id=instance_id, evidence=items[0][0])]
+    shape = ITEMS_AND_ARN if arns else ITEMS
+    return instance_id, (items or arns)[0][0], shape
+
+
+def parse(finding: dict[str, Any]) -> list[InstanceObservation]:
+    instance_id, evidence, _shape = _read(finding["plugin_text"])
+    return [InstanceObservation(instance_id=instance_id, evidence=evidence)]
+
+
+def match_shape(text: str) -> str:
+    """The shape ``text`` matches, or ``no match: <why>``; the reason names no value (req-tenable-instance-metadata-check-3)."""
+    try:
+        return _read(text)[2]
+    except ParseError as exc:
+        return f"no match: {exc}"
