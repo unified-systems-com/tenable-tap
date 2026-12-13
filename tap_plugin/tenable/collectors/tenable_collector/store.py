@@ -102,6 +102,32 @@ def ec2_host_entities(instance_ids: set[str]) -> dict[str, str]:
     return _by_typed_key(HOST, HOST_TYPE, AWS_EC2, instance_ids)
 
 
+def addresses_held(keys: set[tuple[str, str]]) -> set[tuple[str, str]]:
+    """Of these ``(network, address)`` keys, those whose computing_core ``ip_address`` is live on the grid (req-tenable-shared-facts-2).
+
+    The network is a key dimension, read from each spine the way core reads it. One query for the whole set.
+    """
+    if not keys:
+        return set()
+    rows = get_model_class("computing_core__ip_address").objects.filter(address__in={address for _network, address in keys})
+    return {(network, str(row.address)) for row, network in _with_network(rows)} & keys
+
+
+def ports_held(keys: set[tuple[str, str, str, int]]) -> set[tuple[str, str, str, int]]:
+    """Of these ``(network, address, transport, port_number)`` keys, those whose computing_core ``port`` is live on the grid."""
+    if not keys:
+        return set()
+    rows = get_model_class("computing_core__port").objects.filter(address__in={k[1] for k in keys}, port_number__in={k[3] for k in keys})
+    return {(network, str(row.address), row.transport, row.port_number) for row, network in _with_network(rows)} & keys
+
+
+def _with_network(rows: Any) -> list[tuple[Any, str | None]]:
+    from tap_grid.natural_key import constituting_properties
+
+    entry = f"{DIMENSION_PREFIX}tap.computing.network_name"
+    return [(row, constituting_properties((entry,), {}, row.entity.dimensions).get(entry)) for row in rows.select_related("entity")]
+
+
 def host_group_members(group_type: str, stable_id: str) -> set[str] | None:
     """The entity ids of the live hosts in a live computing_core host group, or None when the grid holds no such live group.
 
