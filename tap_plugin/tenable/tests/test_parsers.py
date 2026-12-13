@@ -170,7 +170,8 @@ def test_the_compliance_parser_is_not_a_per_plugin_parser():
 
 
 # The 90191/90427 fixture is reconstructed from the published NASL source of 90191 (v1.47), not observed on a console:
-# unverified against a live Security Center. TODO(tenable-tap#60): re-check against the agent sample (A15).
+# unverified against a live Security Center. No real output is public (searched 2026-12-12); the field check
+# (req-tenable-instance-metadata-check) shows an operator which shape theirs matches. TODO(tenable-tap#60).
 @pytest.mark.spec("req-tenable-observed-host-2")
 @pytest.mark.spec("req-tenable-parsers-6")
 def test_the_instance_metadata_parser_proves_the_instance_id():
@@ -179,7 +180,7 @@ def test_the_instance_metadata_parser_proves_the_instance_id():
     assert parsed.state == "parsed"
     assert parsed.instances == [InstanceObservation(instance_id="i-0123456789abcdef0", evidence="- instanceId: i-0123456789abcdef0")]
     assert parsed.packages == [] and parsed.services == []
-    assert parsed.version == "aws_instance_metadata/1"
+    assert parsed.version == "aws_instance_metadata/2"
 
 
 @pytest.mark.spec("req-tenable-observed-host-2")
@@ -212,10 +213,65 @@ def test_the_instance_metadata_parser_fails_closed(text, why):
     assert parsers.parse(finding("90191", text), None).state == "parser_failed"
 
 
+HEADING = "  It was possible to retrieve the following API items :\n\n"
+FAILED = "\n  The following items could not be retrieved :\n\n"
+ID, OTHER_ID = "i-0123456789abcdef0", "i-0fedcba9876543210"
+ARN = f"arn:aws:ec2:us-east-1:123456789012:instance/{ID}"
+
+
 @pytest.mark.spec("req-tenable-observed-host-2")
-def test_the_unobserved_windows_plugin_is_not_read():
+def test_the_windows_plugin_is_read_by_the_same_rules():
+    # Owner ruling A15 (2026-12-12): best guess that 90427 reports through the same builder; a different shape is unproven.
     _, body = fixture("aws_instance_metadata")
-    assert parsers.parse(finding("90427", body), None).state == "no_parser"
+    parsed = parsers.parse(finding("90427", body), None)
+    assert parsed.state == "parsed" and [o.instance_id for o in parsed.instances] == [ID]
+    assert parsers.parse(finding("90427", "Instance ID : " + ID), None).state == "parser_failed"
+
+
+@pytest.mark.spec("req-tenable-observed-host-2")
+@pytest.mark.parametrize(
+    ("text", "shape"),
+    [
+        # The metadata path and the identity document name the same id: v1.47 prints both when both are retrieved.
+        (HEADING + f"    - instance-id: {ID}\n    - instanceId: {ID}\n", aws_instance_metadata.ITEMS),
+        # A failed item is a name only and does not stop the id the identity document gave.
+        (HEADING + f"    - instanceId: {ID}\n" + FAILED + "    - instance-id\n    - kernelId\n", aws_instance_metadata.ITEMS),
+        # v1.52 reports the instance ARN under a label nobody has published.
+        (HEADING + f"    - instanceId: {ID}\n    - instanceArn: {ARN}\n", aws_instance_metadata.ITEMS_AND_ARN),
+        (HEADING + f"    - arn: {ARN}\n    - region: us-east-1\n", aws_instance_metadata.ARN_ONLY),
+        (HEADING + f"    - instance-arn: arn:aws-us-gov:ec2:us-gov-west-1:123456789012:instance/{ID}\n", aws_instance_metadata.ARN_ONLY),
+        # The source's own layout: a leading newline, items without a trailing blank line.
+        (f"\n{HEADING}    - instanceId: {ID}", aws_instance_metadata.ITEMS),
+    ],
+)
+def test_the_documented_variants_prove_the_instance_id(text, shape):
+    assert [o.instance_id for o in aws_instance_metadata.parse({"plugin_text": text})] == [ID]
+    assert aws_instance_metadata.match_shape(text) == shape
+
+
+@pytest.mark.spec("req-tenable-observed-host-2")
+@pytest.mark.parametrize(
+    ("text", "why"),
+    [
+        # v1.7 printed item names without values: no value, no proof.
+        (HEADING + "    - instance-id\n", "not an item of the expected shape"),
+        (HEADING + f"    - instanceId: {ID}\n    - instanceArn: arn:aws:ec2:us-east-1:123456789012:instance/{OTHER_ID}\n", "more than one"),
+        (HEADING + "    - instanceArn: arn:aws:ec2:us-east-1:123456789012:instance/i-XYZ\n", "not an EC2 instance id"),
+        (HEADING + "    - region: us-east-1\n" + FAILED + f"    - instanceId: {ID}\n", "after the not-retrieved heading"),
+        (HEADING + "    - region: us-east-1\n" + FAILED + f"    - {ARN}\n", "ARN comes after"),
+        (f"    - arn: {ARN}\n" + HEADING + f"    - instanceId: {ID}\n", "before the retrieved-items heading"),
+        (
+            "\nThe EC2 instance metadata below appears to be from a proxy due to the\nIP addresses not matching any collected IP addresses.\n"
+            + HEADING + f"    - instanceId: {ID}\n",
+            "proxy",
+        ),
+    ],
+)
+def test_the_variants_still_fail_closed(text, why):
+    with pytest.raises(parsers.ParseError, match=why):
+        aws_instance_metadata.parse({"plugin_text": text})
+    assert aws_instance_metadata.match_shape(text).startswith("no match: ")
+    assert ID not in aws_instance_metadata.match_shape(text) and OTHER_ID not in aws_instance_metadata.match_shape(text)
 
 
 @pytest.mark.spec("req-tenable-observed-host-2")
