@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.3.18](https://github.com/unified-systems-com/tenable-tap/compare/v0.3.17...v0.3.18) (2026-12-13)
+
+
+### Features
+
+* key packages by the distribution the plugin family names ([8ab6c6f](https://github.com/unified-systems-com/tenable-tap/commit/8ab6c6f2d6f81fefa048c63e2a3e3262baefcd1b))
+* key packages by the distribution the plugin family names ([3970025](https://github.com/unified-systems-com/tenable-tap/commit/397002525a58360e43f148897a5f9957e1c0db06))
+* require computing-core-tap 0.16.0, and pin the package-key upgrade ([4212c86](https://github.com/unified-systems-com/tenable-tap/commit/4212c86584630365d5935b168c91be8636308603))
+* require computing-core-tap 0.16.0, and pin the package-key upgrade ([4635e22](https://github.com/unified-systems-com/tenable-tap/commit/4635e22abca58dbd9767ac1bac2cee5672969a88))
+
+
+### Bug Fixes
+
+* check the plugin report against its hosts' values too, end to end (review mop-up [#79](https://github.com/unified-systems-com/tenable-tap/issues/79)) ([541187e](https://github.com/unified-systems-com/tenable-tap/commit/541187ebb8623c0d666f18da232a2425897a0fde))
+* check the plugin report against its hosts' values too, end to end (review mop-up [#79](https://github.com/unified-systems-com/tenable-tap/issues/79)) ([8ba5fdd](https://github.com/unified-systems-com/tenable-tap/commit/8ba5fdd2592addda790175db4ad04f497ed49b19))
+* drop an unused name in the mop-up test (ruff RUF059) ([a1e853b](https://github.com/unified-systems-com/tenable-tap/commit/a1e853b7e0b4af53a64d4272dbac55c400c4fb19))
+* refresh the ci boot record digest after the computing_core pin ([59f499c](https://github.com/unified-systems-com/tenable-tap/commit/59f499c9b8920b45000200d340a6312a496a41ad))
+
 ## [0.3.17](https://github.com/unified-systems-com/tenable-tap/compare/v0.3.16...v0.3.17) (2026-12-13)
 
 
