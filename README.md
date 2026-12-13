@@ -84,6 +84,16 @@ its output, as it is, into a new issue on this repository titled "instance-metad
 (instance and account ids, addresses, host names) is replaced by a placeholder naming its kind, and the command
 refuses to print anything if a value it read would appear (`req-tenable-instance-metadata-check`).
 
+The same command shows the stored output of any other plugin, the same way:
+
+    python manage.py tenable_instance_metadata_check --as <username> --family "Web Servers"
+    python manage.py tenable_instance_metadata_check --as <username> --plugin <plugin id>
+
+Each option can be repeated. For each plugin it prints the result count and parse states. For each distinct output
+shape it prints which parser shape matches it today and the structure, with every value a placeholder. Use it to
+check a parser against your Security Center, such as the `installed_product` parser for the web-server version checks,
+and paste the output into an issue (`req-tenable-instance-metadata-check-4`).
+
 ## Upgrading
 
 **Each Security Center is named, not addressed (tenable-tap#53).** Every `tenable_sc_credential` envelope now

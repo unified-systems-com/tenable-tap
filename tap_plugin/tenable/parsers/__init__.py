@@ -29,7 +29,7 @@ from types import ModuleType
 from typing import Any
 
 #: Every per-plugin parser module, by module name.
-REGISTERED = ("service_detection", "deb_packages", "rpm_packages", "aws_instance_metadata")
+REGISTERED = ("service_detection", "deb_packages", "rpm_packages", "aws_instance_metadata", "installed_product")
 
 #: Plugins known to carry no package information, each with why (documented, not observed).
 NOT_APPLICABLE = {
