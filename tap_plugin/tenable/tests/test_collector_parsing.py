@@ -237,6 +237,23 @@ class TestPackageEdgeAuthority:
         assert edge.to_entity_id == Package.objects.get(distro="ubuntu").entity_id
 
     @pytest.mark.spec("req-tenable-package-link-4")
+    @pytest.mark.spec("req-tenable-package-link-5")
+    def test_an_edge_to_a_package_keyed_before_the_distribution_retires_on_the_next_armed_run(self, secrets, monkeypatch, isolate_collector_registry):
+        # The upgrade (AI review on #84, Codex): computing_core 0.15.0's migration 0007 leaves a package written under the
+        # three-part key with distro "", and its validation refuses that row's next write, so nothing can mint one now.
+        # The first run links a package; blanking its distro in place gives that migrated row, still linked.
+        _run_collection(monkeypatch, package_console().adapter(), armed=True)
+        old = Package.objects.get()
+        Package.objects.filter(pk=old.pk).update(distro="")
+        (edge,) = live("FOUND_IN_PACKAGE__tenable")
+        assert edge.to_entity_id == old.entity_id
+        _run_collection(monkeypatch, package_console().adapter(), armed=True)
+        new = Package.objects.get(distro="ubuntu")
+        (edge,) = live("FOUND_IN_PACKAGE__tenable")
+        assert edge.to_entity_id == new.entity_id != old.entity_id
+        assert Package.objects.filter(pk=old.pk, distro="").exists()  # the old release stays: it is shared, never retired
+
+    @pytest.mark.spec("req-tenable-package-link-4")
     def test_a_failed_parse_claims_nothing_and_the_last_link_stays(self, secrets, monkeypatch, isolate_collector_registry):
         _run_collection(monkeypatch, package_console().adapter(), armed=True)
         _run_collection(monkeypatch, package_console(text="<plugin_output>unrecognised</plugin_output>").adapter(), armed=True)
