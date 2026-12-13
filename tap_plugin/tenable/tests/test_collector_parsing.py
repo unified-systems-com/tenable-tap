@@ -20,7 +20,7 @@ from tap_plugin.tenable.tests.test_collector_run import _run_collection, isolate
 
 CVE = "CVE-2026-0001"
 USN = "158869"
-PACKAGE = {"ecosystem": "deb", "name": "openssl", "version": "1.1.1f-1ubuntu2.16"}
+PACKAGE = {"ecosystem": "deb", "distro": "ubuntu", "name": "openssl", "version": "1.1.1f-1ubuntu2.16"}
 DEB_OUTPUT = "<plugin_output>\n  - Installed package : openssl_1.1.1f-1ubuntu2.16\n  - Fixed package     : openssl_1.1.1f-1ubuntu2.17\n</plugin_output>"
 SERVICE = "<plugin_output>\nA web server is running on this port.\n</plugin_output>"
 
@@ -118,7 +118,7 @@ class TestPackageLink:
         assert held.success, held.errors
         run(monkeypatch, package_console())
         row = TenableFinding.objects.get()
-        assert (row.parse_state, row.parser_version) == ("parsed", "deb_packages/1")
+        assert (row.parse_state, row.parser_version) == ("parsed", "deb_packages/2")
         assert row.package_observations[0]["evidence"] == "  - Installed package : openssl_1.1.1f-1ubuntu2.16\n  - Fixed package     : openssl_1.1.1f-1ubuntu2.17"
         assert row.package_observations[0]["fixed_version"] == "1.1.1f-1ubuntu2.17"
         (edge,) = live("FOUND_IN_PACKAGE__tenable")
@@ -156,7 +156,8 @@ class TestPackageLink:
         run(monkeypatch, console)
         run(monkeypatch, console)
         (package,) = Package.objects.all()
-        assert (package.ecosystem, package.name, package.version, package.purl, package.architecture) == ("deb", "openssl", "1.1.1f-1ubuntu2.16", "", "")
+        assert (package.ecosystem, package.distro, package.name, package.version, package.purl, package.architecture) == ("deb", "ubuntu", "openssl", "1.1.1f-1ubuntu2.16", "", "")
+        assert package.distro_release is None
         assert live("FOUND_IN_PACKAGE__tenable").count() == 1
 
     @pytest.mark.spec("req-tenable-package-link-1")
@@ -223,6 +224,17 @@ class TestPackageEdgeAuthority:
         (edge,) = live("FOUND_IN_PACKAGE__tenable")
         assert edge.to_entity_id == Package.objects.get(version="1.1.1f-1ubuntu2.165").entity_id
         assert Package.objects.count() == 2  # the old release stays: it is shared, never retired
+
+    @pytest.mark.spec("req-tenable-package-link-4")
+    @pytest.mark.spec("req-tenable-package-link-5")
+    def test_a_package_under_another_distribution_is_another_package_and_the_old_edge_retires(self, secrets, monkeypatch, isolate_collector_registry):
+        # One name at one version from two distributions is two builds (Q95). The edge a finding's last parse named
+        # retires on an armed run, as the edge to a package keyed without a distribution does after the upgrade.
+        _run_collection(monkeypatch, package_console(family="Debian Local Security Checks").adapter(), armed=True)
+        _run_collection(monkeypatch, package_console().adapter(), armed=True)
+        assert sorted(Package.objects.values_list("distro", flat=True)) == ["debian", "ubuntu"]
+        (edge,) = live("FOUND_IN_PACKAGE__tenable")
+        assert edge.to_entity_id == Package.objects.get(distro="ubuntu").entity_id
 
     @pytest.mark.spec("req-tenable-package-link-4")
     def test_a_failed_parse_claims_nothing_and_the_last_link_stays(self, secrets, monkeypatch, isolate_collector_registry):

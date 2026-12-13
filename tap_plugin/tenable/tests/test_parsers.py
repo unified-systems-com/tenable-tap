@@ -117,11 +117,58 @@ def test_the_wrapper_is_removed_only_when_it_wraps_the_whole_output():
 
 
 @pytest.mark.spec("req-tenable-package-link-1")
-def test_a_package_key_needs_all_three_parts_and_the_parsers_word():
-    whole = PackageObservation("deb", None, "openssl", "3.0.2-0ubuntu1.10", None, None, "x", mapping_unambiguous=True)
-    assert whole.package_key() == {"ecosystem": "deb", "name": "openssl", "version": "3.0.2-0ubuntu1.10"}
-    assert PackageObservation("deb", None, "openssl", "3.0.2", None, None, "x", mapping_unambiguous=False).package_key() is None
+@pytest.mark.spec("req-tenable-package-link-5")
+def test_a_package_key_needs_every_part_and_the_parsers_word():
+    whole = PackageObservation("deb", None, "openssl", "3.0.2-0ubuntu1.10", None, None, "x", mapping_unambiguous=True, distro="ubuntu")
+    assert whole.package_key() == {"ecosystem": "deb", "distro": "ubuntu", "name": "openssl", "version": "3.0.2-0ubuntu1.10"}
+    assert PackageObservation("deb", None, "openssl", "3.0.2", None, None, "x", mapping_unambiguous=False, distro="ubuntu").package_key() is None
     assert PackageObservation(None, "OpenSSL", "openssl", "3.0.2", None, None, "x", mapping_unambiguous=True).package_key() is None
+
+
+@pytest.mark.spec("req-tenable-package-link-5")
+@pytest.mark.parametrize(
+    "distro",
+    # No distribution proven; the language-ecosystem token on a distribution package; not an os-release ID.
+    [None, "", "none", "Ubuntu", "ubuntu 22.04"],
+)
+def test_a_distribution_package_with_no_proven_distribution_has_no_key(distro):
+    # computing_core's own rule decides (package_identity.distro_problem, Q98a): no key, so no package and no edge.
+    assert PackageObservation("deb", None, "openssl", "3.0.2", None, None, "x", mapping_unambiguous=True, distro=distro).package_key() is None
+
+
+@pytest.mark.spec("req-tenable-package-link-5")
+@pytest.mark.parametrize(
+    ("family", "distro"),
+    [
+        ("Ubuntu Local Security Checks", "ubuntu"),
+        ("Debian Local Security Checks", "debian"),
+        ("Red Hat Local Security Checks", "rhel"),
+        ("CentOS Local Security Checks", "centos"),
+        ("Oracle Linux Local Security Checks", "ol"),
+        ("Amazon Linux Local Security Checks", "amzn"),
+        ("Rocky Linux Local Security Checks", "rocky"),
+        ("Alma Linux Local Security Checks", "almalinux"),
+        ("Fedora Local Security Checks", "fedora"),
+    ],
+)
+def test_the_family_names_the_distribution(family, distro):
+    from tap_plugin.computing_core.package_identity import distro_problem
+
+    text = "  - Installed package : openssl_3.0.2-0ubuntu1.10\n" if distro in ("ubuntu", "debian") else "Remote package installed : openssl-3.0.7-27.el9\n"
+    parsed = parsers.parse(family_finding(text), None, family)
+    (one,) = parsed.packages
+    assert one.distro == distro and parsed.stored()[0]["distro"] == distro
+    assert distro_problem(one.ecosystem, distro) is None and one.package_key()["distro"] == distro
+
+
+@pytest.mark.spec("req-tenable-package-link-5")
+def test_a_family_parser_given_no_family_proves_no_distribution():
+    # The registry only hands these parsers a family it names; called without one, the module proves nothing.
+    from tap_plugin.tenable.parsers import deb_packages, rpm_packages
+
+    (deb,) = deb_packages.parse({"plugin_text": "  - Installed package : openssl_3.0.2-0ubuntu1.10\n"})
+    (rpm,) = rpm_packages.parse({"plugin_text": "Remote package installed : openssl-3.0.7-27.el9\n", "family": "Some Other Checks"})
+    assert (deb.distro, deb.package_key(), rpm.distro, rpm.package_key()) == (None, None, None, None)
 
 
 DEB = "deb_packages"

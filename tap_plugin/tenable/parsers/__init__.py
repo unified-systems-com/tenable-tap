@@ -47,7 +47,12 @@ class ParseError(Exception):
 
 @dataclass(frozen=True)
 class PackageObservation:
-    """A package the output names. ``mapping_unambiguous`` is set only when ecosystem, name and version identify one package."""
+    """A package the output names. ``mapping_unambiguous`` is set only when ecosystem, name and version identify one package.
+
+    ``distro`` is the distribution that built a distribution package, as its os-release ID (``ubuntu``, ``rhel``), when the
+    parser can prove it: today from the plugin's family, which names one distribution (owner ruling Q95, 2026-12-13).
+    None when nothing proves it, and then the package has no key.
+    """
 
     ecosystem: str | None
     product: str | None
@@ -57,12 +62,22 @@ class PackageObservation:
     fixed_version: str | None
     evidence: str | None
     mapping_unambiguous: bool = False
+    distro: str | None = None
 
     def package_key(self, misses: set[Any] | None = None) -> dict[str, str] | None:
-        """The computing_core package key, only when the parser vouches for it and supplies all three parts (req-tenable-package-link-1)."""
+        """The computing_core package key, only when the parser vouches for it and supplies every part (req-tenable-package-link-1).
+
+        The distribution is part of the key (req-tenable-package-link-5): a package with no proven distribution, or one
+        computing_core's own rule refuses beside its ecosystem, gets no key, so no package and no edge.
+        """
         if not (self.mapping_unambiguous and self.ecosystem and self.name and self.version):
             return None
         if not _PURL_TYPE.match(self.ecosystem):
+            return None
+        # computing_core's rule, imported so the two can never disagree (Q98a).
+        from tap_plugin.computing_core.package_identity import distro_problem
+
+        if distro_problem(self.ecosystem, self.distro) is not None:
             return None
         from tap_plugin.tenable import foreign
 
@@ -71,7 +86,7 @@ class PackageObservation:
         name_fits = foreign.fits(self.name, "computing_core__package", "name", misses)
         version_fits = foreign.fits(self.version, "computing_core__package", "version", misses)
         if name_fits and version_fits:
-            return {"ecosystem": self.ecosystem, "name": self.name, "version": self.version}
+            return {"ecosystem": self.ecosystem, "distro": str(self.distro), "name": self.name, "version": self.version}
         return None
 
 
@@ -145,7 +160,7 @@ def parse(fields: dict[str, Any], cpe: str | None, family: str | None = None) ->
     module = registry().find(plugin_id, family)
     if module is None:
         return Parsed(NO_PARSER, None, [], None)
-    finding = {"plugin_id": plugin_id, "plugin_text": unwrap(fields.get("plugin_text")), "cpe": cpe, "port": fields.get("port"), "protocol": fields.get("protocol")}
+    finding = {"plugin_id": plugin_id, "plugin_text": unwrap(fields.get("plugin_text")), "cpe": cpe, "port": fields.get("port"), "protocol": fields.get("protocol"), "family": family}
     try:
         found = module.parse(finding)
     except Exception:  # a parser that does not match, or breaks, fails this finding only (req-tenable-parsers-7)
