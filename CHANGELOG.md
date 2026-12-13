@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.3.17](https://github.com/unified-systems-com/tenable-tap/compare/v0.3.16...v0.3.17) (2026-12-13)
+
+
+### Features
+
+* read a product found at a path, and check any plugin's output shape (TENABLE-2) ([2c85ec8](https://github.com/unified-systems-com/tenable-tap/commit/2c85ec8cbeddaeb0480cc2bac073a452e91d7d57))
+* read a product found at a path, and check any plugin's output shape (TENABLE-2) ([786d898](https://github.com/unified-systems-com/tenable-tap/commit/786d8986970714608e70a6d0656bdbb9938dcd20))
+
+
+### Bug Fixes
+
+* mark the EC2 host link verified in the field (A31) ([a6c7972](https://github.com/unified-systems-com/tenable-tap/commit/a6c797279b62a1b0442427875bceea3af530dbae))
+* print no family name and read Windows paths as paths (AI review on [#79](https://github.com/unified-systems-com/tenable-tap/issues/79), round 1) ([9bc549f](https://github.com/unified-systems-com/tenable-tap/commit/9bc549ff22bf001c0f107635337c79a33c7dca30))
+
 ## [0.3.16](https://github.com/unified-systems-com/tenable-tap/compare/v0.3.15...v0.3.16) (2026-12-13)
 
 
