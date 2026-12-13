@@ -613,7 +613,13 @@ class TenableCollector(CollectorBase):
             except (ReadFailed, CeilingExceeded) as exc:
                 refused = isinstance(exc, ReadFailed) and exc.refused
                 reason = "refused (not visible to this credential)" if refused else str(exc).split(": ", 1)[-1]
-                not_read.append({"scope": f"inventory:{entry.id}", "reason": reason})
+                if entry.read_by == "admin_or_main" and refused:
+                    # A list this credential is refused is the narrowed view at its narrowest: complete for what the
+                    # credential may see, warned and withdrawing nothing, so it does not end the console partial
+                    # (owner ruling Q89, TENABLE-5 D1; req-tap-cares-run-conclusion-6). Any other failure is a gap.
+                    not_read.append({"scope": f"inventory:{entry.id}:complete", "reason": f"{reason}; nothing was withdrawn"})
+                else:
+                    not_read.append({"scope": f"inventory:{entry.id}", "reason": reason})
                 if entry.read_by == "admin_or_main":
                     warnings.append("INVENTORY_NOT_VISIBLE")
                 ctx.report.warn(_SITE_NOT_READ, "INVENTORY_NOT_READ", f"{credential.qualified}: {entry.id} was not read ({reason}); nothing of it was withdrawn.")
@@ -1256,9 +1262,9 @@ def _report_scopes(ctx: CollectionContext, console: Scope, in_scope: list[probe_
     repository is complete when both views were read whole, partial when one was, failed when neither was, and
     not attempted when its format is not one the plugin reads.
     """
-    # A list read whole through the main credential's narrowed view (no administrator envelope) is complete for what
+    # A list read whole through the main credential's narrowed view (no administrator envelope), or refused to it, is complete for what
     # that credential is allowed to see: it withdraws nothing and warns INVENTORY_NOT_VISIBLE, and a warning alone
-    # never makes a run partial (req-tap-cares-run-conclusion-6). A read that failed is a gap.
+    # never makes a run partial (req-tap-cares-run-conclusion-6). Any other failed read is a gap.
     console_gaps = [n for n in not_read if n["scope"].startswith(("inventory:", "probe:")) and not n["scope"].endswith(":complete")]
     if drifted:
         # ID3: a run whose console identity drifted is partial, whatever it read, so its standing scope is held.
