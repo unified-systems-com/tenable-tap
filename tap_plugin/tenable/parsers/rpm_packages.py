@@ -6,6 +6,10 @@ release, the rest is the name. A known architecture suffix is dropped, since arc
 package's key. An epoch (``1:1.0.2k``) is kept but makes the mapping ambiguous, because ``rpm -q`` reports
 the version without it and the grid's version is the manager's. Documented from Tenable's plugin pages, not
 observed (Q61, ruled 2026-11-19).
+
+The plugin's family names the distribution that built the package, and it becomes the package's ``distro``, the
+distribution's os-release ID (owner ruling Q95, 2026-12-13): ``openssl-3.0.7-27`` from Red Hat and from Rocky are
+different builds.
 """
 
 from __future__ import annotations
@@ -16,16 +20,18 @@ from typing import Any
 from tap_plugin.tenable.parsers import PackageObservation
 from tap_plugin.tenable.parsers._packages import pairs
 
-FAMILIES = (
-    "Red Hat Local Security Checks",
-    "CentOS Local Security Checks",
-    "Oracle Linux Local Security Checks",
-    "Amazon Linux Local Security Checks",
-    "Rocky Linux Local Security Checks",
-    "Alma Linux Local Security Checks",
-    "Fedora Local Security Checks",
-)
-PARSER_VERSION = "1"
+#: Each family this parser reads, and the os-release ID of the one distribution it names.
+DISTROS = {
+    "Red Hat Local Security Checks": "rhel",
+    "CentOS Local Security Checks": "centos",
+    "Oracle Linux Local Security Checks": "ol",
+    "Amazon Linux Local Security Checks": "amzn",
+    "Rocky Linux Local Security Checks": "rocky",
+    "Alma Linux Local Security Checks": "almalinux",
+    "Fedora Local Security Checks": "fedora",
+}
+FAMILIES = tuple(DISTROS)
+PARSER_VERSION = "2"
 
 _INSTALLED = re.compile(r"^\s*Remote package installed\s*:\s*(\S+)\s*$")
 _FIXED = re.compile(r"^\s*Should be\s*:\s*(\S+)\s*$")
@@ -45,4 +51,4 @@ def split(package: str) -> tuple[str, str, bool] | None:
 
 
 def parse(finding: dict[str, Any]) -> list[PackageObservation]:
-    return pairs(finding["plugin_text"], _INSTALLED, _FIXED, "rpm", split)
+    return pairs(finding["plugin_text"], _INSTALLED, _FIXED, "rpm", split, DISTROS.get(finding.get("family") or ""))
