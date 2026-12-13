@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.3.15](https://github.com/unified-systems-com/tenable-tap/compare/v0.3.14...v0.3.15) (2026-12-13)
+
+
+### Bug Fixes
+
+* read the 90191 output a live console prints (ARN under any item label) ([84936ba](https://github.com/unified-systems-com/tenable-tap/commit/84936ba557b3b87ac0326a7844f252c0b857e025))
+* read the 90191 output a live console prints (ARN under any item label) ([b50085d](https://github.com/unified-systems-com/tenable-tap/commit/b50085d691db6d996d0fce2ceb2d95f336d53233))
+
 ## [0.3.14](https://github.com/unified-systems-com/tenable-tap/compare/v0.3.13...v0.3.14) (2026-12-13)
 
 
