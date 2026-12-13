@@ -257,6 +257,11 @@ def test_the_documented_variants_prove_the_instance_id(text, shape):
         (HEADING + "    - instance-id\n", "not an item of the expected shape"),
         (HEADING + f"    - instanceId: {ID}\n    - instanceArn: arn:aws:ec2:us-east-1:123456789012:instance/{OTHER_ID}\n", "more than one"),
         (HEADING + "    - instanceArn: arn:aws:ec2:us-east-1:123456789012:instance/i-XYZ\n", "not an EC2 instance id"),
+        # An ARN is proof only as the whole value of an item, complete (AI review on #70, Codex).
+        (HEADING + f"    - region: us-east-1\n  diagnostic mentions {ARN}\n", "not an item whose value is one complete ARN"),
+        (HEADING + f"    - instanceArn: {ARN} trailing\n", "not an item whose value is one complete ARN"),
+        (HEADING + f"    - instanceArn: arn:aws:ec2:::instance/{ID}\n", "not an item whose value is one complete ARN"),
+        (HEADING + f"    - instanceArn: arn:aws:ec2:us-east-1:1234:instance/{ID}\n", "not an item whose value is one complete ARN"),
         (HEADING + "    - region: us-east-1\n" + FAILED + f"    - instanceId: {ID}\n", "after the not-retrieved heading"),
         (HEADING + "    - region: us-east-1\n" + FAILED + f"    - {ARN}\n", "ARN comes after"),
         (f"    - arn: {ARN}\n" + HEADING + f"    - instanceId: {ID}\n", "before the retrieved-items heading"),

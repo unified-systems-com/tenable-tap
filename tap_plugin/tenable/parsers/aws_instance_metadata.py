@@ -49,8 +49,12 @@ _CANDIDATE = re.compile(r"^.*\b(?:instanceId|instance-id)\b.*$", re.MULTILINE)
 _ITEM = re.compile(r"[ \t]*-[ \t]*(instanceId|instance-id)[ \t]*:[ \t]*(\S*)[ \t]*")
 #: A failed item: its name only.
 _FAILED_ITEM = re.compile(r"[ \t]*-[ \t]*(?:instanceId|instance-id)[ \t]*")
-#: An EC2 instance ARN in any partition; the id after ``instance/`` is checked against ``INSTANCE_ID``.
-_ARN = re.compile(r"arn:aws[a-z-]*:ec2:[a-z0-9-]*:\d*:instance/([^\s\"',;]*)")
+#: Any line naming an EC2 instance ARN, however malformed: each one must also be an item whose whole value is one complete
+#: ARN (``_ARN_ITEM``), so an ARN in prose or a diagnostic is never proof (AI review on #70, Codex).
+_ARN = re.compile(r"^.*arn:aws[a-z-]*:ec2:.*$", re.MULTILINE)
+#: A retrieved item whose value is a complete instance ARN: partition, region, 12-digit account, then the id, checked
+#: against ``INSTANCE_ID``. The label is not published (v1.52), so any item label is accepted.
+_ARN_ITEM = re.compile(r"[ \t]*-[ \t]*[A-Za-z][A-Za-z-]{0,63}[ \t]*:[ \t]*(arn:aws(?:-[a-z]+)*:ec2:[a-z]{2}(?:-[a-z]+)+-\d+:\d{12}:instance/(\S*))[ \t]*")
 _PROXY = re.compile(r"appears to be from a proxy", re.IGNORECASE)
 #: The heading the plugin writes before the items it retrieved; an item is read only after it, so a bullet elsewhere in
 #: the output (a diagnostic, a changed shape) never counts as proof (AI review on #64, round 3).
@@ -84,7 +88,12 @@ def _read(text: str) -> tuple[str, str, str]:
         if match is None:
             raise ParseError("a line naming the instance id is not an item of the expected shape")
         items.append((line.strip(), match.group(2)))
-    arns = [(match.group(0), match.group(1)) for match in _ARN.finditer(text, heading.end(), end)]
+    arns = []
+    for line in _ARN.findall(text, heading.end(), end):
+        match = _ARN_ITEM.fullmatch(line)
+        if match is None:
+            raise ParseError("a line naming an instance ARN is not an item whose value is one complete ARN")
+        arns.append((line.strip(), match.group(2)))
     if not items and not arns:
         raise ParseError("no instance id item")
     ids = {value for _evidence, value in items + arns}
