@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.3.16](https://github.com/unified-systems-com/tenable-tap/compare/v0.3.15...v0.3.16) (2026-12-13)
+
+
+### Features
+
+* record why each plugin was not read (TENABLE-3) ([6bc1eaa](https://github.com/unified-systems-com/tenable-tap/commit/6bc1eaa5114729fad1d93403648e0c902247e462))
+* write address and port facts and their edges (TENABLE-4b) ([41c2e16](https://github.com/unified-systems-com/tenable-tap/commit/41c2e16d2f8a7ddf099772fdb3de9a8d494e402b))
+
+
+### Bug Fixes
+
+* a list refused to the credential no longer ends the console partial (TENABLE-5) ([307a87d](https://github.com/unified-systems-com/tenable-tap/commit/307a87d91a032d0e7176ec11ca5e3373ac0dcfbe))
+
 ## [0.3.15](https://github.com/unified-systems-com/tenable-tap/compare/v0.3.14...v0.3.15) (2026-12-13)
 
 
