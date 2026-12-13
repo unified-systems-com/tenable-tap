@@ -52,6 +52,7 @@ from tap_plugin.tenable import contract, parsers
 from tap_plugin.tenable import foreign as foreign_module
 from tap_plugin.tenable import probe as probe_module
 from tap_plugin.tenable import scope as scope_module
+from tap_plugin.tenable.collectors.tenable_collector import facts as facts_module
 from tap_plugin.tenable.collectors.tenable_collector import inventory, layers, neutral, results, store
 from tap_plugin.tenable.credential import (
     ADMIN_KIND,
@@ -160,6 +161,10 @@ class _Instance:
     partial: dict[str, str] = field(default_factory=dict)
     #: (entity type, field, stored value, full length) of each key value cut to fit its column, warned once each.
     cut: set[tuple[str, str, str, int]] = field(default_factory=set)
+    #: The address and port facts this run's results name (req-tenable-shared-facts); set once the network is known.
+    facts: facts_module.Facts | None = None
+    #: Edge targets by key that this run found on the grid, so dangling-edge checks need not look them up again.
+    held: set[tuple[str, tuple[tuple[str, str], ...]]] = field(default_factory=set)
 
 
 def _bounded(call: Any, what: str) -> Any:
@@ -466,7 +471,7 @@ class TenableCollector(CollectorBase):
         # and its configuration from the node without an edge (req-tenable-run-report-3).
         run_id = str(self.config.collection_job_entity_id)
         started = datetime.now(UTC)
-        out = _Instance()
+        out = _Instance(facts=facts_module.Facts(credential.network_name))
         warnings: list[str] = []
         counters: dict[str, int] = {}
         read: list[str] = []
@@ -733,6 +738,23 @@ class TenableCollector(CollectorBase):
         hosts: dict[str, str] = {}
         for repository in repositories:
             self._repository(repository, walks, plugins, hosts, applied, instance_key, tag, out, not_read, warnings, counters, view_changed=view_changed)
+        self._stage_facts(out, counters)
+
+    @staticmethod
+    def _stage_facts(out: _Instance, counters: dict[str, int]) -> None:
+        """Create the address and port facts the grid does not hold, once per run, and count the refused (req-tenable-shared-facts-2, -3)."""
+        facts = out.facts
+        if facts is None:
+            return
+        held_addresses = store.addresses_held(set(facts.addresses))
+        held_ports = store.ports_held(set(facts.ports))
+        out.nodes.extend(facts.nodes(held_addresses, held_ports))
+        for network, address in held_addresses:
+            out.held.add(_ident(facts_module.IP_ADDRESS, {facts_module.NETWORK_ENTRY: network, "address": address}))
+        for network, address, transport, port in held_ports:
+            out.held.add(_ident(facts_module.PORT, {facts_module.NETWORK_ENTRY: network, "address": address, "transport": transport, "port_number": port}))
+        if facts.refused:
+            counters["facts_refused"] = counters.get("facts_refused", 0) + len(facts.refused)
 
     def _resolve_groups(
         self, applied: scope_module.Scope, walks: dict[tuple[str, str], results.Walk], instance_key: str, out: _Instance, warnings: list[str], counters: dict[str, int]
@@ -923,6 +945,7 @@ class TenableCollector(CollectorBase):
                     hosts[fields["host_key"]] = host_ref
                     out.nodes.append(inventory.envelope(host_ref, results.HOST, neutral.label(fields), keyed.host_fields, host_dims))
                     out.edges.append(inventory.edge_to_key(f"{host_ref}:repo", "RECORDED_IN_REPOSITORY__tenable", host_ref, "tenable__tenable_repository", {"instance_key": instance_key, "repository_id": repository.id}))
+                    self._observed_at(host_ref, keyed.host_fields, instance_key, out)
         current: list[tuple[str, dict[str, Any], list[dict[str, str]]]] = []
         proven: dict[str, set[str]] = {}
         for number, ((entity_type, _key), fields) in enumerate(seen.items()):
@@ -939,6 +962,8 @@ class TenableCollector(CollectorBase):
             if plugin is not None:
                 out.edges.append(inventory.edge_between(f"{ref}:plugin", "ABOUT_PLUGIN__tenable", ref, plugin.ref))
             out.edges.append(inventory.edge_between(f"{ref}:host", "ABOUT_HOST__tenable", ref, hosts[fields["host_key"]]))
+            if entity_type == results.FINDING:
+                self._about_facts(ref, fields, instance_key, out)
             if entity_type == results.FINDING and fields["state"] == "current":
                 current.append((ref, fields, linked))
         self._track_hosts(proven, hosts, instance_key, out, counters)
@@ -1045,7 +1070,40 @@ class TenableCollector(CollectorBase):
             name = f"{service.service_name} on {neutral.label(fields)}:{fields['port']}/{fields['protocol']}"
             out.nodes.append(inventory.envelope(program_ref, results.PROGRAM, name, program, _dimensions(_model(results.PROGRAM), instance_key)))
             out.edges.append(inventory.edge_between(f"{program_ref}:hosted", "HOSTS_PROGRAM__tenable", hosts[fields["host_key"]], program_ref))
+            port = out.facts.port(fields.get("ip"), fields.get("protocol"), fields.get("port")) if out.facts else None
+            if port is not None:
+                out.edges.append(inventory.edge_to_key(f"{program_ref}:port", "OBSERVED_ON_PORT__tenable", program_ref, facts_module.PORT, port))
+            anchor = {"entity_type": results.PROGRAM, "key": program_key}
+            out.claims.append({"edge_type": "OBSERVED_ON_PORT__tenable", "anchor": anchor, "direction": "outbound", "read": "partial" if out.drifted else "complete"})
         return linked
+
+    @staticmethod
+    def _observed_at(host_ref: str, host_fields: dict[str, Any], instance_key: str, out: _Instance) -> None:
+        """The observed host's address as a shared fact, claimed so a host reported at a new address loses the old edge (req-tenable-observed-host-3)."""
+        address = out.facts.address(host_fields.get("ip")) if out.facts else None
+        if address is not None:
+            out.edges.append(inventory.edge_to_key(f"{host_ref}:address", "OBSERVED_AT_ADDRESS__tenable", host_ref, facts_module.IP_ADDRESS, address))
+        anchor = {"entity_type": results.HOST, "key": {"instance_key": instance_key, "host_key": host_fields["host_key"]}}
+        out.claims.append({"edge_type": "OBSERVED_AT_ADDRESS__tenable", "anchor": anchor, "direction": "outbound", "read": "partial" if out.drifted else "complete"})
+
+    @staticmethod
+    def _about_facts(ref: str, fields: dict[str, Any], instance_key: str, out: _Instance) -> None:
+        """The port a finding concerns, or its address when it names no port (req-tenable-shared-facts, req-tenable-findings).
+
+        Both edge types are claimed on the finding, so a finding whose host moved to another address loses the old edge.
+        """
+        if out.facts is None:
+            return
+        port = out.facts.port(fields.get("ip"), fields.get("protocol"), fields.get("port"))
+        if port is not None:
+            out.edges.append(inventory.edge_to_key(f"{ref}:port", "ABOUT_PORT__tenable", ref, facts_module.PORT, port))
+        elif fields.get("port") in (None, "", "0"):
+            address = out.facts.address(fields.get("ip"))
+            if address is not None:
+                out.edges.append(inventory.edge_to_key(f"{ref}:address", "ABOUT_ADDRESS__tenable", ref, facts_module.IP_ADDRESS, address))
+        anchor = {"entity_type": results.FINDING, "key": {"instance_key": instance_key, "assertion_key": fields["assertion_key"]}}
+        read = "partial" if out.drifted else "complete"
+        out.claims.extend({"edge_type": edge_type, "anchor": anchor, "direction": "outbound", "read": read} for edge_type in ("ABOUT_PORT__tenable", "ABOUT_ADDRESS__tenable"))
 
     @staticmethod
     def _found_on(open_: dict[tuple[str, str], neutral.Exposure], instance_key: str, out: _Instance) -> dict[str, str]:
@@ -1309,14 +1367,18 @@ def _drop_dangling(out: _Instance, not_read: list[dict[str, str]]) -> None:
     for edge in out.edges:
         target = edge["edge"].get("to_key")
         if target is not None:
-            ident = (target["entity_type"], tuple(sorted((k, str(v)) for k, v in target["key"].items())))
-            if ident not in staged and not store.exists(target["entity_type"], target["key"]):
+            ident = _ident(target["entity_type"], target["key"])
+            if ident not in staged and ident not in out.held and not store.exists(target["entity_type"], target["key"]):
                 dropped[edge["edge"]["edge_type"]] = dropped.get(edge["edge"]["edge_type"], 0) + 1
                 continue
         kept.append(edge)
     out.edges = kept
     for edge_type, count in sorted(dropped.items()):
         not_read.append({"scope": f"edge:{edge_type}", "reason": f"{count} edge(s) left unwritten: the target was not read in this run and is not on the grid"})
+
+
+def _ident(entity_type: str, key: dict[str, Any]) -> tuple[str, tuple[tuple[str, str], ...]]:
+    return entity_type, tuple(sorted((k, str(v)) for k, v in key.items()))
 
 
 def _key_fields(entity_type: str) -> tuple[str, ...]:
