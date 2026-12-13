@@ -238,8 +238,7 @@ def test_the_windows_plugin_is_read_by_the_same_rules():
         (HEADING + f"    - instanceId: {ID}\n" + FAILED + "    - instance-id\n    - kernelId\n", aws_instance_metadata.ITEMS),
         # v1.52 reports the instance ARN under a label nobody has published.
         (HEADING + f"    - instanceId: {ID}\n    - instanceArn: {ARN}\n", aws_instance_metadata.ITEMS_AND_ARN),
-        (HEADING + f"    - arn: {ARN}\n    - region: us-east-1\n", aws_instance_metadata.ARN_ONLY),
-        (HEADING + f"    - instance-arn: arn:aws-us-gov:ec2:us-gov-west-1:123456789012:instance/{ID}\n", aws_instance_metadata.ARN_ONLY),
+        (HEADING + f"    - instance-id: {ID}\n    - instance-arn: arn:aws-us-gov:ec2:us-gov-west-1:123456789012:instance/{ID}\n", aws_instance_metadata.ITEMS_AND_ARN),
         # The source's own layout: a leading newline, items without a trailing blank line.
         (f"\n{HEADING}    - instanceId: {ID}", aws_instance_metadata.ITEMS),
     ],
@@ -253,10 +252,12 @@ def test_the_documented_variants_prove_the_instance_id(text, shape):
 @pytest.mark.parametrize(
     ("text", "why"),
     [
+        # An ARN under an unpublished label only corroborates (AI review on #70, Codex).
+        (HEADING + f"    - arn: {ARN}\n    - region: us-east-1\n", "an instance ARN alone proves nothing"),
         # v1.7 printed item names without values: no value, no proof.
         (HEADING + "    - instance-id\n", "not an item of the expected shape"),
         (HEADING + f"    - instanceId: {ID}\n    - instanceArn: arn:aws:ec2:us-east-1:123456789012:instance/{OTHER_ID}\n", "more than one"),
-        (HEADING + "    - instanceArn: arn:aws:ec2:us-east-1:123456789012:instance/i-XYZ\n", "not an EC2 instance id"),
+        (HEADING + f"    - instanceId: {ID}\n    - instanceArn: arn:aws:ec2:us-east-1:123456789012:instance/i-XYZ\n", "more than one"),
         # An ARN is proof only as the whole value of an item, complete (AI review on #70, Codex).
         (HEADING + f"    - region: us-east-1\n  diagnostic mentions {ARN}\n", "not an item whose value is one complete ARN"),
         (HEADING + f"    - instanceArn: {ARN} trailing\n", "not an item whose value is one complete ARN"),

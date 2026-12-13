@@ -16,8 +16,8 @@ their output matches (req-tenable-instance-metadata-check). From the v1.47 sourc
   collected from the host.
 
 v1.52 (2026-09-28) also reports "the full ARN of EC2 instances" under a label nobody has published, so an
-``arn:aws…:ec2:<region>:<account>:instance/<id>`` value in the retrieved items is read wherever it appears, and must name
-the same id. v1.7 printed item names without values, which proves nothing. 90427 is compiled and its output unpublished;
+``arn:aws…:ec2:<region>:<account>:instance/<id>`` item in the retrieved items must name the same id as the id items, and
+alone proves nothing. v1.7 printed item names without values, which proves nothing. 90427 is compiled and its output unpublished;
 the best guess, per the owner's ruling, is that it reports through the same builder, so it is read by the same strict
 rules and a different shape is simply unproven.
 
@@ -62,7 +62,7 @@ _RETRIEVED = re.compile(r"^[ \t]*It was possible to retrieve the following API i
 _NOT_RETRIEVED = re.compile(r"^[ \t]*The following items could not be retrieved[ \t]*:[ \t]*$", re.MULTILINE)
 
 #: The shapes ``match_shape`` names, by what proved the id.
-ITEMS, ITEMS_AND_ARN, ARN_ONLY = "retrieved items: instance id item", "retrieved items: instance id item and instance ARN", "retrieved items: instance ARN only"
+ITEMS, ITEMS_AND_ARN = "retrieved items: instance id item", "retrieved items: instance id item and instance ARN"
 
 
 def _read(text: str) -> tuple[str, str, str]:
@@ -94,15 +94,17 @@ def _read(text: str) -> tuple[str, str, str]:
         if match is None:
             raise ParseError("a line naming an instance ARN is not an item whose value is one complete ARN")
         arns.append((line.strip(), match.group(2)))
-    if not items and not arns:
-        raise ParseError("no instance id item")
+    if not items:
+        # An ARN under an unpublished label only corroborates an id item: alone, a label nobody has seen (a tag, a
+        # diagnostic) could carry another instance's ARN (AI review on #70, Codex).
+        raise ParseError("no instance id item" + (" (an instance ARN alone proves nothing)" if arns else ""))
     ids = {value for _evidence, value in items + arns}
     if len(ids) != 1:
         raise ParseError("the output names more than one instance id")
     instance_id = ids.pop()
     if not INSTANCE_ID.match(instance_id):
         raise ParseError("the instance id item is not an EC2 instance id")
-    shape = ITEMS_AND_ARN if items and arns else (ITEMS if items else ARN_ONLY)
+    shape = ITEMS_AND_ARN if arns else ITEMS
     return instance_id, (items or arns)[0][0], shape
 
 
