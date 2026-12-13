@@ -155,6 +155,37 @@ class TestAnyPluginsShape:
         for value in ("web01", "payroll", "dc01", "Program Files", "intranet", "2.4.49"):
             assert value not in printed
 
+    def test_values_only_in_the_output_never_reach_the_report(self, secrets, monkeypatch, web_console):
+        # tenable-tap#80 (AI review on #79, round 2, Codex): sentinels stored only in plugin_text, in a labelled value, a
+        # prose word and a value under an unknown label, through the real gather_plugins and plugin_report path.
+        sentinels = ("zq7sentinelpath", "zq7sentinelprose", "zq7sentinelunknown")
+        text = (
+            f"<plugin_output>\n  Path              : /opt/{sentinels[0]}/httpd\n  Installed version : 2.4.49\n"
+            f"  Fixed version     : 2.4.51\n  Reported by       : {sentinels[2]}\n\nThe server {sentinels[1]} answered.\n</plugin_output>"
+        )
+        web_console.views["cumulative"] = [record(plugin="170001", port="0", pluginText=text)]
+        self._families(monkeypatch, web_console)
+        run(monkeypatch, web_console)
+        plugins, seen = check.gather_plugins(["170001"], [])
+        report = check.plugin_report(plugins, seen, "plugins 170001", "0")
+        for sentinel in sentinels:
+            assert sentinel not in report.casefold(), sentinel
+        assert "shape matched today: installed product: 1 install(s), 1 with a path" in report
+
+    def test_the_hosts_identifying_values_are_checked_too(self, secrets, monkeypatch, web_console):
+        # tenable-tap#80 (AI review on #79, round 2, Grok): the observed host's values join the leak check, as in gather().
+        # A 90191 result on the same host proves its EC2 instance id, which only the observed host holds; the check selects
+        # the web-server plugin alone, so that id can reach `seen` only through the host.
+        from tap_plugin.tenable.tests.test_collector_ec2_host import INSTANCE, metadata
+
+        monkeypatch.setattr(Console, "adapter", _with_plugin_routes(Console.adapter, "170001", "90191"))
+        web_console.plugins["90191"] = {"id": "90191", "name": "AWS EC2 Instance Metadata Enumeration", "type": "local", "family": {"id": "2", "name": "Misc."}}
+        web_console.views["cumulative"].append(record(plugin="90191", port="0", cve="", pluginText=metadata()))
+        run(monkeypatch, web_console)
+        _plugins, seen = check.gather_plugins(["170001"], [])
+        assert INSTANCE in seen
+        assert all(INSTANCE not in str(v) for row in TenableFinding.objects.filter(plugin_id="170001") for v in vars(row).values())
+
     def test_a_plugin_id_must_be_digits(self, secrets):
         with pytest.raises(CommandError, match="digits"):
             self._check(_operator("grid.read"), "--plugin", "payroll-db-7")
