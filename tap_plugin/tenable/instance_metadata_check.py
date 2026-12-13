@@ -465,11 +465,13 @@ def gather_plugins(plugin_ids: Iterable[str], families: Iterable[str], instance_
         findings = findings.filter(instance_key=instance_key)
     ids = wanted_ids | {plugin_id for _console, plugin_id in keys}
     seen: set[str] = set()
+    hosts_of: dict[str, set[str]] = {}
     consoles: dict[str, dict[str, PluginOutputs]] = {}
     for row in findings.filter(plugin_id__in=ids).order_by("instance_key", "plugin_id"):
         if row.plugin_id not in wanted_ids and (row.instance_key, row.plugin_id) not in keys:
             continue
         seen.update(str(getattr(row, name)) for name in IDENTIFYING if getattr(row, name, None))
+        hosts_of.setdefault(row.instance_key, set()).add(row.host_key)
         family = family_of.get((row.instance_key, row.plugin_id))
         selected = "a requested family" if family in wanted_families else ("family not read" if family is None else "another family")
         outputs = consoles.setdefault(row.instance_key, {}).setdefault(row.plugin_id, PluginOutputs(selected))
@@ -477,6 +479,12 @@ def gather_plugins(plugin_ids: Iterable[str], families: Iterable[str], instance_
         outputs.results += 1
         outputs.states[row.parse_state or "none"] += 1
         outputs.groups[(row.state, row.parse_state, output_shape(row.plugin_id, family, row.plugin_text, truncated), tuple(skeleton(row.plugin_text)), truncated)] += 1
+    # The observed hosts these results are on: their identifying values too, as ``gather`` reads them (tenable-tap#80).
+    from tap_plugin.tenable.models import TenableObservedHost
+
+    for console, host_keys in hosts_of.items():
+        for host in TenableObservedHost.objects.filter(instance_key=console, host_key__in=host_keys):
+            seen.update(str(getattr(host, name)) for name in IDENTIFYING if getattr(host, name, None))
     return {name: consoles[name] for name in sorted(consoles)}, {v for v in seen if len(v) >= 3}
 
 
