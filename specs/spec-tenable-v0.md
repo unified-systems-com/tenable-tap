@@ -952,7 +952,7 @@ Each finding claims both `ABOUT_PORT__tenable` and `ABOUT_ADDRESS__tenable`, eac
 | ACID | Title | Status | Description | Notes |
 | --- | --- | --- | --- | --- |
 | req-tenable-shared-facts-1 | Network From The Configuration | In Development | Every private address and port fact carries the run configuration's `network_name`, and every public one `Internet`; a finding with a port links its port, one with port `"0"` its address, an observed host its address and a program its port. | Public on `Internet` follows `req-computing-core-ip-6`. |
-| req-tenable-shared-facts-2 | Written Bare, Never Rewritten | In Development | A fact node is created with only its key fields and an existing one is not rewritten. | |
+| req-tenable-shared-facts-2 | Written Bare, Never Rewritten | In Development | A fact node is created with only its key fields (and, for an address, its IP `version`, which `computing_core` would otherwise default to 4 and so get wrong for IPv6), and an existing one is not rewritten. | |
 | req-tenable-shared-facts-3 | Refusals Counted | In Development | An address `computing_core` refuses is counted on the run and its result is still stored. | |
 | req-tenable-shared-facts-4 | No Port Zero | In Development | A result with port `"0"` yields no port fact. | Port 0 marks a host-level result. |
 | req-tenable-shared-facts-5 | MAC Only When Trustworthy | Backlog | An interface edge is written only from a result path the spec lists as carrying the host's own MAC. | Waits for a host-keyed interface design: `computing_core` keys `network_interface` by host and interface name (owner ruling Q90, 4b D2). |

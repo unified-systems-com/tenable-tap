@@ -11,7 +11,8 @@ configuration's ``network_name`` for any other. An address computing_core refuse
 one that is not an address, and a port whose transport or number computing_core does not take, yield no fact and are
 counted once per distinct value (``facts_refused``); the result is still stored.
 
-A fact node is created with its key fields alone when the grid does not hold it, once per run, and one the grid holds
+A fact node is created with its key fields alone (an address also with its IP ``version``, which computing_core would
+otherwise default to 4, wrong for IPv6) when the grid does not hold it, once per run, and one the grid holds
 is named by key and never rewritten (req-tenable-shared-facts-2). Network interfaces are not written: computing_core
 keys an interface by its host, not by MAC, so the MAC edge waits for a host-keyed design (owner ruling Q90, 4b D2).
 Names are spelled here rather than imported, as in ``store``: no tenable module imports computing_core.
@@ -93,7 +94,7 @@ class Facts:
         return {**address, "transport": transport, "port_number": number}
 
     def nodes(self, held_addresses: set[AddressKey], held_ports: set[PortKey]) -> list[dict[str, Any]]:
-        """Envelopes for the facts the grid does not hold, with their key fields only (req-tenable-shared-facts-2)."""
+        """Envelopes for the facts the grid does not hold: key fields, and an address's IP version (req-tenable-shared-facts-2)."""
         out: list[dict[str, Any]] = []
         for number, ((network, address), version) in enumerate(sorted(self.addresses.items())):
             if (network, address) not in held_addresses:
