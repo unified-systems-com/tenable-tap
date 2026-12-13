@@ -528,6 +528,9 @@ The record of which instance was read and what each collection did.
 | `cve_disagreements` | one plugin, several `cve` strings | yes, every repository holding a finding of that plugin | `req-tenable-plugin-7` |
 | `possibly_truncated` | a page at the cap or the record ceiling | yes, that repository | `req-tenable-states-4` |
 | `plugins_not_read` | plugin reads that failed | no | `req-tenable-plugin-4` |
+| `plugin_reads_failed` | plugin reads that did not succeed (HTTP error or no answer) | no | `req-tenable-plugin-9` |
+| `plugin_reads_over_ceiling` | plugin reads that ran past the per-read ceiling | no | `req-tenable-plugin-9` |
+| `plugin_replies_invalid` | plugin replies that failed the plugin schema | no | `req-tenable-plugin-9` |
 | `host_batches_rejected` | host batches of a repository that GRIFT refused | that repository's refused hosts | `req-tenable-layered-batches-5` |
 | `scan_result_details_reused` | finished scan results whose stored scanner edges were kept without a detail read | no | `req-tenable-scan-result-6` |
 | `unknown_format` | repositories of an unknown `dataFormat` | yes, that repository | `req-tenable-probe-6` |
@@ -596,6 +599,7 @@ What Tenable says about the plugin that produced a finding, held once and linked
 | req-tenable-plugin-6 | CVE Refresh Is Independent | Proposed | A changed `cve` string revises the plugin's CVE list and its vulnerability edges even when `pluginModDate` is unchanged, and an unchanged string rewrites nothing; a test covers both. | The CVE string comes from findings, not from the plugin read. |
 | req-tenable-plugin-7 | Disagreement Is Recoverable | Proposed | When findings of one plugin carry different `cve` strings, the scan run records the plugin id, the distinct count and up to ten example assertion keys; the plugin's `cve` holds every CVE id any of the strings names (the most common string's first, each once, joined with ", "), so every variant reaches its vulnerability records and neutral findings; and no repository holding a finding of that plugin resolves anything by absence in that run. Tests cover a plugin whose findings name two different CVEs. | Dropping the variants silently would hide a host-specific CVE set, and with the per-host CVE unknown, absence proves nothing. |
 | req-tenable-plugin-8 | CPE Held Once | Proposed | The plugin's `cpe` is stored on the plugin node and on no finding; a test asserts a finding has no CPE field. | Same reasoning as `-5`. |
+| req-tenable-plugin-9 | Why A Plugin Was Not Read | In Development | A plugin not read records why, as its `read_state`: `read_failed` (`read_detail` the HTTP status, or `no HTTP status`), `ceiling_exceeded`, or `invalid_reply` (`read_detail` the schema path and check that failed, never a value from the reply). The run counts each cause (`plugin_reads_failed`, `plugin_reads_over_ceiling`, `plugin_replies_invalid`) beside `plugins_not_read`, and its report carries the `tenable.plugins_not_read` block (schema `plugins_not_read.schema.json`), naming each unread plugin id with its cause and detail, empty when every plugin was read. An unread plugin is read again on the next run, as every plugin is; there is no retry within a run. Tests cover a failed read, an invalid reply, a ceiling and the empty block. | Owner ruling Q89, 2026-12-13 (TENABLE-3 D1, D3). `not_read` stays valid for plugins stored before the cause was recorded (plugin version 4). D2, reading a finding's own family when its plugin was not read, waits for a recording showing results carry it. |
 
 ### Plugin Families
 ----

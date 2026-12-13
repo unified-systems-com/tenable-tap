@@ -175,8 +175,37 @@ class TestFindings:
         console.views["cumulative"] = [record(plugin="10863")]
         last = run(monkeypatch, console)
         plugin = TenablePlugin.objects.get()
-        assert (plugin.read_state, plugin.name) == ("not_read", "Name of 10863") and last.counters["plugins_not_read"] == 1
+        assert (plugin.read_state, plugin.read_detail, plugin.name) == ("read_failed", "HTTP 404", "Name of 10863") and last.counters["plugins_not_read"] == 1
         assert TenableFinding.objects.count() == 1
+
+    @pytest.mark.spec("req-tenable-plugin-9")
+    def test_each_unread_plugin_is_named_with_its_cause(self, secrets, monkeypatch):
+        # TENABLE-3 (owner ruling Q89, D1): the run says which plugins were not read and why, not only how many.
+        console = Console()
+        console.plugins["2"] = {"id": 2, "name": "an id that is not a string"}
+        console.views["cumulative"] = [record(), record(plugin="10863", port="1"), record(plugin="2", port="2")]
+        last = run(monkeypatch, console)
+        states = {p.plugin_id: (p.read_state, p.read_detail) for p in TenablePlugin.objects.all()}
+        assert states == {"19506": ("read", None), "10863": ("read_failed", "HTTP 404"), "2": ("invalid_reply", "plugin: id: fails 'type'")}
+        assert (last.counters["plugins_not_read"], last.counters["plugin_reads_failed"], last.counters["plugin_replies_invalid"]) == (2, 1, 1)
+        block = last.extensions["tenable.plugins_not_read"]
+        assert block["schema_version"] == "1"
+        assert sorted(block["data"]["plugins"], key=lambda p: p["plugin_id"]) == [
+            {"plugin_id": "10863", "cause": "read_failed", "detail": "HTTP 404"},
+            {"plugin_id": "2", "cause": "invalid_reply", "detail": "plugin: id: fails 'type'"},
+        ]
+
+    @pytest.mark.spec("req-tenable-plugin-9")
+    def test_a_read_past_the_ceiling_is_its_own_cause(self, secrets, monkeypatch):
+        from tap_cares.collectors import CeilingExceeded
+
+        from tap_plugin.tenable.collectors.tenable_collector import collector as collector_module
+
+        assert collector_module._plugin_read(CeilingExceeded("plugin")) == (None, "ceiling_exceeded", None)
+
+    @pytest.mark.spec("req-tenable-plugin-9")
+    def test_every_plugin_read_leaves_the_block_empty(self, secrets, monkeypatch):
+        assert run(monkeypatch, Console()).extensions["tenable.plugins_not_read"]["data"] == {"plugins": []}
 
     @pytest.mark.spec("req-tenable-findings-3")
     def test_an_unkeyable_entry_is_counted_and_blocks_resolution(self, secrets, monkeypatch):

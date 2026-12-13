@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/unified-systems-com/tenable-tap/schemas/plugins_not_read.schema.json",
+  "title": "tenable.plugins_not_read, version 1",
+  "description": "Each plugin whose details this run could not read, with why, on the run report (req-tenable-plugin-9; owner ruling Q89, TENABLE-3 D1). Plugin ids are Tenable's public catalogue numbers; no value from a reply is carried. Empty when every plugin was read.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["plugins"],
+  "properties": {
+    "plugins": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["plugin_id", "cause", "detail"],
+        "properties": {
+          "plugin_id": {"description": "The plugin id as Security Center returned it.", "type": "string"},
+          "cause": {"description": "read_failed: the read did not succeed; ceiling_exceeded: it ran past the per-read ceiling; invalid_reply: the reply failed the plugin schema.", "enum": ["read_failed", "ceiling_exceeded", "invalid_reply"]},
+          "detail": {"description": "The HTTP status of a failed read (or 'no HTTP status'), or the schema path a reply failed at; null for a ceiling.", "type": ["string", "null"]}
+        }
+      }
+    }
+  }
+}

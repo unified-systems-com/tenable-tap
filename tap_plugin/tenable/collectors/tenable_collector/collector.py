@@ -105,6 +105,15 @@ SCOPE_DROPPED_EXTENSION, SCOPE_DROPPED_VERSION = "tenable.scope_dropped", "2"
 #: Every version of the block a report may carry: 2 adds the optional per-group-rule counts (req-tenable-scope-12).
 SCOPE_DROPPED_VERSIONS = ("1", "2")
 SCOPE_DROPPED_SCHEMA = Path(__file__).resolve().parent / "scope_dropped.schema.json"
+#: The run report block naming each plugin not read and why (req-tenable-plugin-9), registered at ready().
+PLUGINS_NOT_READ_EXTENSION, PLUGINS_NOT_READ_VERSION = "tenable.plugins_not_read", "1"
+PLUGINS_NOT_READ_SCHEMA = Path(__file__).resolve().parent / "plugins_not_read.schema.json"
+#: The counter each cause of an unread plugin adds to, beside ``plugins_not_read``.
+_CAUSE_COUNTERS = {
+    results.READ_FAILED: "plugin_reads_failed",
+    results.CEILING_EXCEEDED: "plugin_reads_over_ceiling",
+    results.INVALID_REPLY: "plugin_replies_invalid",
+}
 
 
 class TenableCollectorError(Exception):
@@ -161,10 +170,28 @@ class _Instance:
     partial: dict[str, str] = field(default_factory=dict)
     #: (entity type, field, stored value, full length) of each key value cut to fit its column, warned once each.
     cut: set[tuple[str, str, str, int]] = field(default_factory=set)
+    #: Each plugin this run could not read, with its cause and what is known of it (req-tenable-plugin-9).
+    plugins_not_read: list[dict[str, str | None]] = field(default_factory=list)
     #: The address and port facts this run's results name (req-tenable-shared-facts); set once the network is known.
     facts: facts_module.Facts | None = None
     #: Edge targets by key that this run found on the grid, so dangling-edge checks need not look them up again.
     held: set[tuple[str, tuple[tuple[str, str], ...]]] = field(default_factory=set)
+
+
+def _plugin_read(reply: Any) -> tuple[dict[str, Any] | None, str | None, str | None]:
+    """A plugin detail read as ``(response, cause, detail)``: the response when it was read and valid, else the cause.
+
+    Three causes, told apart (owner ruling Q89, TENABLE-3 D1): the read failed (``detail`` its HTTP status), it ran past
+    the ceiling, or the reply failed the schema (``detail`` the path, never the value).
+    """
+    if isinstance(reply, ReadFailed):
+        return None, results.READ_FAILED, f"HTTP {reply.status}" if reply.status is not None else "no HTTP status"
+    if isinstance(reply, CeilingExceeded):
+        return None, results.CEILING_EXCEEDED, None
+    problem = contract.validate("plugin", reply.response)
+    if problem is not None:
+        return None, results.INVALID_REPLY, problem
+    return reply.response, None, None
 
 
 def _bounded(call: Any, what: str) -> Any:
@@ -568,6 +595,7 @@ class TenableCollector(CollectorBase):
         for name, value in sorted(counters.items()):
             ctx.report.count(name, value)
         ctx.report.extension(SCOPE_DROPPED_EXTENSION, schema_version=SCOPE_DROPPED_VERSION, data=scope_dropped(applied, out))
+        ctx.report.extension(PLUGINS_NOT_READ_EXTENSION, schema_version=PLUGINS_NOT_READ_VERSION, data={"plugins": out.plugins_not_read})
         run_fields = {
             "instance_key": instance_key,
             "run_id": run_id,
@@ -839,19 +867,19 @@ class TenableCollector(CollectorBase):
         plugin_ids = sorted((p for p in names if p and p.isdigit()), key=int)
         replies = self._details.read("plugin", plugin_ids, "plugin")
         for number, (plugin_id, reply) in enumerate(zip(plugin_ids, replies, strict=True)):
-            if isinstance(reply, (ReadFailed, CeilingExceeded)):
-                response = None
-            else:
-                response = reply.response if contract.validate("plugin", reply.response) is None else None
+            response, cause, detail = _plugin_read(reply)
             if response is None:
+                # Each unread plugin is named with its cause on the run report, and counted by cause (req-tenable-plugin-9).
                 counters["plugins_not_read"] = counters.get("plugins_not_read", 0) + 1
+                counters[_CAUSE_COUNTERS[cause]] = counters.get(_CAUSE_COUNTERS[cause], 0) + 1
+                out.plugins_not_read.append({"plugin_id": plugin_id, "cause": cause, "detail": detail})
             seen = cves.get(plugin_id, Counter())
             disagreed = len(seen) > 1
             if disagreed:
                 counters["cve_disagreements"] = counters.get("cve_disagreements", 0) + 1
             # Every variant's CVEs, not the majority's: a host-specific CVE set must not vanish (AI review on #25).
             cve = results.cve_union(seen)
-            fields = results.plugin_fields(response, instance_key, plugin_id, cve, names.get(plugin_id))
+            fields = results.plugin_fields(response, instance_key, plugin_id, cve, names.get(plugin_id), cause, detail)
             # The plugin is keyed as its results are: an id past the column is cut the same way, named and warned.
             key_id = fit_key(plugin_id, KEY_MAX)
             if key_id != plugin_id:

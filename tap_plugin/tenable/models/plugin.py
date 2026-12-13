@@ -54,12 +54,12 @@ class TenablePlugin(TenableNode):
     (req-tenable-plugin-5, -8). The scores, exploit fields and dates describe the plugin too, so
     they are held here once, not on every host's result. Every field is stored as returned. A plugin whose own read failed
     is still written from its results' fields, with every field only that read supplies null and
-    `read_state` set to not_read (req-tenable-plugin-4). The family is an edge, not a column.
+    `read_state` naming why it was not read (req-tenable-plugin-4, -9). The family is an edge, not a column.
 
     Spec: specs/spec-tenable-v0.md (req-tenable-plugin).
     """
 
-    MODEL_VERSION: ClassVar[int] = 3
+    MODEL_VERSION: ClassVar[int] = 4
 
     ENTITY_TYPE: ClassVar[str] = "tenable__tenable_plugin"
     ENTITY_NAME: ClassVar[str] = "Tenable Plugin"
@@ -92,7 +92,9 @@ class TenablePlugin(TenableNode):
         "instance_key": STR,
         "plugin_id": KEY_STR,
         **dict.fromkeys((*_SHORT, *_TEXT), STR_OR_NULL),
-        "read_state": {"type": ["string", "null"], "enum": ["read", "not_read", None]},
+        # not_read is what releases before req-tenable-plugin-9 wrote for every cause; later runs name the cause.
+        "read_state": {"type": ["string", "null"], "enum": ["read", "read_failed", "ceiling_exceeded", "invalid_reply", "not_read", None]},
+        "read_detail": STR_OR_NULL,
     }
     FIELD_VALIDATION_SCHEMA: ClassVar[dict[str, Any]] = validated(FIELD_CRUD_SCHEMA)
     CREATE_REQUIRED: ClassVar[list[str]] = ["instance_key", "plugin_id"]
@@ -143,7 +145,13 @@ class TenablePlugin(TenableNode):
         null=True,
         blank=True,
         default=None,
-        help_text="read when GET /rest/plugin/{id} succeeded; not_read when the plugin was written from its results' fields alone. Null when unobserved.",
+        help_text="read when GET /rest/plugin/{id} succeeded; otherwise why not: read_failed, ceiling_exceeded or invalid_reply (not_read from releases before the cause was recorded). Null when unobserved.",
+    )
+    read_detail = models.TextField(
+        null=True,
+        blank=True,
+        default=None,
+        help_text="What is known of why the plugin was not read: the HTTP status of a failed read, or the schema path a reply failed at, never a reply value. Null when read or unobserved.",
     )
 
     class Meta(TenableNode.Meta):

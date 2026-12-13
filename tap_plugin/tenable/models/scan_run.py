@@ -44,6 +44,9 @@ COUNTER_NAMES = (
     "cve_disagreements",
     "possibly_truncated",
     "plugins_not_read",
+    "plugin_reads_failed",
+    "plugin_reads_over_ceiling",
+    "plugin_replies_invalid",
     "unknown_format",
 )
 
