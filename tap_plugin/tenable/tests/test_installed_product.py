@@ -123,11 +123,37 @@ class TestAnyPluginsShape:
         reader = _operator("grid.read")
         for args in (("--family", "Web Servers"), ("--plugin", "170001")):
             text = self._check(reader, *args)
-            assert "| 170001 | Web Servers | 1 | parsed 1 |" in text
+            assert "| 170001 | " in text and " | 1 | parsed 1 |" in text and "Web Servers" not in text
             assert "shape matched today: installed product: 1 install(s), 1 with a path" in text
             assert "  Path              : <path>" in text and "  Installed version : <version>" in text
             for value in ("/opt/example-app", "2.4.49", "2.4.51", "10.0.0.5", "web01.corp.example"):
                 assert value not in text, value
+
+    def test_a_custom_family_name_is_never_printed(self):
+        # AI review on #79, Codex: a console's family names are its own data, and the operator's argument is too.
+        outputs = check.PluginOutputs("a requested family", 1)
+        outputs.groups[("current", "parsed", "matches", ("  Path : <path>",), False)] = 1
+        text = check.plugin_report({"c": {"1": outputs}}, set(), "1 family by name, not printed", "0")
+        assert "| 1 | a requested family | 1 |" in text
+
+    @pytest.mark.parametrize(
+        ("line", "shown"),
+        [
+            ("  Note              : seen on web01.corp.example by payroll-admin", "  Note              : <text>"),
+            ("  Path              : \\\\dc01\\share\\httpd", "  Path              : <path>"),
+            ("  Path              : C:/Program Files/Example App/httpd", "  Path              : <path>"),
+            ("  Path              : C:\\Program Files\\Example\\httpd", "  Path              : <path>"),
+            ("  URL               : https://intranet.payroll.example/admin", "  URL               : <dotted-name>"),
+            ("  Installed version : 2.4.49-1ubuntu2", "  Installed version : <version>"),
+            ("Note that payroll-db-7 answered from web01.corp.example.", "Note that <word> <word> from <dotted-name>."),
+        ],
+    )
+    def test_a_version_check_value_is_only_ever_its_kind(self, line, shown):
+        # AI review on #79, Grok: every labelled value goes through kind_of, and prose words not on the list are kinds too.
+        (printed,) = check.skeleton(line)
+        assert printed == shown
+        for value in ("web01", "payroll", "dc01", "Program Files", "intranet", "2.4.49"):
+            assert value not in printed
 
     def test_a_plugin_id_must_be_digits(self, secrets):
         with pytest.raises(CommandError, match="digits"):

@@ -61,7 +61,8 @@ class Command(BaseCommand):
             if options["plugin"] or options["family"]:
                 asked = "; ".join(filter(None, (
                     f"plugins {', '.join(options['plugin'])}" if options["plugin"] else "",
-                    f"families {', '.join(options['family'])}" if options["family"] else "",
+                    # Family names are not printed, not even the operator's own (AI review on #79, Codex).
+                    f"{len(options['family'])} famil{'y' if len(options['family']) == 1 else 'ies'} by name, not printed" if options["family"] else "",
                 )))
                 text = check.plugin_report(plugins, seen, asked, _package_version())
             else:

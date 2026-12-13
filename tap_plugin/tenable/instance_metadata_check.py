@@ -71,7 +71,8 @@ WORDS = frozenset(_WORD_LIST.split())
 
 #: A dotted version number with an optional suffix, such as 2.4.49 or 1.1.1f-1ubuntu2 (TENABLE-2).
 _VERSION_TEXT = re.compile(r"^\d+(?:\.\d+)+[0-9A-Za-z.+~_:-]*$")
-_WINDOWS_PATH = re.compile(r"^[A-Za-z]:\\")
+#: A Windows path: a drive letter with either slash, or a UNC share (AI review on #79, Grok).
+_WINDOWS_PATH = re.compile(r"^(?:[A-Za-z]:[\\/]|\\\\)")
 _FIELD_SHAPE = re.compile(r"^[A-Za-z][A-Za-z0-9_]{0,63}$")
 _BULLET = re.compile(r"^(?P<indent>[ \t]*)(?P<bullet>[-*+•])(?P<gap>[ \t]*)(?P<rest>.*)$")
 _PAIR = re.compile(r"^(?P<label>[^:=]{1,64}?)(?P<before>[ \t]*)(?P<sep>[:=])(?P<after>[ \t]*)(?P<value>.*)$")
@@ -423,9 +424,13 @@ def output_shape(plugin_id: str, family: str | None, plugin_text: str | None, tr
 
 @dataclass
 class PluginOutputs:
-    """One plugin's stored results on one console: how many, their parse states, and one group per distinct shape."""
+    """One plugin's stored results on one console: how many, their parse states, and one group per distinct shape.
 
-    family: str | None
+    ``family`` says only how the plugin was selected, never the family's name: a console's family names are its own
+    data, and a custom one could name the customer (AI review on #79, Codex).
+    """
+
+    family: str
     results: int = 0
     states: Counter[str] = field(default_factory=Counter)
     groups: Counter[tuple[Any, ...]] = field(default_factory=Counter)
@@ -466,7 +471,8 @@ def gather_plugins(plugin_ids: Iterable[str], families: Iterable[str], instance_
             continue
         seen.update(str(getattr(row, name)) for name in IDENTIFYING if getattr(row, name, None))
         family = family_of.get((row.instance_key, row.plugin_id))
-        outputs = consoles.setdefault(row.instance_key, {}).setdefault(row.plugin_id, PluginOutputs(family))
+        selected = "a requested family" if family in wanted_families else ("family not read" if family is None else "another family")
+        outputs = consoles.setdefault(row.instance_key, {}).setdefault(row.plugin_id, PluginOutputs(selected))
         truncated = "plugin_text" in (row.truncated_fields or ())
         outputs.results += 1
         outputs.states[row.parse_state or "none"] += 1
@@ -487,7 +493,7 @@ def _plugin_lines(consoles: dict[str, dict[str, PluginOutputs]], asked: str, pac
         out += ["", f"### Console {number}", "", "| Plugin | Family | Results | Parse states |", "| --- | --- | --- | --- |"]
         for plugin_id, outputs in sorted(plugins.items(), key=lambda item: int(item[0]) if item[0].isdigit() else 0):
             states = ", ".join(f"{state} {count}" for state, count in sorted(outputs.states.items()))
-            out.append(f"| {plugin_id} | {outputs.family or 'not read'} | {outputs.results} | {states} |")
+            out.append(f"| {plugin_id} | {outputs.family} | {outputs.results} | {states} |")
         for plugin_id, outputs in sorted(plugins.items(), key=lambda item: int(item[0]) if item[0].isdigit() else 0):
             for index, ((state, parse_state, matched, lines, truncated), count) in enumerate(outputs.groups.most_common(), 1):
                 out += [
