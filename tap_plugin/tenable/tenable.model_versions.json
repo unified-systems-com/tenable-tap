@@ -16739,6 +16739,910 @@
         },
         "fingerprint": "d632cbd023f2e912bfdedf032630446e57d572c080e14601b4f1a13d59baef09",
         "version": 3
+      },
+      {
+        "definition": {
+          "constraints": [],
+          "edge_rules": {
+            "inbound": [
+              {
+                "edges": [
+                  {
+                    "type": "ABOUT_PLUGIN__tenable"
+                  }
+                ],
+                "nodes": [
+                  {
+                    "type": "tenable__tenable_finding"
+                  },
+                  {
+                    "type": "tenable__tenable_compliance_result"
+                  }
+                ]
+              },
+              {
+                "edges": [
+                  {
+                    "type": "COVERS_PLUGIN__tenable"
+                  }
+                ],
+                "nodes": [
+                  {
+                    "type": "tenable__tenable_accept_risk_rule"
+                  },
+                  {
+                    "type": "tenable__tenable_recast_risk_rule"
+                  }
+                ]
+              }
+            ],
+            "outbound": [
+              {
+                "edges": [
+                  {
+                    "type": "ABOUT_VULNERABILITY__tenable"
+                  }
+                ],
+                "nodes": [
+                  {
+                    "type": "compliance_core__compliance_vulnerability"
+                  }
+                ]
+              },
+              {
+                "edges": [
+                  {
+                    "type": "IN_PLUGIN_FAMILY__tenable"
+                  }
+                ],
+                "nodes": [
+                  {
+                    "type": "tenable__tenable_plugin_family"
+                  }
+                ]
+              }
+            ]
+          },
+          "event_time": {
+            "field": "plugin_pub_date",
+            "kind": "published",
+            "reader": "tap_plugin.tenable.event_time:from_tenable_epoch",
+            "shape": "moment"
+          },
+          "fields": {
+            "agent": {
+              "null": true,
+              "type": "TextField"
+            },
+            "base_score": {
+              "null": true,
+              "type": "TextField"
+            },
+            "check_type": {
+              "null": true,
+              "type": "TextField"
+            },
+            "cpe": {
+              "null": true,
+              "type": "TextField"
+            },
+            "cve": {
+              "null": true,
+              "type": "TextField"
+            },
+            "cvss_v3_base_score": {
+              "null": true,
+              "type": "TextField"
+            },
+            "cvss_v3_temporal_score": {
+              "null": true,
+              "type": "TextField"
+            },
+            "cvss_v3_vector": {
+              "null": true,
+              "type": "TextField"
+            },
+            "cvss_v4_base_score": {
+              "null": true,
+              "type": "TextField"
+            },
+            "cvss_v4_vector": {
+              "null": true,
+              "type": "TextField"
+            },
+            "cvss_vector": {
+              "null": true,
+              "type": "TextField"
+            },
+            "dependencies": {
+              "null": true,
+              "type": "TextField"
+            },
+            "description": {
+              "null": true,
+              "type": "TextField"
+            },
+            "epss_score": {
+              "null": true,
+              "type": "TextField"
+            },
+            "exploit_available": {
+              "null": true,
+              "type": "TextField"
+            },
+            "exploit_ease": {
+              "null": true,
+              "type": "TextField"
+            },
+            "exploit_frameworks": {
+              "null": true,
+              "type": "TextField"
+            },
+            "id": {
+              "null": false,
+              "primary_key": true,
+              "type": "BigAutoField"
+            },
+            "instance_key": {
+              "max_length": 1024,
+              "null": false,
+              "type": "CharField"
+            },
+            "modified_time": {
+              "null": true,
+              "type": "TextField"
+            },
+            "name": {
+              "null": true,
+              "type": "TextField"
+            },
+            "patch_pub_date": {
+              "null": true,
+              "type": "TextField"
+            },
+            "plugin_id": {
+              "null": false,
+              "type": "TextField"
+            },
+            "plugin_mod_date": {
+              "null": true,
+              "type": "TextField"
+            },
+            "plugin_pub_date": {
+              "null": true,
+              "type": "TextField"
+            },
+            "plugin_type": {
+              "null": true,
+              "type": "TextField"
+            },
+            "read_detail": {
+              "null": true,
+              "type": "TextField"
+            },
+            "read_state": {
+              "max_length": 16,
+              "null": true,
+              "type": "CharField"
+            },
+            "required_ports": {
+              "null": true,
+              "type": "TextField"
+            },
+            "required_udp_ports": {
+              "null": true,
+              "type": "TextField"
+            },
+            "risk_factor": {
+              "null": true,
+              "type": "TextField"
+            },
+            "see_also": {
+              "null": true,
+              "type": "TextField"
+            },
+            "seol_date": {
+              "null": true,
+              "type": "TextField"
+            },
+            "solution": {
+              "null": true,
+              "type": "TextField"
+            },
+            "stig_severity": {
+              "null": true,
+              "type": "TextField"
+            },
+            "synopsis": {
+              "null": true,
+              "type": "TextField"
+            },
+            "temporal_score": {
+              "null": true,
+              "type": "TextField"
+            },
+            "truncated_fields": {
+              "null": true,
+              "type": "JSONField"
+            },
+            "version": {
+              "null": true,
+              "type": "TextField"
+            },
+            "vpr_context": {
+              "null": true,
+              "type": "TextField"
+            },
+            "vpr_score": {
+              "null": true,
+              "type": "TextField"
+            },
+            "vuln_pub_date": {
+              "null": true,
+              "type": "TextField"
+            },
+            "xrefs": {
+              "null": true,
+              "type": "TextField"
+            }
+          },
+          "key": [
+            "instance_key",
+            "plugin_id"
+          ],
+          "service_schema": {
+            "create_required": [
+              "instance_key",
+              "plugin_id"
+            ],
+            "fields": {
+              "agent": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "base_score": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "check_type": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "cpe": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "cve": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "cvss_v3_base_score": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "cvss_v3_temporal_score": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "cvss_v3_vector": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "cvss_v4_base_score": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "cvss_v4_vector": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "cvss_vector": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "dependencies": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "description": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "epss_score": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "exploit_available": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "exploit_ease": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "exploit_frameworks": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "instance_key": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "modified_time": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "patch_pub_date": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "plugin_id": {
+                "maxLength": 194,
+                "minLength": 1,
+                "type": "string"
+              },
+              "plugin_mod_date": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "plugin_pub_date": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "plugin_type": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "read_detail": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "read_state": {
+                "enum": [
+                  "read",
+                  "read_failed",
+                  "ceiling_exceeded",
+                  "invalid_reply",
+                  "not_read",
+                  null
+                ],
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "required_ports": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "required_udp_ports": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "risk_factor": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "see_also": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "seol_date": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "solution": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "stig_severity": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "synopsis": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "temporal_score": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "truncated_fields": {
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "version": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "vpr_context": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "vpr_score": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "vuln_pub_date": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "xrefs": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "validation": {
+              "agent": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "base_score": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "check_type": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "cpe": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "cve": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "cvss_v3_base_score": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "cvss_v3_temporal_score": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "cvss_v3_vector": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "cvss_v4_base_score": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "cvss_v4_vector": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "cvss_vector": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "dependencies": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "description": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "epss_score": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "exploit_available": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "exploit_ease": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "exploit_frameworks": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "instance_key": {
+                "schema": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "validation": "jsonschema"
+              },
+              "modified_time": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "name": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "patch_pub_date": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "plugin_id": {
+                "schema": {
+                  "maxLength": 194,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "validation": "jsonschema"
+              },
+              "plugin_mod_date": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "plugin_pub_date": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "plugin_type": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "read_detail": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "read_state": {
+                "schema": {
+                  "enum": [
+                    "read",
+                    "read_failed",
+                    "ceiling_exceeded",
+                    "invalid_reply",
+                    "not_read",
+                    null
+                  ],
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "required_ports": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "required_udp_ports": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "risk_factor": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "see_also": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "seol_date": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "solution": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "stig_severity": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "synopsis": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "temporal_score": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "truncated_fields": {
+                "schema": {
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "version": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "vpr_context": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "vpr_score": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "vuln_pub_date": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "xrefs": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              }
+            }
+          }
+        },
+        "fingerprint": "b71a9ceee2892721e1af27bcdaf46873854978610fcbddcd08b599f559c463fb",
+        "version": 4
       }
     ],
     "tenable__tenable_plugin_family": [

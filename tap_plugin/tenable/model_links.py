@@ -90,10 +90,17 @@ def _observed_host() -> TypeLinks:
     return TypeLinks({**_keys_widened().links, 5: Step(_same)})
 
 
+def _plugin() -> TypeLinks:
+    """Version 4: ``read_state`` names why a plugin was not read (read_failed, ceiling_exceeded, invalid_reply) and
+    ``read_detail`` what is known of it (req-tenable-plugin-9). A version-3 record carries over unchanged: its
+    ``not_read`` stays valid, and the new field is unobserved."""
+    return TypeLinks({2: _widened(), 3: _widened(), 4: Step(_same)})
+
+
 LINKS: dict[str, TypeLinks] = {
     "tenable__tenable_security_center": _console(),
     **{f"tenable__tenable_{slug}": _keys_widened() for slug in _KEYED},
     "tenable__tenable_observed_host": _observed_host(),
     "tenable__tenable_scan_run": TypeLinks({2: Step(_scan_run_2, drops=_SCAN_RUN_STATUS, tightens_edges=_RUN_EDGES), 3: _widened()}),
-    "tenable__tenable_plugin": TypeLinks({2: _widened(), 3: _widened()}),
+    "tenable__tenable_plugin": _plugin(),
 }

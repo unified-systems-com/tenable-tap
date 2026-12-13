@@ -238,15 +238,25 @@ def aged_out(last_seen: str | None, days: int | None, now: float) -> bool:
     return now - int(last_seen) > days * 86400
 
 
-def plugin_fields(response: Any, instance_key: str, plugin_id: str, cve: str | None, name_hint: str | None) -> dict[str, Any]:
-    """A plugin node's fields from its read, or from its findings' fields alone when the read failed (req-tenable-plugin-4)."""
+#: Why a plugin was not read, as ``read_state`` stores it (req-tenable-plugin-9; owner ruling Q89, TENABLE-3 D1).
+READ_FAILED, CEILING_EXCEEDED, INVALID_REPLY = "read_failed", "ceiling_exceeded", "invalid_reply"
+
+
+def plugin_fields(
+    response: Any, instance_key: str, plugin_id: str, cve: str | None, name_hint: str | None, cause: str | None = None, detail: str | None = None
+) -> dict[str, Any]:
+    """A plugin node's fields from its read, or from its findings' fields alone when the read failed (req-tenable-plugin-4).
+
+    An unread plugin's ``read_state`` names the cause and ``read_detail`` what is known of it: the HTTP status of a failed
+    read, or the path a reply failed the schema at, never a value from the reply (req-tenable-plugin-9).
+    """
     fields: dict[str, Any] = {"instance_key": instance_key, "plugin_id": plugin_id, "cve": cve}
     if isinstance(response, dict):
         for ours, theirs in PLUGIN_FIELDS.items():
             fields[ours] = inventory.as_returned(response.get(theirs))
-        fields["read_state"] = "read"
+        fields.update(read_state="read", read_detail=None)
     else:
-        fields.update(dict.fromkeys(PLUGIN_FIELDS), name=name_hint, read_state="not_read")
+        fields.update(dict.fromkeys(PLUGIN_FIELDS), name=name_hint, read_state=cause or READ_FAILED, read_detail=detail)
     return fields
 
 
