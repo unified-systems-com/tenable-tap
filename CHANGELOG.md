@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.3.14](https://github.com/unified-systems-com/tenable-tap/compare/v0.3.13...v0.3.14) (2026-12-13)
+
+
+### Features
+
+* field check for the instance-metadata parser, safe to paste into an issue ([a8224a0](https://github.com/unified-systems-com/tenable-tap/commit/a8224a03a14b3bc4dd0f03a3723d44ee0e71b899))
+* instance-metadata variants, 90427, and a field check safe to paste into an issue ([22c5813](https://github.com/unified-systems-com/tenable-tap/commit/22c5813efb6f1123b5b5bf419da988398631bb34))
+* read the documented 90191 variants and 90427 by the same rules ([a670ff6](https://github.com/unified-systems-com/tenable-tap/commit/a670ff653dc946dff1d2c6aef140500ff76f6712))
+
+
+### Bug Fixes
+
+* an instance ARN only corroborates an instance id item ([577d696](https://github.com/unified-systems-com/tenable-tap/commit/577d6963bbb6ae3631061fb99525661915fe6800))
+* an instance ARN proves the id only as a complete item value ([0fedecb](https://github.com/unified-systems-com/tenable-tap/commit/0fedecb2c67600474f2e3d00039f8abd462a9605))
+* the field check prints only known hostUniqueness names ([cd99ee8](https://github.com/unified-systems-com/tenable-tap/commit/cd99ee86c9cbf3ede37b99f2cffd4b4496a738ee))
+* the field check's leak refusal ignores case ([76c03b8](https://github.com/unified-systems-com/tenable-tap/commit/76c03b855a1c65d6c1fd68a8bd63ff8d085b84eb))
+
 ## [0.3.13](https://github.com/unified-systems-com/tenable-tap/compare/v0.3.12...v0.3.13) (2026-12-12)
 
 
