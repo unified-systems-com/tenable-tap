@@ -201,6 +201,14 @@ def field_names(text: Iterable[str]) -> list[str]:
     return [name if _FIELD_SHAPE.match(name) else "<not a field name>" for name in text]
 
 
+def uniqueness_names(value: str | None) -> list[str]:
+    """Each hostUniqueness name that is a known Security Center host field, else one placeholder (AI review on #70, round 4)."""
+    from tap_plugin.tenable.identity import HOST_UNIQUENESS_COLUMNS
+
+    names = [n.strip() for n in (value or "").split(",") if n.strip()]
+    return [name if name in HOST_UNIQUENESS_COLUMNS else "<other field name>" for name in names]
+
+
 def plugin_version(value: str | None) -> str:
     if value is None:
         return "not stored"
@@ -262,7 +270,7 @@ def _output(row: Any, versions: dict[tuple[str, str], str | None]) -> Output:
     names = _finding_fields()
     present = sorted(theirs for ours, theirs in names.items() if getattr(row, ours, None) not in (None, ""))
     truncated = tuple(field_names(row.truncated_fields or ()))
-    uniqueness = tuple(field_names(n.strip() for n in (row.host_uniqueness or "").split(",") if n.strip()))
+    uniqueness = tuple(uniqueness_names(row.host_uniqueness))
     return Output(
         plugin_id=row.plugin_id,
         state=row.state,

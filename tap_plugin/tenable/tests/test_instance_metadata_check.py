@@ -107,6 +107,17 @@ class TestNothingIdentifyingIsPrinted:
         with pytest.raises(check.Leak):
             check.report([console], {"host"}, "0")
 
+    def test_a_hostuniqueness_name_is_printed_only_when_known(self):
+        # AI review on #70, round 4: a name shaped like a field name could still be a tenant's own word.
+        from types import SimpleNamespace
+
+        from tap_plugin.tenable.collectors.tenable_collector.results import FINDING_FIELDS
+
+        row = SimpleNamespace(**{**dict.fromkeys(FINDING_FIELDS), "instance_key": "sc", "plugin_id": "90191", "state": "current", "parse_state": "parsed",
+                              "plugin_text": None, "truncated_fields": None, "host_uniqueness": "repositoryID,customerAlpha,uuid"})
+        output = check._output(row, {})
+        assert output.host_uniqueness == ("repositoryID", "<other field name>", "uuid")
+
     @pytest.mark.parametrize("value", SECRETS_IN_TEXT)
     def test_each_value_is_replaced_by_its_kind(self, value):
         assert value not in "\n".join(check.skeleton(f"    - instanceId: {value}\n  seen {value} here\n"))
