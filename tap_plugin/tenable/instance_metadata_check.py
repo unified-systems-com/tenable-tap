@@ -51,6 +51,8 @@ LABELS = frozenset(
         # Spellings public examples and plugin sources show.
         "Instance ID", "Account ID", "Region", "Availability Zone", "Instance Type", "Image ID", "Private IP",
         "Hostname", "Local Hostname", "Local IPv4", "Public IPv4", "MAC", "VPC ID", "Subnet ID",
+        # The labelled form of Tenable's version checks (TENABLE-2), for --plugin and --family.
+        "Path", "Installed version", "Fixed version", "URL", "Version source", "Version", "Note",
     }
 )
 
@@ -67,6 +69,10 @@ _WORD_LIST = """
     """
 WORDS = frozenset(_WORD_LIST.split())
 
+#: A dotted version number with an optional suffix, such as 2.4.49 or 1.1.1f-1ubuntu2 (TENABLE-2).
+_VERSION_TEXT = re.compile(r"^\d+(?:\.\d+)+[0-9A-Za-z.+~_:-]*$")
+#: A Windows path: a drive letter with either slash, or a UNC share (AI review on #79, Grok).
+_WINDOWS_PATH = re.compile(r"^(?:[A-Za-z]:[\\/]|\\\\)")
 _FIELD_SHAPE = re.compile(r"^[A-Za-z][A-Za-z0-9_]{0,63}$")
 _BULLET = re.compile(r"^(?P<indent>[ \t]*)(?P<bullet>[-*+•])(?P<gap>[ \t]*)(?P<rest>.*)$")
 _PAIR = re.compile(r"^(?P<label>[^:=]{1,64}?)(?P<before>[ \t]*)(?P<sep>[:=])(?P<after>[ \t]*)(?P<value>.*)$")
@@ -132,6 +138,10 @@ def kind_of(value: str) -> str:
         return "<date>"
     if _NUMBER.match(text):
         return "<number>"
+    if _VERSION_TEXT.match(text):
+        return "<version>"
+    if text.startswith("/") or _WINDOWS_PATH.match(text):
+        return "<path>"
     if text[0] in "{[":
         return "<json>"
     if "." in text and " " not in text:
@@ -385,6 +395,125 @@ def report(consoles: list[Console], seen: set[str], package_version: str) -> str
     """The Markdown report, safe to paste into a GitHub issue as it is (req-tenable-instance-metadata-check-1)."""
     text = "\n".join(_lines(consoles, package_version)) + "\n"
     # Case-folded: a kept word may carry an identifier in another capitalization (AI review on #70, Codex).
+    folded = text.casefold()
+    found = [value for value in seen if value.casefold() in folded]
+    if found:
+        raise Leak(f"the report would print {len(found)} identifying value(s); nothing was printed")
+    return text
+
+
+# --- Any plugin's stored output, for --plugin and --family (owner ruling Q90, TENABLE-2 D5) ---------------------------
+
+
+def output_shape(plugin_id: str, family: str | None, plugin_text: str | None, truncated: bool) -> str:
+    """Which shape the registered parser reads today, or why none does; a parser without ``match_shape`` says only whether it reads it."""
+    if truncated:
+        return "no match: output cut at the size limit"
+    module = parsers.registry().find(plugin_id, family)
+    if module is None:
+        return "no parser for this plugin"
+    text = parsers.unwrap(plugin_text)
+    if hasattr(module, "match_shape"):
+        return module.match_shape(text)
+    try:
+        module.parse({"plugin_id": plugin_id, "plugin_text": text, "cpe": None, "port": None, "protocol": None})
+    except Exception:  # noqa: BLE001 — any failure is a no-match here, as in the collector (req-tenable-parsers-7)
+        return "no match"
+    return "matches"
+
+
+@dataclass
+class PluginOutputs:
+    """One plugin's stored results on one console: how many, their parse states, and one group per distinct shape.
+
+    ``family`` says only how the plugin was selected, never the family's name: a console's family names are its own
+    data, and a custom one could name the customer (AI review on #79, Codex).
+    """
+
+    family: str
+    results: int = 0
+    states: Counter[str] = field(default_factory=Counter)
+    groups: Counter[tuple[Any, ...]] = field(default_factory=Counter)
+
+
+def _family_names(instance_key: str | None) -> dict[tuple[str, str], str]:
+    """``{(instance_key, plugin_id): family name}`` from each plugin's live ``IN_PLUGIN_FAMILY__tenable`` edge."""
+    from tap_grid.models import Edge
+
+    from tap_plugin.tenable.models import TenablePlugin
+    from tap_plugin.tenable.models.plugin_family import TenablePluginFamily
+
+    plugins = TenablePlugin.objects.all()
+    families = TenablePluginFamily.objects.all()
+    if instance_key is not None:
+        plugins, families = plugins.filter(instance_key=instance_key), families.filter(instance_key=instance_key)
+    by_entity = {str(p.entity_id): (p.instance_key, p.plugin_id) for p in plugins}
+    names = {str(f.entity_id): f.name for f in families}
+    edges = Edge.objects.filter(edge_type="IN_PLUGIN_FAMILY__tenable", entity__deleted_at__isnull=True, from_entity_id__in=list(by_entity))
+    return {by_entity[str(a)]: names[str(b)] for a, b in edges.values_list("from_entity_id", "to_entity_id") if str(b) in names and names[str(b)]}
+
+
+def gather_plugins(plugin_ids: Iterable[str], families: Iterable[str], instance_key: str | None = None) -> tuple[dict[str, dict[str, PluginOutputs]], set[str]]:
+    """Each console's stored results of the named plugins and of every plugin in the named families, grouped by shape."""
+    from tap_plugin.tenable.models import TenableFinding
+
+    wanted_ids, wanted_families = set(plugin_ids), set(families)
+    family_of = _family_names(instance_key)
+    keys = {key for key, name in family_of.items() if name in wanted_families}
+    findings = TenableFinding.objects.all()
+    if instance_key is not None:
+        findings = findings.filter(instance_key=instance_key)
+    ids = wanted_ids | {plugin_id for _console, plugin_id in keys}
+    seen: set[str] = set()
+    consoles: dict[str, dict[str, PluginOutputs]] = {}
+    for row in findings.filter(plugin_id__in=ids).order_by("instance_key", "plugin_id"):
+        if row.plugin_id not in wanted_ids and (row.instance_key, row.plugin_id) not in keys:
+            continue
+        seen.update(str(getattr(row, name)) for name in IDENTIFYING if getattr(row, name, None))
+        family = family_of.get((row.instance_key, row.plugin_id))
+        selected = "a requested family" if family in wanted_families else ("family not read" if family is None else "another family")
+        outputs = consoles.setdefault(row.instance_key, {}).setdefault(row.plugin_id, PluginOutputs(selected))
+        truncated = "plugin_text" in (row.truncated_fields or ())
+        outputs.results += 1
+        outputs.states[row.parse_state or "none"] += 1
+        outputs.groups[(row.state, row.parse_state, output_shape(row.plugin_id, family, row.plugin_text, truncated), tuple(skeleton(row.plugin_text)), truncated)] += 1
+    return {name: consoles[name] for name in sorted(consoles)}, {v for v in seen if len(v) >= 3}
+
+
+def _plugin_lines(consoles: dict[str, dict[str, PluginOutputs]], asked: str, package_version: str) -> list[str]:
+    out = [
+        "## tenable-tap plugin output check",
+        "",
+        f"tenable-tap {package_version}; {asked}.",
+        "Every value is a placeholder naming its kind; consoles are numbered, never named.",
+    ]
+    if not consoles:
+        out += ["", "No stored results of these plugins. Run the collector first, or check the plugin ids and family names."]
+    for number, plugins in enumerate(consoles.values(), 1):
+        out += ["", f"### Console {number}", "", "| Plugin | Family | Results | Parse states |", "| --- | --- | --- | --- |"]
+        for plugin_id, outputs in sorted(plugins.items(), key=lambda item: int(item[0]) if item[0].isdigit() else 0):
+            states = ", ".join(f"{state} {count}" for state, count in sorted(outputs.states.items()))
+            out.append(f"| {plugin_id} | {outputs.family} | {outputs.results} | {states} |")
+        for plugin_id, outputs in sorted(plugins.items(), key=lambda item: int(item[0]) if item[0].isdigit() else 0):
+            for index, ((state, parse_state, matched, lines, truncated), count) in enumerate(outputs.groups.most_common(), 1):
+                out += [
+                    "",
+                    f"#### Plugin {plugin_id}, shape group {index}: {count} result{'s' if count != 1 else ''}",
+                    "",
+                    f"- state {state}, stored parse state {parse_state or 'none'}",
+                    f"- shape matched today: {matched}",
+                    f"- output cut at the size limit: {'yes' if truncated else 'no'}",
+                    "",
+                    "```text",
+                    *lines,
+                    "```",
+                ]
+    return out
+
+
+def plugin_report(consoles: dict[str, dict[str, PluginOutputs]], seen: set[str], asked: str, package_version: str) -> str:
+    """The plugin output report, refused like ``report`` if any identifying value it read would appear."""
+    text = "\n".join(_plugin_lines(consoles, asked, package_version)) + "\n"
     folded = text.casefold()
     found = [value for value in seen if value.casefold() in folded]
     if found:
