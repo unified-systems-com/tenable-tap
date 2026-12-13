@@ -182,7 +182,7 @@ class TestAnyPluginsShape:
         web_console.plugins["90191"] = {"id": "90191", "name": "AWS EC2 Instance Metadata Enumeration", "type": "local", "family": {"id": "2", "name": "Misc."}}
         web_console.views["cumulative"].append(record(plugin="90191", port="0", cve="", pluginText=metadata()))
         run(monkeypatch, web_console)
-        plugins, seen = check.gather_plugins(["170001"], [])
+        _plugins, seen = check.gather_plugins(["170001"], [])
         assert INSTANCE in seen
         assert all(INSTANCE not in str(v) for row in TenableFinding.objects.filter(plugin_id="170001") for v in vars(row).values())
 
