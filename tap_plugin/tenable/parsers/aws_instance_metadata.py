@@ -38,7 +38,7 @@ from typing import Any
 from tap_plugin.tenable.parsers import InstanceObservation, ParseError
 
 PLUGIN_IDS = ("90191", "90427")
-PARSER_VERSION = "2"
+PARSER_VERSION = "3"
 
 #: The pattern ``identity.EC2_INSTANCE_ID_PATTERN`` holds; repeated because a parser imports nothing outside the
 #: parsers package (req-tenable-parsers-4). A test asserts the two agree.
@@ -52,9 +52,12 @@ _FAILED_ITEM = re.compile(r"[ \t]*-[ \t]*(?:instanceId|instance-id)[ \t]*")
 #: Any line naming an EC2 instance ARN, however malformed: each one must also be an item whose whole value is one complete
 #: ARN (``_ARN_ITEM``), so an ARN in prose or a diagnostic is never proof (AI review on #70, Codex).
 _ARN = re.compile(r"^.*arn:aws[a-z-]*:ec2:.*$", re.MULTILINE)
-#: A retrieved item whose value is a complete instance ARN: partition, region, 12-digit account, then the id, checked
-#: against ``INSTANCE_ID``. The label is not published (v1.52), so any item label is accepted.
-_ARN_ITEM = re.compile(r"[ \t]*-[ \t]*[A-Za-z][A-Za-z-]{0,63}[ \t]*:[ \t]*(arn:aws(?:-[a-z]+)*:ec2:[a-z]{2}(?:-[a-z]+)+-\d+:\d{12}:instance/(\S*))[ \t]*")
+#: An item: a bullet, a label of up to 64 characters holding no colon, then its value. The ARN's label is not published
+#: (v1.52), and the one a live console prints is neither letters nor hyphens only (field check, A27, 2026-12-13), so any
+#: label is accepted; only the value is checked.
+_ANY_ITEM = re.compile(r"[ \t]*-[ \t]*[^\s:][^:\n]{0,63}?[ \t]*:[ \t]*(\S+)[ \t]*")
+#: A complete instance ARN: partition, region, 12-digit account, then the id, checked against ``INSTANCE_ID``.
+_ARN_VALUE = re.compile(r"arn:aws(?:-[a-z]+)*:ec2:[a-z]{2}(?:-[a-z]+)+-\d+:\d{12}:instance/(\S*)")
 _PROXY = re.compile(r"appears to be from a proxy", re.IGNORECASE)
 #: The heading the plugin writes before the items it retrieved; an item is read only after it, so a bullet elsewhere in
 #: the output (a diagnostic, a changed shape) never counts as proof (AI review on #64, round 3).
@@ -90,10 +93,14 @@ def _read(text: str) -> tuple[str, str, str]:
         items.append((line.strip(), match.group(2)))
     arns = []
     for line in _ARN.findall(text, heading.end(), end):
-        match = _ARN_ITEM.fullmatch(line)
-        if match is None:
-            raise ParseError("a line naming an instance ARN is not an item whose value is one complete ARN")
-        arns.append((line.strip(), match.group(2)))
+        item = _ANY_ITEM.fullmatch(line)
+        if item is None:
+            raise ParseError("a line naming an instance ARN is not an item")
+        value = _ARN_VALUE.fullmatch(item.group(1))
+        if value is None:
+            raise ParseError("an instance ARN item's value is not one complete ARN")
+        # The ARN's id joins the id items' ids: one that disagrees is a conflict, and the host proves nothing.
+        arns.append((line.strip(), value.group(1)))
     if not items:
         # An ARN under an unpublished label only corroborates an id item: alone, a label nobody has seen (a tag, a
         # diagnostic) could carry another instance's ARN (AI review on #70, Codex).

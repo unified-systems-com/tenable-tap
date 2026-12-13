@@ -1,22 +1,39 @@
-# fixture-evidence: documented (reconstructed from the published NASL source of plugin 90191, enumerate_aws_ami_nix.nasl v1.47, which builds the report; no real output of 90191 or 90427 is public, searched again 2026-12-12; unverified against a live console; TODO(tenable-tap#60) replace with output the field check, req-tenable-instance-metadata-check, shows matches). Values are placeholders.
+# fixture-evidence: observed (shape only: the structure the field check printed for plugin 90191 on 20 agent hosts of one Security Center, tenable 0.3.14, 2026-12-13, A27; every value here is synthetic in the kind the check named. The first item's label printed only as <label:other>, so "Instance ARN" stands in for it; the three <label:kebab-case> labels and two <label:kebab-case> numbers are stand-ins too.)
 <plugin_output>
 
   It was possible to retrieve the following API items :
 
+    - Instance ARN: arn:aws:ec2:us-east-1:123456789012:instance/i-0123456789abcdef0
     - accountId: 123456789012
     - architecture: x86_64
     - availabilityZone: us-east-1a
+    - billingProducts: None
+    - devpayProductCodes: None
+    - marketplaceProductCodes: None
     - imageId: ami-0123456789abcdef0
     - instanceId: i-0123456789abcdef0
     - instanceType: t3.medium
+    - kernelId: None
+    - pendingTime: 2026-11-01T00:00:00Z
     - privateIp: 10.0.0.1
+    - ramdiskId: None
     - region: us-east-1
     - version: 2017-09-30
+    - instance-id: i-0123456789abcdef0
+    - hostname: ip-10-0-0-1.ec2.internal
+    - local-ipv4: 10.0.0.1
+    - local-hostname: ip-10-0-0-1.ec2.internal
+    - ami-id: ami-0123456789abcdef0
     - mac: 0a:00:00:00:00:01
+    - stand-in-one: none
+    - stand-in-two: spot
+    - stand-in-three: default
+    - stand-in-four: 0
+    - stand-in-five: 1
     - vpc-id: vpc-0123456789abcdef0
 
   The following items could not be retrieved :
 
-    - kernelId
-    - ramdiskId
+    - public-hostname
+    - public-ipv4
 </plugin_output>
