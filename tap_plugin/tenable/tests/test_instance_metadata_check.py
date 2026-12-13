@@ -102,6 +102,10 @@ class TestNothingIdentifyingIsPrinted:
         with pytest.raises(check.Leak) as refused:
             check.report([console], {"payroll-db-7"}, "0")
         assert "payroll-db-7" not in str(refused.value)
+        # A kept word in another capitalization is still the value (AI review on #70, Codex).
+        console.examples[("k",)] = (True, True, (check.Output("90191", "current", "parsed", "x", ("  HOST answered",), (), (), (), "1.47"),))
+        with pytest.raises(check.Leak):
+            check.report([console], {"host"}, "0")
 
     @pytest.mark.parametrize("value", SECRETS_IN_TEXT)
     def test_each_value_is_replaced_by_its_kind(self, value):

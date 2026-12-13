@@ -376,7 +376,9 @@ class Leak(Exception):
 def report(consoles: list[Console], seen: set[str], package_version: str) -> str:
     """The Markdown report, safe to paste into a GitHub issue as it is (req-tenable-instance-metadata-check-1)."""
     text = "\n".join(_lines(consoles, package_version)) + "\n"
-    found = [value for value in seen if value in text]
+    # Case-folded: a kept word may carry an identifier in another capitalization (AI review on #70, Codex).
+    folded = text.casefold()
+    found = [value for value in seen if value.casefold() in folded]
     if found:
         raise Leak(f"the report would print {len(found)} identifying value(s); nothing was printed")
     return text
