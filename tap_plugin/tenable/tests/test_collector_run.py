@@ -297,6 +297,26 @@ class TestNarrowedAndWithdrawn:
         assert set(TenableScanZone.objects.values_list("state", flat=True)) == {"current"}
         assert "INVENTORY_NOT_READ" in codes(collector)
 
+    @pytest.mark.spec("req-tenable-scanners-zones-6")
+    def test_a_list_refused_to_the_credential_does_not_end_the_console_partial(self, secrets, monkeypatch):
+        # TENABLE-5 (owner ruling Q89, D1): a refused optional list is not visible, like the narrowed view, not a gap.
+        instance = Instance()
+        run_against(monkeypatch, instance.adapter())
+        adapter = instance.adapter()
+        adapter.routes[("GET", "/rest/zone")] = lambda sent: raw(403, '{"error_code": 403, "error_msg": "forbidden"}')
+        collector = run_against(monkeypatch, adapter)
+        # This fake serves no results, so the repositories fail; the console scope is what the ruling settles.
+        assert scopes(collector)[("console", "inventory")] == ("complete", "")
+        assert "INVENTORY_NOT_VISIBLE" in codes(collector)
+        assert set(TenableScanZone.objects.values_list("state", flat=True)) == {"current"}
+
+    @pytest.mark.spec("req-tenable-scanners-zones-6")
+    def test_any_other_failure_of_that_list_still_ends_it_partial(self, secrets, monkeypatch):
+        adapter = Instance().adapter()
+        adapter.routes[("GET", "/rest/zone")] = lambda sent: raw(500, '{"error_code": 1, "error_msg": "x"}')
+        collector = run_against(monkeypatch, adapter)
+        assert scopes(collector)[("console", "inventory")] == ("partial", "inventory_not_read")
+
 
 @pytest.mark.django_db
 class TestConsoles:

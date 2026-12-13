@@ -169,9 +169,8 @@ def test_the_compliance_parser_is_not_a_per_plugin_parser():
     assert "compliance" not in parsers.REGISTERED and compliance.PARSER_VERSION
 
 
-# The 90191/90427 fixture is reconstructed from the published NASL source of 90191 (v1.47), not observed on a console:
-# unverified against a live Security Center. No real output is public (searched 2026-12-12); the field check
-# (req-tenable-instance-metadata-check) shows an operator which shape theirs matches. TODO(tenable-tap#60).
+# The 90191 fixture has the structure the field check printed on a live console (A27, 2026-12-13), with synthetic values;
+# 90427 has not been seen (no host in that run carried it), so it is still read by 90191's rules as a best guess (A15).
 @pytest.mark.spec("req-tenable-observed-host-2")
 @pytest.mark.spec("req-tenable-parsers-6")
 def test_the_instance_metadata_parser_proves_the_instance_id():
@@ -180,7 +179,7 @@ def test_the_instance_metadata_parser_proves_the_instance_id():
     assert parsed.state == "parsed"
     assert parsed.instances == [InstanceObservation(instance_id="i-0123456789abcdef0", evidence="- instanceId: i-0123456789abcdef0")]
     assert parsed.packages == [] and parsed.services == []
-    assert parsed.version == "aws_instance_metadata/2"
+    assert parsed.version == "aws_instance_metadata/3"
 
 
 @pytest.mark.spec("req-tenable-observed-host-2")
@@ -217,6 +216,64 @@ HEADING = "  It was possible to retrieve the following API items :\n\n"
 FAILED = "\n  The following items could not be retrieved :\n\n"
 ID, OTHER_ID = "i-0123456789abcdef0", "i-0fedcba9876543210"
 ARN = f"arn:aws:ec2:us-east-1:123456789012:instance/{ID}"
+
+
+#: The structure the field check printed for 90191 on a live console (A27, 2026-12-13), as pasted.
+OBSERVED_SKELETON = """
+  It was possible to retrieve the following API items :
+
+    - <label:other>: <arn>
+    - accountId: <12-digits>
+    - architecture: <word>
+    - availabilityZone: <availability-zone>
+    - billingProducts: <word>
+    - devpayProductCodes: <word>
+    - marketplaceProductCodes: <word>
+    - imageId: <ami-id>
+    - instanceId: <instance-id>
+    - instanceType: <dotted-name>
+    - kernelId: <word>
+    - pendingTime: <date>
+    - privateIp: <ipv4>
+    - ramdiskId: <word>
+    - region: <region>
+    - version: <date>
+    - instance-id: <instance-id>
+    - hostname: <dotted-name>
+    - local-ipv4: <ipv4>
+    - local-hostname: <dotted-name>
+    - ami-id: <ami-id>
+    - mac: <mac>
+    - <label:kebab-case>: <word>
+    - <label:kebab-case>: <word>
+    - <label:kebab-case>: <word>
+    - <label:kebab-case>: <number>
+    - <label:kebab-case>: <number>
+    - vpc-id: <vpc-id>
+
+  The following items could not be retrieved :
+
+    - public-hostname
+    - public-ipv4"""
+
+
+@pytest.mark.spec("req-tenable-observed-host-2")
+@pytest.mark.spec("req-tenable-parsers-6")
+def test_the_fixture_has_the_observed_shape_and_is_proven():
+    # A27: every host's output failed under parser 2 on its first item, an ARN under a label that is not letters and
+    # hyphens only. The fixture reproduces the printed structure exactly, and is now read with the ARN corroborating.
+    from tap_plugin.tenable.instance_metadata_check import skeleton
+
+    _, body = fixture("aws_instance_metadata")
+    assert "\n".join(skeleton(body)).strip("\n") == OBSERVED_SKELETON.strip("\n")
+    assert aws_instance_metadata.match_shape(parsers.unwrap(body)) == aws_instance_metadata.ITEMS_AND_ARN
+
+
+@pytest.mark.spec("req-tenable-observed-host-2")
+@pytest.mark.parametrize("label", ["Instance ARN", "Instance Arn", "ARN", "instance_ARN", "Instance ARN (full)", "arn2"])
+def test_an_arn_under_any_label_corroborates(label):
+    text = HEADING + f"    - {label}: {ARN}\n    - instanceId: {ID}\n    - instance-id: {ID}\n"
+    assert aws_instance_metadata.match_shape(text) == aws_instance_metadata.ITEMS_AND_ARN
 
 
 @pytest.mark.spec("req-tenable-observed-host-2")
@@ -259,10 +316,13 @@ def test_the_documented_variants_prove_the_instance_id(text, shape):
         (HEADING + f"    - instanceId: {ID}\n    - instanceArn: arn:aws:ec2:us-east-1:123456789012:instance/{OTHER_ID}\n", "more than one"),
         (HEADING + f"    - instanceId: {ID}\n    - instanceArn: arn:aws:ec2:us-east-1:123456789012:instance/i-XYZ\n", "more than one"),
         # An ARN is proof only as the whole value of an item, complete (AI review on #70, Codex).
-        (HEADING + f"    - region: us-east-1\n  diagnostic mentions {ARN}\n", "not an item whose value is one complete ARN"),
-        (HEADING + f"    - instanceArn: {ARN} trailing\n", "not an item whose value is one complete ARN"),
-        (HEADING + f"    - instanceArn: arn:aws:ec2:::instance/{ID}\n", "not an item whose value is one complete ARN"),
-        (HEADING + f"    - instanceArn: arn:aws:ec2:us-east-1:1234:instance/{ID}\n", "not an item whose value is one complete ARN"),
+        (HEADING + f"    - region: us-east-1\n  diagnostic mentions {ARN}\n", "naming an instance ARN is not an item"),
+        (HEADING + f"    - instanceArn: {ARN} trailing\n", "naming an instance ARN is not an item"),
+        (HEADING + f"    - instanceArn: arn:aws:ec2:::instance/{ID}\n", "value is not one complete ARN"),
+        (HEADING + f"    - instanceArn: arn:aws:ec2:us-east-1:1234:instance/{ID}\n", "value is not one complete ARN"),
+        # A label of any shape is accepted (A27), but an ARN naming another instance is still a conflict.
+        (HEADING + f"    - Instance ARN: arn:aws:ec2:us-east-1:123456789012:instance/{OTHER_ID}\n    - instanceId: {ID}\n", "more than one"),
+        (HEADING + f"    - Instance ARN: {ARN}\n    - region: us-east-1\n", "an instance ARN alone proves nothing"),
         (HEADING + "    - region: us-east-1\n" + FAILED + f"    - instanceId: {ID}\n", "after the not-retrieved heading"),
         (HEADING + "    - region: us-east-1\n" + FAILED + f"    - {ARN}\n", "ARN comes after"),
         (f"    - arn: {ARN}\n" + HEADING + f"    - instanceId: {ID}\n", "before the retrieved-items heading"),
