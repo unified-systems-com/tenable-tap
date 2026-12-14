@@ -54,7 +54,7 @@ Nine consequences shape v0:
 | 5 | Down-Select At The Source | Filters narrow what is read, with the filter recorded and resolution made safe by construction. |
 | 6 | Know What Is Supported | The upstream versions and the evidence for each are a committed file the run checks and reports against. |
 | 7 | Tenable's Shape, Linked | Tenable's data is stored as Tenable returns it in Tenable-owned nodes, linked to the shared nodes it concerns; no interpretation is applied. |
-| 8 | Backend Only | No page or panel ships; the outputs are nodes and edges other surfaces read. |
+| 8 | Standard Pages, No Custom Surface | The plugin ships four pages built only from tap_web's standard panels over Gryphon searches (`req-tenable-pages`); no panel type, template, stylesheet or script of its own. Until 2026-12-13 this goal read "backend only, no page or panel ships"; the maintainer asked for pages like anchore's on that date. |
 | 9 | Facts Apart From Observations | Shared `computing_core` nodes receive only facts; Tenable's inferences live on Tenable-owned observation nodes linked to them. |
 | 10 | Everything Tenable Holds | Every plugin result, the scans, repositories, risk rules and mitigation record reach the grid, each in a type that fits it. |
 
@@ -94,6 +94,7 @@ Nine consequences shape v0:
 | req-tenable-instance-metadata-check | [The Instance-Metadata Field Check](#the-instance-metadata-field-check) | In Development | A grid read a field operator runs to show which instance-metadata shape their 90191 and 90427 output matches, with no value printed |
 | req-tenable-fips | [FIPS Posture](#fips-posture) | Proposed | Declared from what the validator reports; no `cryptography` extra |
 | req-tenable-event-time | [Event Time](#event-time) | In Development | Each type's own time on core's event-time spine, read from Security Center's epoch text through one plugin reader; the stored values stay as returned |
+| req-tenable-pages | [The Standard Pages](#the-standard-pages) | Implemented | Four pages over the plugin's own data: vulnerabilities, hosts, one host, collection health |
 | req-tenable-finding-cve-narrowing | Finding-Level CVE Narrowing | Backlog | Only if a recording shows Security Center reports a host-specific subset of a plugin's CVEs, or a plugin's CVE list differs by host or by configuration, write `ABOUT_VULNERABILITY__tenable` from the finding for just those CVEs; not built unless a need is found |
 | req-tenable-software-enumeration | Host Software Enumeration | Backlog | The `listsoftware` tool parsed into `computing_core` host-package data, as another per-plugin-style parser |
 | req-tenable-cloud | Tenable VM Transport | Backlog | The cloud findings export (a POST job, a status poll, chunk downloads) as a second transport behind the same vocabulary |
@@ -1065,6 +1066,52 @@ No edge type declares one: none carries properties. Changing what `from_tenable_
 | req-tenable-event-time-3 | The Field Stays As Sent | In Development | For each timed type, a stored epoch string sets `event_start` to that instant at precision `second` and the `tap.time` kind, and the field still holds the string; an unset start leaves no event time. | `TestOnTheSpine`. |
 | req-tenable-event-time-4 | Only A Stated End | In Development | A finding with a later `last_seen` stays open; a risk rule ends at `expires` and stays open at `-1`; a scan result with an unset finish stays open. | `TestOnTheSpine`. |
 
+### The Standard Pages
+----
+RID: `req-tenable-pages`
+
+Status: `Implemented`
+
+A stack with this plugin and no page plugin had nowhere to see what was collected. On 2026-12-13 the maintainer, having seen anchore-tap's standard pages, asked for the Tenable collector to have something similar. These pages read this plugin's own nodes, so they work on a stack that has only this plugin's dependencies. They are modelled on anchore-tap's `req-anchore-pages` and follow its rules.
+
+`grift/pages.grift.json`, registered as the `pages` bundle. One batch: 4 pages, 24 panels, 16 searches. Every panel is a tap_web standard type (`table_panel`, `stat_card_panel`, `text_panel`, `html`); every search is Gryphon. The plugin adds no Python, template, stylesheet or script for them.
+
+| Page | Slug | Kind | Job |
+| --- | --- | --- | --- |
+| Tenable Vulnerabilities | `/tenable` | board | Someone deciding what to patch sees what Tenable currently reports, by plugin, then by host and port, and opens a host. |
+| Tenable Hosts | `/tenable/hosts` | board | Someone checking coverage sees every host Tenable tracks and which carry open results. |
+| Tenable Host | `/tenable/host?host=` | profile | Someone who picked a host sees Tenable's record of it and every result on it, current and resolved, Info included. |
+| Tenable Collection Health | `/tenable/health` | board | Someone asking whether to trust the other three sees every run, whether a filter narrowed it, the console version it met, and the consoles read. |
+
+#### Design
+
+- **Summary tiles.** Vulnerabilities: open (rated Low or above), Critical or High, exploit available, resolved. Hosts: hosts. Health: runs, incremental runs, version not observed. The host profile has no tiles: a count of 0 for a host outside the run's scope would read as clean.
+- **Info is left out of the boards.** The vulnerabilities page counts and lists results rated Low or above, and says so; Info results are scan facts rather than things to fix. The host profile shows every result, Info included.
+- **Exploit available is Tenable's own flag.** The card and column read the plugin's `exploitAvailable` and say that it is not CISA's Known Exploited Vulnerabilities list. Tenable's data here carries no KEV flag, so there is no KEV tile.
+- **A row of What To Fix is a plugin and a severity.** Its count is of results, one per host and port, because Gryphon v0 has no `COUNT(DISTINCT)`; the meaning line says so.
+- **Three states.** A host or plugin the run configuration excluded is not read, so it has no rows, which the meaning lines say; a resolved result says whether Tenable mitigated it or a complete read stopped returning it; Risk Accepted and Recast show Tenable's own rules.
+- **Links.** A host's name opens the host page by its entity id; a run links to its collection job, whose report holds what the scope left out. An `html` panel at the top of every page links the three boards.
+- **Dates** come from each node's event time on the core spine (`req-tenable-event-time`), so the standard table's date formatter reads them.
+
+#### What these pages do not do
+
+- **No fixed version.** Tenable states the fixed version inside each result's output, which `package_observations` holds as a list on the finding. Gryphon refuses an index step inside the `data` lane ("only dot-steps are supported in v1") and a dot-step into a list reads null, so no table can show it; that is a missing Gryphon capability, reported rather than built. The plugin's solution text is shown instead.
+- **No patch-publication date.** Tenable's `patchPubDate` is epoch-second text and is not the plugin's event time, so the standard table cannot show it as a date.
+- **No scope-dropped counts.** What the run's scope left out (`tenable.scope_dropped`) is in the run's report, not on a node; the health page says so and links each run's collection job.
+- **No distinct host counts per plugin**, for the `COUNT(DISTINCT)` reason above.
+- **No sort from the search on traversal tables.** Gryphon refuses `ORDER BY` on a traversal pattern, so those tables arrive unsorted and the reader sorts by a column.
+- **No compliance results, scan results, risk rules or asset lists yet.** The data is on the grid; the pages for it are not written.
+
+#### Acceptance Criteria
+
+| ACID | Title | Status | Description | Notes |
+| --- | --- | --- | --- | --- |
+| req-tenable-pages-1 | Four Pages | Implemented | The bundle defines exactly the four pages above at those slugs and registers as `pages`; the host page is not discoverable. | `tests/test_pages.py::TestBundle`. |
+| req-tenable-pages-2 | Standard Panels Only | Implemented | Every panel is a tap_web standard type; each table and tile reads exactly one search and shows only fields that search returns; every search is read by a panel; no tile claims CISA KEV. | `::TestBundle`. |
+| req-tenable-pages-3 | Own Vocabulary | Implemented | Every search names only `tenable__` and `computing_core__` types. | `::TestBundle`. |
+| req-tenable-pages-4 | The Searches Run | Implemented | Imported through the real importer over a grid the collector filled, every search executes; Info is left out of the board counts; current and resolved results are counted apart; an unknown host is no rows, not an error. | `::TestSearchesOnACollectedGrid`. |
+| req-tenable-pages-5 | Rendered | In Development | Each page renders in a browser with its rows and no console error. | On 2026-12-13 each page's server HTML rendered with its panels and no error, and every search returned its rows against a dev stack filled with invented data through the collector. A browser screenshot is not yet taken: the host lacks Chromium's system libraries. |
+
 ### v0 Non-Goals
 ----
 RID: `req-tenable-nongoals`
@@ -1080,7 +1127,7 @@ What this plugin deliberately does not do, and who owns it.
 - **No writes to Security Center**: no launching or editing scans, accepting or recasting risk, asset edits or user management. The transport refuses them.
 - **No session or token login, and no Security Center older than 5.13.**
 - **No saved queries and no CSV download.** `req-tenable-scope-7`; the JSON path carries structure.
-- **No pages or panels.** Backend only; a page would be its own requirement.
+- **No custom page surface.** The standard pages (`req-tenable-pages`) use only tap_web's standard panels; a panel type, template, stylesheet or script of this plugin's own would be its own requirement.
 - **No scheduling or credential minting.** The grid's collector scheduling and the operator own them.
 - **No Tenable users, groups, roles or scan definitions as nodes.** Users and groups hold personal data (names, contact details, and a group's asset reach, which the run records only as an id); scan results, scanners and zones are nodes (`req-tenable-scan-result`, `req-tenable-scanners-zones`) because they record what Tenable did and with what.
 - **Deliberately not read:** credentials (`/credential`; even with secrets masked they carry account names and vault settings), tickets (deprecated in Security Center 6.9), report definitions and reports (`encryptionPassword` field, and their content derives from results already read), scan policies and audit files as configuration, alerts, and the Director (`/mgmt/*`) and Enclave Security (`/tes/*`) APIs, whose deployments the probe refuses (`req-tenable-probe-7`).
@@ -1096,7 +1143,7 @@ What this plugin deliberately does not do, and who owns it.
 | ACID | Title | Status | Description | Notes |
 | --- | --- | --- | --- | --- |
 | req-tenable-nongoals-1 | No Write Path Exists | Proposed | A test asserts that no allowlist entry sends a mutating operation. | |
-| req-tenable-nongoals-2 | No Page Ships | Proposed | The manifest declares no page or panel type. | |
+| req-tenable-nongoals-2 | No Custom Panel Type | Proposed | The manifest declares no panel type; pages are data over standard panels. | Until 2026-12-13 this read "No Page Ships"; superseded by `req-tenable-pages`. |
 
 ## Model catalog
 

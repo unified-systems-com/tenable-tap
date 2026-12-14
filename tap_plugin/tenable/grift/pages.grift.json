@@ -1,0 +1,2543 @@
+{
+  "metadata": {
+    "grift_version": "1",
+    "spine_version": 2,
+    "type_versions": {
+      "USES_PANEL": 1,
+      "USES_SEARCH": 1,
+      "batch": 2,
+      "page": 1,
+      "panel": 1,
+      "search": 1
+    }
+  },
+  "_reserved": {},
+  "batches": [
+    {
+      "batch_entity": {
+        "entity_id": "019b1a2b-3c4d-7b68-a894-9110fdb2821b",
+        "entity_type": "batch",
+        "name": "Tenable Pages v0.1.0",
+        "dimensions": {}
+      },
+      "batch_node": {
+        "source": "tap_plugin.tenable.grift.pages",
+        "name": "Tenable Pages v0.1.0",
+        "description": "The standard Tenable pages: vulnerabilities, hosts, one host, and collection health. Standard table, stat card, text and html panels over Gryphon searches; no custom panel type."
+      },
+      "nodes": [
+        {
+          "entity": {
+            "entity_id": "019b1a2b-3c4d-7bbb-9e8e-346b07d42e75",
+            "entity_type": "panel",
+            "name": "Tenable Pages",
+            "dimensions": {
+              "tap.graph": "web"
+            }
+          },
+          "node": {
+            "name": "Tenable Pages",
+            "slug": "tenable-nav",
+            "description": "Links between the Tenable pages.",
+            "view": "tap_web/panels/html.html",
+            "config": {
+              "html": "<p><a href=\"/tenable\">Vulnerabilities</a> &middot; <a href=\"/tenable/hosts\">Hosts</a> &middot; <a href=\"/tenable/health\">Collection health</a></p>",
+              "hide_header": true
+            }
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "019b1a2b-3c4d-7551-9265-3fb3e214be38",
+            "entity_type": "search",
+            "name": "tenable — card-open",
+            "dimensions": {}
+          },
+          "node": {
+            "name": "tenable — card-open",
+            "description": "Results Tenable currently reports, rated Low or above; Info results are not counted.",
+            "search_type": "gryphon",
+            "root": "node",
+            "definition": {
+              "query": [
+                "MATCH (f:tenable__tenable_finding) WHERE f.data.state = \"current\" AND f.data.severity_name IN [\"Critical\", \"High\", \"Medium\", \"Low\"]",
+                "RETURN COUNT(f) AS n"
+              ]
+            }
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "019b1a2b-3c4d-7ab9-9534-0f18c4bce713",
+            "entity_type": "panel",
+            "name": "Open Findings",
+            "dimensions": {
+              "tap.graph": "web"
+            }
+          },
+          "node": {
+            "name": "Open Findings",
+            "slug": "tenable-card-open",
+            "description": "Results Tenable currently reports, rated Low or above; Info results are not counted.",
+            "view": "tap_web/panels/stat_card_panel.html",
+            "config": {
+              "value_field": "n",
+              "value_formatter": "integer",
+              "tone": "warn",
+              "hide_header": true,
+              "title": "Open Findings",
+              "tone_labels": {
+                "good": "",
+                "warn": "",
+                "bad": ""
+              },
+              "null_text": "not observed",
+              "tone_text": true
+            }
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "019b1a2b-3c4d-7967-9916-f7d13eb4b5a6",
+            "entity_type": "search",
+            "name": "tenable — card-severe",
+            "dimensions": {}
+          },
+          "node": {
+            "name": "tenable — card-severe",
+            "description": "Current results Tenable rates Critical or High.",
+            "search_type": "gryphon",
+            "root": "node",
+            "definition": {
+              "query": [
+                "MATCH (f:tenable__tenable_finding) WHERE f.data.state = \"current\" AND f.data.severity_name IN [\"Critical\", \"High\"]",
+                "RETURN COUNT(f) AS n"
+              ]
+            }
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "019b1a2b-3c4d-7e29-a9e2-c360a21f205e",
+            "entity_type": "panel",
+            "name": "Critical Or High",
+            "dimensions": {
+              "tap.graph": "web"
+            }
+          },
+          "node": {
+            "name": "Critical Or High",
+            "slug": "tenable-card-severe",
+            "description": "Current results Tenable rates Critical or High.",
+            "view": "tap_web/panels/stat_card_panel.html",
+            "config": {
+              "value_field": "n",
+              "value_formatter": "integer",
+              "tone": "bad",
+              "hide_header": true,
+              "title": "Critical Or High",
+              "tone_labels": {
+                "good": "",
+                "warn": "",
+                "bad": ""
+              },
+              "null_text": "not observed",
+              "tone_text": true
+            }
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "019b1a2b-3c4d-7f04-86ac-46a7501dd030",
+            "entity_type": "search",
+            "name": "tenable — card-exploit",
+            "dimensions": {}
+          },
+          "node": {
+            "name": "tenable — card-exploit",
+            "description": "Current results rated Low or above whose plugin Tenable marks exploitAvailable. Tenable's own flag, not CISA KEV.",
+            "search_type": "gryphon",
+            "root": "node",
+            "definition": {
+              "query": [
+                "MATCH (f:tenable__tenable_finding)-[:ABOUT_PLUGIN__tenable]->(p:tenable__tenable_plugin) WHERE f.data.state = \"current\" AND f.data.severity_name IN [\"Critical\", \"High\", \"Medium\", \"Low\"] AND p.data.exploit_available = \"true\"",
+                "RETURN COUNT(f) AS n"
+              ]
+            }
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "019b1a2b-3c4d-7785-a8bd-f0e7d9d5f235",
+            "entity_type": "panel",
+            "name": "Exploit Available",
+            "dimensions": {
+              "tap.graph": "web"
+            }
+          },
+          "node": {
+            "name": "Exploit Available",
+            "slug": "tenable-card-exploit",
+            "description": "Current results rated Low or above whose plugin Tenable marks exploitAvailable. Tenable's own flag, not CISA KEV.",
+            "view": "tap_web/panels/stat_card_panel.html",
+            "config": {
+              "value_field": "n",
+              "value_formatter": "integer",
+              "tone": "bad",
+              "hide_header": true,
+              "title": "Exploit Available",
+              "tone_labels": {
+                "good": "",
+                "warn": "",
+                "bad": ""
+              },
+              "null_text": "not observed",
+              "tone_text": true
+            }
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "019b1a2b-3c4d-719b-92e6-8eb358dd7265",
+            "entity_type": "search",
+            "name": "tenable — card-resolved",
+            "dimensions": {}
+          },
+          "node": {
+            "name": "tenable — card-resolved",
+            "description": "Results Tenable reported before that are now mitigated or no longer reported.",
+            "search_type": "gryphon",
+            "root": "node",
+            "definition": {
+              "query": [
+                "MATCH (f:tenable__tenable_finding) WHERE f.data.state = \"resolved\"",
+                "RETURN COUNT(f) AS n"
+              ]
+            }
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "019b1a2b-3c4d-74af-bbe7-61b28d84279e",
+            "entity_type": "panel",
+            "name": "Resolved",
+            "dimensions": {
+              "tap.graph": "web"
+            }
+          },
+          "node": {
+            "name": "Resolved",
+            "slug": "tenable-card-resolved",
+            "description": "Results Tenable reported before that are now mitigated or no longer reported.",
+            "view": "tap_web/panels/stat_card_panel.html",
+            "config": {
+              "value_field": "n",
+              "value_formatter": "integer",
+              "tone": "good",
+              "hide_header": true,
+              "title": "Resolved",
+              "tone_labels": {
+                "good": "",
+                "warn": "",
+                "bad": ""
+              },
+              "null_text": "not observed",
+              "tone_text": true
+            }
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "019b1a2b-3c4d-75c4-872f-c90f1ef588db",
+            "entity_type": "panel",
+            "name": "What To Fix",
+            "dimensions": {
+              "tap.graph": "web"
+            }
+          },
+          "node": {
+            "name": "What To Fix",
+            "slug": "tenable-h-by-plugin",
+            "description": "Section heading: One row per plugin and severity with a current result rated Low or above: what Tenable says to do, whether an exploit is available, and how many results carry it. A result is one host and port, so a plugin reported on two ports of one host counts twice. Tenable's fixed version is inside each result's output, where this table cannot reach it; open a host for its results. Info results are left out.",
+            "view": "tap_web/panels/text_panel.html",
+            "config": {
+              "text": "One row per plugin and severity with a current result rated Low or above: what Tenable says to do, whether an exploit is available, and how many results carry it. A result is one host and port, so a plugin reported on two ports of one host counts twice. Tenable's fixed version is inside each result's output, where this table cannot reach it; open a host for its results. Info results are left out.",
+              "hide_header": false
+            },
+            "editor_view": "tap_web/panels/text_panel_editor.html"
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "019b1a2b-3c4d-72f2-bd84-22c9cd397f28",
+            "entity_type": "search",
+            "name": "tenable — by-plugin",
+            "dimensions": {}
+          },
+          "node": {
+            "name": "tenable — by-plugin",
+            "description": "One row per plugin and severity with a current result rated Low or above, and how many results carry it.",
+            "search_type": "gryphon",
+            "root": "node",
+            "definition": {
+              "query": [
+                "MATCH (f:tenable__tenable_finding)-[:ABOUT_PLUGIN__tenable]->(p:tenable__tenable_plugin) WHERE f.data.state = \"current\" AND f.data.severity_name IN [\"Critical\", \"High\", \"Medium\", \"Low\"]",
+                "RETURN p.data.plugin_id AS plugin_id, p.data.name AS plugin, f.data.severity_name AS severity, p.data.cve AS cve, p.data.exploit_available AS exploit, p.data.solution AS solution, COUNT(f) AS results"
+              ]
+            }
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "019b1a2b-3c4d-7c01-aa4c-3237632d6df6",
+            "entity_type": "panel",
+            "name": "Open Plugins",
+            "dimensions": {
+              "tap.graph": "web"
+            }
+          },
+          "node": {
+            "name": "Open Plugins",
+            "slug": "tenable-by-plugin",
+            "description": "Every plugin with a current result rated Low or above, and how many results carry it.",
+            "view": "tap_web/panels/table_panel.html",
+            "config": {
+              "quick_filter": true,
+              "default_page_size": 25,
+              "columns": [
+                {
+                  "field": "plugin_id",
+                  "title": "Plugin",
+                  "width": 100
+                },
+                {
+                  "field": "plugin",
+                  "title": "Name",
+                  "widthGrow": 3
+                },
+                {
+                  "field": "severity",
+                  "title": "Severity",
+                  "width": 110,
+                  "formatter": "toneBadge",
+                  "formatter_params": {
+                    "tones": {
+                      "Critical": "bad",
+                      "High": "bad",
+                      "Medium": "warn",
+                      "Low": "good",
+                      "Info": "muted"
+                    }
+                  },
+                  "header_tooltip": "The severity Tenable reported for this result, after any recast-risk rule."
+                },
+                {
+                  "field": "cve",
+                  "title": "CVE",
+                  "widthGrow": 2,
+                  "header_tooltip": "The plugin's CVE list as returned."
+                },
+                {
+                  "field": "exploit",
+                  "title": "Exploit Available",
+                  "width": 150,
+                  "align": "center",
+                  "formatter": "toneBadge",
+                  "formatter_params": {
+                    "tones": {
+                      "true": "bad",
+                      "false": "muted"
+                    },
+                    "labels": {
+                      "true": "yes",
+                      "false": "no"
+                    }
+                  },
+                  "header_tooltip": "Tenable's exploitAvailable for the plugin, as returned. It is not CISA's Known Exploited Vulnerabilities list, which Tenable's data here does not carry. Blank means the plugin record did not say or was not read."
+                },
+                {
+                  "field": "solution",
+                  "title": "Solution",
+                  "widthGrow": 3,
+                  "header_tooltip": "The plugin's solution text as Tenable returned it."
+                },
+                {
+                  "field": "results",
+                  "title": "Results",
+                  "width": 100,
+                  "align": "right",
+                  "sorter": "number",
+                  "header_tooltip": "Current results for this plugin at this severity: one per host and port."
+                }
+              ],
+              "empty_text": "Tenable reports no current results rated Low or above."
+            }
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "019b1a2b-3c4d-7ce1-baf5-647c79c4cdd7",
+            "entity_type": "panel",
+            "name": "Where It Is",
+            "dimensions": {
+              "tap.graph": "web"
+            }
+          },
+          "node": {
+            "name": "Where It Is",
+            "slug": "tenable-h-open-findings",
+            "description": "Section heading: Every current result rated Low or above, with the host and port Tenable reported it on. A host is named as Tenable reported it on this result. Risk Accepted and Recast show Tenable's own accept-risk and recast-risk rules; a host or plugin the run configuration excluded is not read, so it has no rows here (see Collection health).",
+            "view": "tap_web/panels/text_panel.html",
+            "config": {
+              "text": "Every current result rated Low or above, with the host and port Tenable reported it on. A host is named as Tenable reported it on this result. Risk Accepted and Recast show Tenable's own accept-risk and recast-risk rules; a host or plugin the run configuration excluded is not read, so it has no rows here (see Collection health).",
+              "hide_header": false
+            },
+            "editor_view": "tap_web/panels/text_panel_editor.html"
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "019b1a2b-3c4d-7f2a-a27f-86c4774ad18b",
+            "entity_type": "search",
+            "name": "tenable — open-findings",
+            "dimensions": {}
+          },
+          "node": {
+            "name": "tenable — open-findings",
+            "description": "Every current result rated Low or above, with its host and plugin.",
+            "search_type": "gryphon",
+            "root": "node",
+            "definition": {
+              "query": [
+                "MATCH (f:tenable__tenable_finding)-[:ABOUT_PLUGIN__tenable]->(p:tenable__tenable_plugin) WHERE f.data.state = \"current\" AND f.data.severity_name IN [\"Critical\", \"High\", \"Medium\", \"Low\"]",
+                "RETURN f.data.dns_name AS dns, f.data.ip AS ip, f.data.port AS port, f.data.protocol AS protocol, f.data.plugin_id AS plugin_id, p.data.name AS plugin, f.data.severity_name AS severity, f.event_start AS first_seen, f.data.accept_risk AS accepted, f.data.recast_risk AS recast"
+              ]
+            }
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "019b1a2b-3c4d-7629-8006-6207a5607a1e",
+            "entity_type": "panel",
+            "name": "Open Results",
+            "dimensions": {
+              "tap.graph": "web"
+            }
+          },
+          "node": {
+            "name": "Open Results",
+            "slug": "tenable-open-findings",
+            "description": "Every current result rated Low or above, by host and port.",
+            "view": "tap_web/panels/table_panel.html",
+            "config": {
+              "quick_filter": true,
+              "default_page_size": 25,
+              "columns": [
+                {
+                  "field": "dns",
+                  "title": "DNS Name",
+                  "widthGrow": 2
+                },
+                {
+                  "field": "ip",
+                  "title": "IP",
+                  "width": 140
+                },
+                {
+                  "field": "port",
+                  "title": "Port",
+                  "width": 80,
+                  "align": "right",
+                  "header_tooltip": "0 means the result is about the host, not a port."
+                },
+                {
+                  "field": "protocol",
+                  "title": "Protocol",
+                  "width": 100
+                },
+                {
+                  "field": "plugin_id",
+                  "title": "Plugin",
+                  "width": 100
+                },
+                {
+                  "field": "plugin",
+                  "title": "Name",
+                  "widthGrow": 3
+                },
+                {
+                  "field": "severity",
+                  "title": "Severity",
+                  "width": 110,
+                  "formatter": "toneBadge",
+                  "formatter_params": {
+                    "tones": {
+                      "Critical": "bad",
+                      "High": "bad",
+                      "Medium": "warn",
+                      "Low": "good",
+                      "Info": "muted"
+                    }
+                  },
+                  "header_tooltip": "The severity Tenable reported for this result, after any recast-risk rule."
+                },
+                {
+                  "field": "first_seen",
+                  "title": "First Seen",
+                  "width": 190,
+                  "formatter": "datetime",
+                  "header_tooltip": "Tenable's firstSeen for this result."
+                },
+                {
+                  "field": "accepted",
+                  "title": "Risk Accepted",
+                  "width": 130,
+                  "align": "center",
+                  "formatter": "toneBadge",
+                  "formatter_params": {
+                    "tones": {
+                      "1": "muted",
+                      "true": "muted"
+                    },
+                    "labels": {
+                      "1": "accepted",
+                      "0": "",
+                      "true": "accepted",
+                      "false": ""
+                    }
+                  },
+                  "header_tooltip": "Whether an accept-risk rule in Tenable covers this result (acceptRisk as returned)."
+                },
+                {
+                  "field": "recast",
+                  "title": "Recast",
+                  "width": 100,
+                  "align": "center",
+                  "formatter": "toneBadge",
+                  "formatter_params": {
+                    "tones": {
+                      "1": "muted",
+                      "true": "muted"
+                    },
+                    "labels": {
+                      "1": "recast",
+                      "0": "",
+                      "true": "recast",
+                      "false": ""
+                    }
+                  },
+                  "header_tooltip": "Whether a recast-risk rule in Tenable changed this result's severity (recastRisk as returned)."
+                }
+              ],
+              "empty_text": "Tenable reports no current results rated Low or above."
+            }
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "019b1a2b-3c4d-7b72-8b54-eb2ac029270f",
+            "entity_type": "page",
+            "name": "Tenable Vulnerabilities",
+            "dimensions": {
+              "tap.graph": "web"
+            }
+          },
+          "node": {
+            "name": "Tenable Vulnerabilities",
+            "slug": "/tenable",
+            "description": "What Tenable currently reports: four counts, then every open plugin and every open result by host. Open Hosts to pick one host.",
+            "layout": {
+              "columns": {
+                "col-1": {
+                  "width": "12fr",
+                  "band": 1,
+                  "rows": {
+                    "row-1": {
+                      "panel-id": "tenable-nav",
+                      "height": "auto"
+                    }
+                  }
+                },
+                "col-2": {
+                  "width": "compact",
+                  "band": 2,
+                  "rows": {
+                    "row-1": {
+                      "panel-id": "tenable-card-open",
+                      "height": "auto"
+                    }
+                  }
+                },
+                "col-3": {
+                  "width": "compact",
+                  "band": 2,
+                  "rows": {
+                    "row-1": {
+                      "panel-id": "tenable-card-severe",
+                      "height": "auto"
+                    }
+                  }
+                },
+                "col-4": {
+                  "width": "compact",
+                  "band": 2,
+                  "rows": {
+                    "row-1": {
+                      "panel-id": "tenable-card-exploit",
+                      "height": "auto"
+                    }
+                  }
+                },
+                "col-5": {
+                  "width": "compact",
+                  "band": 2,
+                  "rows": {
+                    "row-1": {
+                      "panel-id": "tenable-card-resolved",
+                      "height": "auto"
+                    }
+                  }
+                },
+                "col-6": {
+                  "width": "12fr",
+                  "band": 3,
+                  "rows": {
+                    "row-1": {
+                      "panel-id": "tenable-h-by-plugin",
+                      "height": "auto"
+                    }
+                  }
+                },
+                "col-7": {
+                  "width": "12fr",
+                  "band": 4,
+                  "rows": {
+                    "row-1": {
+                      "panel-id": "tenable-by-plugin",
+                      "height": "auto"
+                    }
+                  }
+                },
+                "col-8": {
+                  "width": "12fr",
+                  "band": 5,
+                  "rows": {
+                    "row-1": {
+                      "panel-id": "tenable-h-open-findings",
+                      "height": "auto"
+                    }
+                  }
+                },
+                "col-9": {
+                  "width": "12fr",
+                  "band": 6,
+                  "rows": {
+                    "row-1": {
+                      "panel-id": "tenable-open-findings",
+                      "height": "auto"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "019b1a2b-3c4d-7c11-97ee-ef2e9d1e88fe",
+            "entity_type": "search",
+            "name": "tenable — card-hosts",
+            "dimensions": {}
+          },
+          "node": {
+            "name": "tenable — card-hosts",
+            "description": "Hosts Tenable tracks, as this collector has observed them.",
+            "search_type": "gryphon",
+            "root": "node",
+            "definition": {
+              "query": [
+                "MATCH (h:tenable__tenable_observed_host)",
+                "RETURN COUNT(h) AS n"
+              ]
+            }
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "019b1a2b-3c4d-7866-a3a1-8cdff43cd28f",
+            "entity_type": "panel",
+            "name": "Hosts",
+            "dimensions": {
+              "tap.graph": "web"
+            }
+          },
+          "node": {
+            "name": "Hosts",
+            "slug": "tenable-card-hosts",
+            "description": "Hosts Tenable tracks, as this collector has observed them.",
+            "view": "tap_web/panels/stat_card_panel.html",
+            "config": {
+              "value_field": "n",
+              "value_formatter": "integer",
+              "tone": "warn",
+              "hide_header": true,
+              "title": "Hosts",
+              "tone_labels": {
+                "good": "",
+                "warn": "",
+                "bad": ""
+              },
+              "null_text": "not observed",
+              "tone_text": true
+            }
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "019b1a2b-3c4d-7667-8394-0b49896b3856",
+            "entity_type": "panel",
+            "name": "Hosts With Open Results",
+            "dimensions": {
+              "tap.graph": "web"
+            }
+          },
+          "node": {
+            "name": "Hosts With Open Results",
+            "slug": "tenable-h-host-counts",
+            "description": "Section heading: Each host with at least one current result rated Low or above, and how many. A host missing here may have no such result, or may be outside the run's scope; the list of every host is below.",
+            "view": "tap_web/panels/text_panel.html",
+            "config": {
+              "text": "Each host with at least one current result rated Low or above, and how many. A host missing here may have no such result, or may be outside the run's scope; the list of every host is below.",
+              "hide_header": false
+            },
+            "editor_view": "tap_web/panels/text_panel_editor.html"
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "019b1a2b-3c4d-7f0f-9f2a-7d9a08d69822",
+            "entity_type": "search",
+            "name": "tenable — host-counts",
+            "dimensions": {}
+          },
+          "node": {
+            "name": "tenable — host-counts",
+            "description": "Hosts with at least one current result rated Low or above, and how many.",
+            "search_type": "gryphon",
+            "root": "node",
+            "definition": {
+              "query": [
+                "MATCH (f:tenable__tenable_finding)-[:ABOUT_HOST__tenable]->(h:tenable__tenable_observed_host) WHERE f.data.state = \"current\" AND f.data.severity_name IN [\"Critical\", \"High\", \"Medium\", \"Low\"]",
+                "RETURN h.entity_id AS host, h.data.dns_name AS dns, h.data.ip AS ip, h.data.operating_system AS os, COUNT(f) AS results"
+              ]
+            }
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "019b1a2b-3c4d-7c47-9450-b348cb1050ad",
+            "entity_type": "panel",
+            "name": "Hosts With Open Results",
+            "dimensions": {
+              "tap.graph": "web"
+            }
+          },
+          "node": {
+            "name": "Hosts With Open Results",
+            "slug": "tenable-host-counts",
+            "description": "Hosts with current results rated Low or above.",
+            "view": "tap_web/panels/table_panel.html",
+            "config": {
+              "quick_filter": true,
+              "default_page_size": 25,
+              "columns": [
+                {
+                  "field": "dns",
+                  "title": "DNS Name",
+                  "widthGrow": 2,
+                  "formatter": "link",
+                  "formatter_params": {
+                    "href_template": "/tenable/host?host={host}",
+                    "external": false,
+                    "style": "plain"
+                  }
+                },
+                {
+                  "field": "ip",
+                  "title": "IP",
+                  "width": 140
+                },
+                {
+                  "field": "os",
+                  "title": "Operating System",
+                  "widthGrow": 2,
+                  "header_tooltip": "Tenable's guess at the operating system, as returned."
+                },
+                {
+                  "field": "results",
+                  "title": "Open Results",
+                  "width": 130,
+                  "align": "right",
+                  "sorter": "number"
+                }
+              ],
+              "empty_text": "No host has a current result rated Low or above."
+            }
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "019b1a2b-3c4d-7182-9364-0eb8a7bea6c6",
+            "entity_type": "panel",
+            "name": "Every Host",
+            "dimensions": {
+              "tap.graph": "web"
+            }
+          },
+          "node": {
+            "name": "Every Host",
+            "slug": "tenable-h-hosts",
+            "description": "Section heading: Every host Tenable tracks in a repository this collector reads. A host's identity fields are as Tenable last reported them; blank means it did not report that field.",
+            "view": "tap_web/panels/text_panel.html",
+            "config": {
+              "text": "Every host Tenable tracks in a repository this collector reads. A host's identity fields are as Tenable last reported them; blank means it did not report that field.",
+              "hide_header": false
+            },
+            "editor_view": "tap_web/panels/text_panel_editor.html"
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "019b1a2b-3c4d-7437-8d1e-24d22e29229b",
+            "entity_type": "search",
+            "name": "tenable — hosts",
+            "dimensions": {}
+          },
+          "node": {
+            "name": "tenable — hosts",
+            "description": "Every observed host.",
+            "search_type": "gryphon",
+            "root": "node",
+            "definition": {
+              "query": [
+                "MATCH (h:tenable__tenable_observed_host)",
+                "RETURN h.entity_id AS host, h.data.dns_name AS dns, h.data.ip AS ip, h.data.netbios_name AS netbios, h.data.operating_system AS os, h.data.repository_id AS repository, h.data.host_uniqueness AS uniqueness"
+              ]
+            }
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "019b1a2b-3c4d-774c-82fa-40b678ae2774",
+            "entity_type": "panel",
+            "name": "Every Host",
+            "dimensions": {
+              "tap.graph": "web"
+            }
+          },
+          "node": {
+            "name": "Every Host",
+            "slug": "tenable-hosts",
+            "description": "Every host Tenable tracks.",
+            "view": "tap_web/panels/table_panel.html",
+            "config": {
+              "quick_filter": true,
+              "default_page_size": 25,
+              "columns": [
+                {
+                  "field": "dns",
+                  "title": "DNS Name",
+                  "widthGrow": 2,
+                  "formatter": "link",
+                  "formatter_params": {
+                    "href_template": "/tenable/host?host={host}",
+                    "external": false,
+                    "style": "plain"
+                  }
+                },
+                {
+                  "field": "ip",
+                  "title": "IP",
+                  "width": 140
+                },
+                {
+                  "field": "netbios",
+                  "title": "NetBIOS",
+                  "widthGrow": 1
+                },
+                {
+                  "field": "os",
+                  "title": "Operating System",
+                  "widthGrow": 2
+                },
+                {
+                  "field": "repository",
+                  "title": "Repository",
+                  "width": 110,
+                  "header_tooltip": "The Tenable repository id the host is recorded in."
+                },
+                {
+                  "field": "uniqueness",
+                  "title": "Told Apart By",
+                  "widthGrow": 1,
+                  "header_tooltip": "Tenable's hostUniqueness: which fields tell this host apart in its repository."
+                }
+              ],
+              "empty_text": "No host is recorded. Nothing has been read from Tenable, or every host was outside the run's scope."
+            }
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "019b1a2b-3c4d-75f0-8403-3f2b16b32310",
+            "entity_type": "page",
+            "name": "Tenable Hosts",
+            "dimensions": {
+              "tap.graph": "web"
+            }
+          },
+          "node": {
+            "name": "Tenable Hosts",
+            "slug": "/tenable/hosts",
+            "description": "Every host Tenable tracks and which carry open results. Click a host for its results.",
+            "layout": {
+              "columns": {
+                "col-1": {
+                  "width": "12fr",
+                  "band": 1,
+                  "rows": {
+                    "row-1": {
+                      "panel-id": "tenable-nav",
+                      "height": "auto"
+                    }
+                  }
+                },
+                "col-2": {
+                  "width": "12fr",
+                  "band": 2,
+                  "rows": {
+                    "row-1": {
+                      "panel-id": "tenable-card-hosts",
+                      "height": "auto"
+                    }
+                  }
+                },
+                "col-3": {
+                  "width": "12fr",
+                  "band": 3,
+                  "rows": {
+                    "row-1": {
+                      "panel-id": "tenable-h-host-counts",
+                      "height": "auto"
+                    }
+                  }
+                },
+                "col-4": {
+                  "width": "12fr",
+                  "band": 4,
+                  "rows": {
+                    "row-1": {
+                      "panel-id": "tenable-host-counts",
+                      "height": "auto"
+                    }
+                  }
+                },
+                "col-5": {
+                  "width": "12fr",
+                  "band": 5,
+                  "rows": {
+                    "row-1": {
+                      "panel-id": "tenable-h-hosts",
+                      "height": "auto"
+                    }
+                  }
+                },
+                "col-6": {
+                  "width": "12fr",
+                  "band": 6,
+                  "rows": {
+                    "row-1": {
+                      "panel-id": "tenable-hosts",
+                      "height": "auto"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "019b1a2b-3c4d-7d92-a3a6-9c4eb9b2ce6e",
+            "entity_type": "search",
+            "name": "tenable — host-identity",
+            "dimensions": {}
+          },
+          "node": {
+            "name": "tenable — host-identity",
+            "description": "The selected host as Tenable last reported it.",
+            "search_type": "gryphon",
+            "root": "node",
+            "definition": {
+              "query": [
+                "MATCH (h:tenable__tenable_observed_host) WHERE h.entity_id = $host",
+                "RETURN h.data.dns_name AS dns, h.data.ip AS ip, h.data.ips AS ips, h.data.netbios_name AS netbios, h.data.mac_address AS mac, h.data.operating_system AS os, h.data.repository_id AS repository, h.data.host_uniqueness AS uniqueness"
+              ]
+            },
+            "input_schema": {
+              "type": "object",
+              "properties": {
+                "host": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "The observed host's entity id, as linked from the Hosts page."
+                }
+              },
+              "required": [
+                "host"
+              ],
+              "description": "Selects one host."
+            }
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "019b1a2b-3c4d-79b0-9975-dca92b702108",
+            "entity_type": "panel",
+            "name": "Host",
+            "dimensions": {
+              "tap.graph": "web"
+            }
+          },
+          "node": {
+            "name": "Host",
+            "slug": "tenable-host-identity",
+            "description": "The selected host as Tenable last reported it.",
+            "view": "tap_web/panels/table_panel.html",
+            "config": {
+              "quick_filter": false,
+              "default_page_size": 25,
+              "columns": [
+                {
+                  "field": "dns",
+                  "title": "DNS Name",
+                  "widthGrow": 2
+                },
+                {
+                  "field": "ip",
+                  "title": "IP",
+                  "width": 140
+                },
+                {
+                  "field": "ips",
+                  "title": "All IPs",
+                  "widthGrow": 1
+                },
+                {
+                  "field": "netbios",
+                  "title": "NetBIOS",
+                  "widthGrow": 1
+                },
+                {
+                  "field": "mac",
+                  "title": "MAC",
+                  "width": 150
+                },
+                {
+                  "field": "os",
+                  "title": "Operating System",
+                  "widthGrow": 2
+                },
+                {
+                  "field": "repository",
+                  "title": "Repository",
+                  "width": 110
+                },
+                {
+                  "field": "uniqueness",
+                  "title": "Told Apart By",
+                  "widthGrow": 1
+                }
+              ],
+              "empty_text": "No host with this id is recorded. Open one from the Hosts page."
+            }
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "019b1a2b-3c4d-7f98-a9fd-4fd6f6e38ec8",
+            "entity_type": "panel",
+            "name": "Results On This Host",
+            "dimensions": {
+              "tap.graph": "web"
+            }
+          },
+          "node": {
+            "name": "Results On This Host",
+            "slug": "tenable-h-host-findings",
+            "description": "Section heading: Every result Tenable reported on this host, current and resolved, Info included. Resolved means Tenable mitigated it or stopped reporting it; Resolved By says which. A host whose findings were left out by the run's scope keeps what it had.",
+            "view": "tap_web/panels/text_panel.html",
+            "config": {
+              "text": "Every result Tenable reported on this host, current and resolved, Info included. Resolved means Tenable mitigated it or stopped reporting it; Resolved By says which. A host whose findings were left out by the run's scope keeps what it had.",
+              "hide_header": false
+            },
+            "editor_view": "tap_web/panels/text_panel_editor.html"
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "019b1a2b-3c4d-7702-a1af-039a061fcda4",
+            "entity_type": "search",
+            "name": "tenable — host-findings",
+            "dimensions": {}
+          },
+          "node": {
+            "name": "tenable — host-findings",
+            "description": "Every result on the selected host, current and resolved.",
+            "search_type": "gryphon",
+            "root": "node",
+            "definition": {
+              "query": [
+                "MATCH (p:tenable__tenable_plugin)<-[:ABOUT_PLUGIN__tenable]-(f:tenable__tenable_finding)-[:ABOUT_HOST__tenable]->(h:tenable__tenable_observed_host) WHERE h.entity_id = $host",
+                "RETURN f.data.plugin_id AS plugin_id, p.data.name AS plugin, f.data.severity_name AS severity, f.data.state AS state, f.data.resolution_source AS resolved_by, f.data.port AS port, f.data.protocol AS protocol, f.event_start AS first_seen, f.data.accept_risk AS accepted, f.data.recast_risk AS recast, f.data.parse_state AS parsed"
+              ]
+            },
+            "input_schema": {
+              "type": "object",
+              "properties": {
+                "host": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "The observed host's entity id, as linked from the Hosts page."
+                }
+              },
+              "required": [
+                "host"
+              ],
+              "description": "Selects one host."
+            }
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "019b1a2b-3c4d-71df-b3ea-5bd79b7634f6",
+            "entity_type": "panel",
+            "name": "Results",
+            "dimensions": {
+              "tap.graph": "web"
+            }
+          },
+          "node": {
+            "name": "Results",
+            "slug": "tenable-host-findings",
+            "description": "Every result on the selected host, current and resolved.",
+            "view": "tap_web/panels/table_panel.html",
+            "config": {
+              "quick_filter": true,
+              "default_page_size": 25,
+              "columns": [
+                {
+                  "field": "plugin_id",
+                  "title": "Plugin",
+                  "width": 100
+                },
+                {
+                  "field": "plugin",
+                  "title": "Name",
+                  "widthGrow": 3
+                },
+                {
+                  "field": "severity",
+                  "title": "Severity",
+                  "width": 110,
+                  "formatter": "toneBadge",
+                  "formatter_params": {
+                    "tones": {
+                      "Critical": "bad",
+                      "High": "bad",
+                      "Medium": "warn",
+                      "Low": "good",
+                      "Info": "muted"
+                    }
+                  },
+                  "header_tooltip": "The severity Tenable reported for this result, after any recast-risk rule."
+                },
+                {
+                  "field": "state",
+                  "title": "State",
+                  "width": 110,
+                  "formatter": "toneBadge",
+                  "formatter_params": {
+                    "tones": {
+                      "current": "warn",
+                      "resolved": "good"
+                    }
+                  }
+                },
+                {
+                  "field": "resolved_by",
+                  "title": "Resolved By",
+                  "width": 150,
+                  "header_tooltip": "tenable_mitigated: Tenable's patched view lists it. not_reported: a complete read no longer returned it."
+                },
+                {
+                  "field": "port",
+                  "title": "Port",
+                  "width": 80,
+                  "align": "right"
+                },
+                {
+                  "field": "protocol",
+                  "title": "Protocol",
+                  "width": 100
+                },
+                {
+                  "field": "first_seen",
+                  "title": "First Seen",
+                  "width": 190,
+                  "formatter": "datetime"
+                },
+                {
+                  "field": "accepted",
+                  "title": "Risk Accepted",
+                  "width": 130,
+                  "align": "center",
+                  "formatter": "toneBadge",
+                  "formatter_params": {
+                    "tones": {
+                      "1": "muted",
+                      "true": "muted"
+                    },
+                    "labels": {
+                      "1": "accepted",
+                      "0": "",
+                      "true": "accepted",
+                      "false": ""
+                    }
+                  },
+                  "header_tooltip": "Whether an accept-risk rule in Tenable covers this result (acceptRisk as returned)."
+                },
+                {
+                  "field": "recast",
+                  "title": "Recast",
+                  "width": 100,
+                  "align": "center",
+                  "formatter": "toneBadge",
+                  "formatter_params": {
+                    "tones": {
+                      "1": "muted",
+                      "true": "muted"
+                    },
+                    "labels": {
+                      "1": "recast",
+                      "0": "",
+                      "true": "recast",
+                      "false": ""
+                    }
+                  },
+                  "header_tooltip": "Whether a recast-risk rule in Tenable changed this result's severity (recastRisk as returned)."
+                },
+                {
+                  "field": "parsed",
+                  "title": "Output Parsed",
+                  "width": 130,
+                  "header_tooltip": "Whether a package parser read this result's output: parsed, no_parser or parser_failed."
+                }
+              ],
+              "empty_text": "No result is recorded on this host."
+            }
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "019b1a2b-3c4d-7dab-8a03-1083a8bc449e",
+            "entity_type": "page",
+            "name": "Tenable Host",
+            "dimensions": {
+              "tap.graph": "web"
+            }
+          },
+          "node": {
+            "name": "Tenable Host",
+            "slug": "/tenable/host",
+            "description": "One host: what Tenable reports about it and every result on it, current and resolved. Open it from the Hosts page.",
+            "layout": {
+              "columns": {
+                "col-1": {
+                  "width": "12fr",
+                  "band": 1,
+                  "rows": {
+                    "row-1": {
+                      "panel-id": "tenable-nav",
+                      "height": "auto"
+                    }
+                  }
+                },
+                "col-2": {
+                  "width": "12fr",
+                  "band": 2,
+                  "rows": {
+                    "row-1": {
+                      "panel-id": "tenable-host-identity",
+                      "height": "auto"
+                    }
+                  }
+                },
+                "col-3": {
+                  "width": "12fr",
+                  "band": 3,
+                  "rows": {
+                    "row-1": {
+                      "panel-id": "tenable-h-host-findings",
+                      "height": "auto"
+                    }
+                  }
+                },
+                "col-4": {
+                  "width": "12fr",
+                  "band": 4,
+                  "rows": {
+                    "row-1": {
+                      "panel-id": "tenable-host-findings",
+                      "height": "auto"
+                    }
+                  }
+                }
+              }
+            },
+            "discoverable": false
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "019b1a2b-3c4d-71d2-8793-83e626eafc37",
+            "entity_type": "search",
+            "name": "tenable — card-runs",
+            "dimensions": {}
+          },
+          "node": {
+            "name": "tenable — card-runs",
+            "description": "Collection runs recorded.",
+            "search_type": "gryphon",
+            "root": "node",
+            "definition": {
+              "query": [
+                "MATCH (r:tenable__tenable_scan_run)",
+                "RETURN COUNT(r) AS n"
+              ]
+            }
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "019b1a2b-3c4d-72fd-8ffa-e8ae64282781",
+            "entity_type": "panel",
+            "name": "Runs",
+            "dimensions": {
+              "tap.graph": "web"
+            }
+          },
+          "node": {
+            "name": "Runs",
+            "slug": "tenable-card-runs",
+            "description": "Collection runs recorded.",
+            "view": "tap_web/panels/stat_card_panel.html",
+            "config": {
+              "value_field": "n",
+              "value_formatter": "integer",
+              "tone": "good",
+              "hide_header": true,
+              "title": "Runs",
+              "tone_labels": {
+                "good": "",
+                "warn": "",
+                "bad": ""
+              },
+              "null_text": "not observed",
+              "tone_text": true
+            }
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "019b1a2b-3c4d-7624-9579-82fa0e83d1b3",
+            "entity_type": "search",
+            "name": "tenable — card-incremental",
+            "dimensions": {}
+          },
+          "node": {
+            "name": "tenable — card-incremental",
+            "description": "Runs a scope filter made incremental, so they resolved nothing by absence.",
+            "search_type": "gryphon",
+            "root": "node",
+            "definition": {
+              "query": [
+                "MATCH (r:tenable__tenable_scan_run) WHERE r.data.incremental = true",
+                "RETURN COUNT(r) AS n"
+              ]
+            }
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "019b1a2b-3c4d-7492-8fc4-1c16e505ba4d",
+            "entity_type": "panel",
+            "name": "Incremental Runs",
+            "dimensions": {
+              "tap.graph": "web"
+            }
+          },
+          "node": {
+            "name": "Incremental Runs",
+            "slug": "tenable-card-incremental",
+            "description": "Runs a scope filter made incremental, so they resolved nothing by absence.",
+            "view": "tap_web/panels/stat_card_panel.html",
+            "config": {
+              "value_field": "n",
+              "value_formatter": "integer",
+              "tone": "warn",
+              "hide_header": true,
+              "title": "Incremental Runs",
+              "tone_labels": {
+                "good": "",
+                "warn": "",
+                "bad": ""
+              },
+              "null_text": "not observed",
+              "tone_text": true
+            }
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "019b1a2b-3c4d-7ad3-9149-9cb8fca1b9ce",
+            "entity_type": "search",
+            "name": "tenable — card-version",
+            "dimensions": {}
+          },
+          "node": {
+            "name": "tenable — card-version",
+            "description": "Runs whose console version was not one the collector has observed, or could not be read.",
+            "search_type": "gryphon",
+            "root": "node",
+            "definition": {
+              "query": [
+                "MATCH (r:tenable__tenable_scan_run) WHERE r.data.version_verdict != \"observed\" OR r.data.version_verdict IS NULL",
+                "RETURN COUNT(r) AS n"
+              ]
+            }
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "019b1a2b-3c4d-7d49-832a-9ff5bbbcf655",
+            "entity_type": "panel",
+            "name": "Version Not Observed",
+            "dimensions": {
+              "tap.graph": "web"
+            }
+          },
+          "node": {
+            "name": "Version Not Observed",
+            "slug": "tenable-card-version",
+            "description": "Runs whose console version was not one the collector has observed, or could not be read.",
+            "view": "tap_web/panels/stat_card_panel.html",
+            "config": {
+              "value_field": "n",
+              "value_formatter": "integer",
+              "tone": "bad",
+              "hide_header": true,
+              "title": "Version Not Observed",
+              "tone_labels": {
+                "good": "",
+                "warn": "",
+                "bad": ""
+              },
+              "null_text": "not observed",
+              "tone_text": true
+            }
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "019b1a2b-3c4d-7479-8a3d-c42cb503e84e",
+            "entity_type": "panel",
+            "name": "Runs",
+            "dimensions": {
+              "tap.graph": "web"
+            }
+          },
+          "node": {
+            "name": "Runs",
+            "slug": "tenable-h-runs",
+            "description": "Section heading: One row per collection run, newest first. Incremental means a scope filter narrowed the read, so nothing resolved by absence. What the scope left out (excluded hosts and plugins) is counted in the run's report, not on this page; open the run's collection job for it. Reconcile Armed means an operator let the run retire stale package and carrier links.",
+            "view": "tap_web/panels/text_panel.html",
+            "config": {
+              "text": "One row per collection run, newest first. Incremental means a scope filter narrowed the read, so nothing resolved by absence. What the scope left out (excluded hosts and plugins) is counted in the run's report, not on this page; open the run's collection job for it. Reconcile Armed means an operator let the run retire stale package and carrier links.",
+              "hide_header": false
+            },
+            "editor_view": "tap_web/panels/text_panel_editor.html"
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "019b1a2b-3c4d-7ec7-91e9-bba09d316804",
+            "entity_type": "search",
+            "name": "tenable — runs",
+            "dimensions": {}
+          },
+          "node": {
+            "name": "tenable — runs",
+            "description": "Every collection run, newest first.",
+            "search_type": "gryphon",
+            "root": "node",
+            "definition": {
+              "query": [
+                "MATCH (r:tenable__tenable_scan_run)",
+                "RETURN r.data.run_id AS job, r.data.started_at AS started, r.data.finished_at AS finished, r.data.reported_version AS version, r.data.version_verdict AS verdict, r.data.incremental AS incremental, r.data.reconcile_armed AS armed, r.data.repositories_visible AS repositories",
+                "ORDER BY started DESC"
+              ]
+            }
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "019b1a2b-3c4d-7119-8af2-79950d5087f7",
+            "entity_type": "panel",
+            "name": "Runs",
+            "dimensions": {
+              "tap.graph": "web"
+            }
+          },
+          "node": {
+            "name": "Runs",
+            "slug": "tenable-runs",
+            "description": "Every collection run.",
+            "view": "tap_web/panels/table_panel.html",
+            "config": {
+              "quick_filter": false,
+              "default_page_size": 25,
+              "columns": [
+                {
+                  "field": "started",
+                  "title": "Started",
+                  "width": 190,
+                  "formatter": "datetime"
+                },
+                {
+                  "field": "finished",
+                  "title": "Finished",
+                  "width": 190,
+                  "formatter": "datetime"
+                },
+                {
+                  "field": "version",
+                  "title": "Console Version",
+                  "width": 150
+                },
+                {
+                  "field": "verdict",
+                  "title": "Version Verdict",
+                  "width": 150,
+                  "formatter": "toneBadge",
+                  "formatter_params": {
+                    "tones": {
+                      "observed": "good",
+                      "documented_only": "warn",
+                      "outside": "bad",
+                      "unreadable": "bad"
+                    }
+                  }
+                },
+                {
+                  "field": "incremental",
+                  "title": "Incremental",
+                  "width": 120,
+                  "align": "center",
+                  "formatter": "tickCross"
+                },
+                {
+                  "field": "armed",
+                  "title": "Reconcile Armed",
+                  "width": 150,
+                  "align": "center",
+                  "formatter": "tickCross"
+                },
+                {
+                  "field": "repositories",
+                  "title": "Repositories",
+                  "width": 130,
+                  "align": "right",
+                  "formatter": "arrayCount",
+                  "header_tooltip": "How many repositories the credential could see."
+                },
+                {
+                  "field": "job",
+                  "title": "Report",
+                  "width": 130,
+                  "formatter": "link",
+                  "formatter_params": {
+                    "href_template": "/object/collection_job/job--{job}/",
+                    "text": "Open job",
+                    "external": false
+                  },
+                  "header_tooltip": "The run's collection job, whose report holds its warnings, counts and what the scope left out."
+                }
+              ],
+              "empty_text": "No collection run is recorded. Nothing has been read from Tenable."
+            }
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "019b1a2b-3c4d-7d4b-b952-12a3302ec211",
+            "entity_type": "panel",
+            "name": "Security Centers",
+            "dimensions": {
+              "tap.graph": "web"
+            }
+          },
+          "node": {
+            "name": "Security Centers",
+            "slug": "tenable-h-consoles",
+            "description": "Section heading: Each Tenable Security Center this collector reads, as last probed.",
+            "view": "tap_web/panels/text_panel.html",
+            "config": {
+              "text": "Each Tenable Security Center this collector reads, as last probed.",
+              "hide_header": false
+            },
+            "editor_view": "tap_web/panels/text_panel_editor.html"
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "019b1a2b-3c4d-710f-88ca-0ac202462078",
+            "entity_type": "search",
+            "name": "tenable — consoles",
+            "dimensions": {}
+          },
+          "node": {
+            "name": "tenable — consoles",
+            "description": "Every Security Center.",
+            "search_type": "gryphon",
+            "root": "node",
+            "definition": {
+              "query": [
+                "MATCH (c:tenable__tenable_security_center)",
+                "RETURN c.data.instance_key AS instance, c.data.platform AS platform, c.data.reported_version AS version, c.data.api_root AS api_root"
+              ]
+            }
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "019b1a2b-3c4d-7053-8f4d-fb087501cd31",
+            "entity_type": "panel",
+            "name": "Security Centers",
+            "dimensions": {
+              "tap.graph": "web"
+            }
+          },
+          "node": {
+            "name": "Security Centers",
+            "slug": "tenable-consoles",
+            "description": "Each Security Center read.",
+            "view": "tap_web/panels/table_panel.html",
+            "config": {
+              "quick_filter": false,
+              "default_page_size": 25,
+              "columns": [
+                {
+                  "field": "instance",
+                  "title": "Instance",
+                  "widthGrow": 2
+                },
+                {
+                  "field": "platform",
+                  "title": "Platform",
+                  "width": 140
+                },
+                {
+                  "field": "api_root",
+                  "title": "Last Reached At",
+                  "widthGrow": 3
+                },
+                {
+                  "field": "version",
+                  "title": "Version",
+                  "width": 140
+                }
+              ],
+              "empty_text": "No Security Center is recorded."
+            }
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "019b1a2b-3c4d-78c5-a7eb-1cfe41d2a702",
+            "entity_type": "page",
+            "name": "Tenable Collection Health",
+            "dimensions": {
+              "tap.graph": "web"
+            }
+          },
+          "node": {
+            "name": "Tenable Collection Health",
+            "slug": "/tenable/health",
+            "description": "Whether to trust the other pages: every run, whether it was narrowed, the console version it met, and the consoles read.",
+            "layout": {
+              "columns": {
+                "col-1": {
+                  "width": "12fr",
+                  "band": 1,
+                  "rows": {
+                    "row-1": {
+                      "panel-id": "tenable-nav",
+                      "height": "auto"
+                    }
+                  }
+                },
+                "col-2": {
+                  "width": "compact",
+                  "band": 2,
+                  "rows": {
+                    "row-1": {
+                      "panel-id": "tenable-card-runs",
+                      "height": "auto"
+                    }
+                  }
+                },
+                "col-3": {
+                  "width": "compact",
+                  "band": 2,
+                  "rows": {
+                    "row-1": {
+                      "panel-id": "tenable-card-incremental",
+                      "height": "auto"
+                    }
+                  }
+                },
+                "col-4": {
+                  "width": "compact",
+                  "band": 2,
+                  "rows": {
+                    "row-1": {
+                      "panel-id": "tenable-card-version",
+                      "height": "auto"
+                    }
+                  }
+                },
+                "col-5": {
+                  "width": "12fr",
+                  "band": 3,
+                  "rows": {
+                    "row-1": {
+                      "panel-id": "tenable-h-runs",
+                      "height": "auto"
+                    }
+                  }
+                },
+                "col-6": {
+                  "width": "12fr",
+                  "band": 4,
+                  "rows": {
+                    "row-1": {
+                      "panel-id": "tenable-runs",
+                      "height": "auto"
+                    }
+                  }
+                },
+                "col-7": {
+                  "width": "12fr",
+                  "band": 5,
+                  "rows": {
+                    "row-1": {
+                      "panel-id": "tenable-h-consoles",
+                      "height": "auto"
+                    }
+                  }
+                },
+                "col-8": {
+                  "width": "12fr",
+                  "band": 6,
+                  "rows": {
+                    "row-1": {
+                      "panel-id": "tenable-consoles",
+                      "height": "auto"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      ],
+      "edges": [
+        {
+          "entity": {
+            "entity_id": "019b1a2b-3c4d-7b4e-9998-33694b9d028e",
+            "entity_type": "edge",
+            "name": "Open Findings USES_SEARCH card-open",
+            "dimensions": {}
+          },
+          "edge": {
+            "from_entity_id": "019b1a2b-3c4d-7ab9-9534-0f18c4bce713",
+            "to_entity_id": "019b1a2b-3c4d-7551-9265-3fb3e214be38",
+            "edge_type": "USES_SEARCH",
+            "properties": {}
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "019b1a2b-3c4d-7fad-a905-f8ed76f07169",
+            "entity_type": "edge",
+            "name": "Critical Or High USES_SEARCH card-severe",
+            "dimensions": {}
+          },
+          "edge": {
+            "from_entity_id": "019b1a2b-3c4d-7e29-a9e2-c360a21f205e",
+            "to_entity_id": "019b1a2b-3c4d-7967-9916-f7d13eb4b5a6",
+            "edge_type": "USES_SEARCH",
+            "properties": {}
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "019b1a2b-3c4d-77d8-8c47-4c0470918a81",
+            "entity_type": "edge",
+            "name": "Exploit Available USES_SEARCH card-exploit",
+            "dimensions": {}
+          },
+          "edge": {
+            "from_entity_id": "019b1a2b-3c4d-7785-a8bd-f0e7d9d5f235",
+            "to_entity_id": "019b1a2b-3c4d-7f04-86ac-46a7501dd030",
+            "edge_type": "USES_SEARCH",
+            "properties": {}
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "019b1a2b-3c4d-7bc8-adc4-7abbad3a4b48",
+            "entity_type": "edge",
+            "name": "Resolved USES_SEARCH card-resolved",
+            "dimensions": {}
+          },
+          "edge": {
+            "from_entity_id": "019b1a2b-3c4d-74af-bbe7-61b28d84279e",
+            "to_entity_id": "019b1a2b-3c4d-719b-92e6-8eb358dd7265",
+            "edge_type": "USES_SEARCH",
+            "properties": {}
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "019b1a2b-3c4d-703b-a18f-27403c21b5d5",
+            "entity_type": "edge",
+            "name": "Open Plugins USES_SEARCH by-plugin",
+            "dimensions": {}
+          },
+          "edge": {
+            "from_entity_id": "019b1a2b-3c4d-7c01-aa4c-3237632d6df6",
+            "to_entity_id": "019b1a2b-3c4d-72f2-bd84-22c9cd397f28",
+            "edge_type": "USES_SEARCH",
+            "properties": {}
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "019b1a2b-3c4d-7cd5-9102-e1c83bab6e56",
+            "entity_type": "edge",
+            "name": "Open Results USES_SEARCH open-findings",
+            "dimensions": {}
+          },
+          "edge": {
+            "from_entity_id": "019b1a2b-3c4d-7629-8006-6207a5607a1e",
+            "to_entity_id": "019b1a2b-3c4d-7f2a-a27f-86c4774ad18b",
+            "edge_type": "USES_SEARCH",
+            "properties": {}
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "019b1a2b-3c4d-7dff-a7e6-a646b3682bc9",
+            "entity_type": "edge",
+            "name": "Tenable Vulnerabilities USES_PANEL nav",
+            "dimensions": {}
+          },
+          "edge": {
+            "from_entity_id": "019b1a2b-3c4d-7b72-8b54-eb2ac029270f",
+            "to_entity_id": "019b1a2b-3c4d-7bbb-9e8e-346b07d42e75",
+            "edge_type": "USES_PANEL",
+            "properties": {
+              "hotlink": {
+                "model": "page",
+                "spec": "page-panels",
+                "value": "tenable-nav"
+              }
+            }
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "019b1a2b-3c4d-7bd7-b9ea-edede6645bd9",
+            "entity_type": "edge",
+            "name": "Tenable Vulnerabilities USES_PANEL card-open",
+            "dimensions": {}
+          },
+          "edge": {
+            "from_entity_id": "019b1a2b-3c4d-7b72-8b54-eb2ac029270f",
+            "to_entity_id": "019b1a2b-3c4d-7ab9-9534-0f18c4bce713",
+            "edge_type": "USES_PANEL",
+            "properties": {
+              "hotlink": {
+                "model": "page",
+                "spec": "page-panels",
+                "value": "tenable-card-open"
+              }
+            }
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "019b1a2b-3c4d-7ea2-957d-d7c72bde458c",
+            "entity_type": "edge",
+            "name": "Tenable Vulnerabilities USES_PANEL card-severe",
+            "dimensions": {}
+          },
+          "edge": {
+            "from_entity_id": "019b1a2b-3c4d-7b72-8b54-eb2ac029270f",
+            "to_entity_id": "019b1a2b-3c4d-7e29-a9e2-c360a21f205e",
+            "edge_type": "USES_PANEL",
+            "properties": {
+              "hotlink": {
+                "model": "page",
+                "spec": "page-panels",
+                "value": "tenable-card-severe"
+              }
+            }
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "019b1a2b-3c4d-71e1-80c1-963455ce3766",
+            "entity_type": "edge",
+            "name": "Tenable Vulnerabilities USES_PANEL card-exploit",
+            "dimensions": {}
+          },
+          "edge": {
+            "from_entity_id": "019b1a2b-3c4d-7b72-8b54-eb2ac029270f",
+            "to_entity_id": "019b1a2b-3c4d-7785-a8bd-f0e7d9d5f235",
+            "edge_type": "USES_PANEL",
+            "properties": {
+              "hotlink": {
+                "model": "page",
+                "spec": "page-panels",
+                "value": "tenable-card-exploit"
+              }
+            }
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "019b1a2b-3c4d-70ca-8573-673977d7f267",
+            "entity_type": "edge",
+            "name": "Tenable Vulnerabilities USES_PANEL card-resolved",
+            "dimensions": {}
+          },
+          "edge": {
+            "from_entity_id": "019b1a2b-3c4d-7b72-8b54-eb2ac029270f",
+            "to_entity_id": "019b1a2b-3c4d-74af-bbe7-61b28d84279e",
+            "edge_type": "USES_PANEL",
+            "properties": {
+              "hotlink": {
+                "model": "page",
+                "spec": "page-panels",
+                "value": "tenable-card-resolved"
+              }
+            }
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "019b1a2b-3c4d-7e4e-a644-16bb79118222",
+            "entity_type": "edge",
+            "name": "Tenable Vulnerabilities USES_PANEL h-by-plugin",
+            "dimensions": {}
+          },
+          "edge": {
+            "from_entity_id": "019b1a2b-3c4d-7b72-8b54-eb2ac029270f",
+            "to_entity_id": "019b1a2b-3c4d-75c4-872f-c90f1ef588db",
+            "edge_type": "USES_PANEL",
+            "properties": {
+              "hotlink": {
+                "model": "page",
+                "spec": "page-panels",
+                "value": "tenable-h-by-plugin"
+              }
+            }
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "019b1a2b-3c4d-75ab-8161-0ad4e5634170",
+            "entity_type": "edge",
+            "name": "Tenable Vulnerabilities USES_PANEL by-plugin",
+            "dimensions": {}
+          },
+          "edge": {
+            "from_entity_id": "019b1a2b-3c4d-7b72-8b54-eb2ac029270f",
+            "to_entity_id": "019b1a2b-3c4d-7c01-aa4c-3237632d6df6",
+            "edge_type": "USES_PANEL",
+            "properties": {
+              "hotlink": {
+                "model": "page",
+                "spec": "page-panels",
+                "value": "tenable-by-plugin"
+              }
+            }
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "019b1a2b-3c4d-77d7-a7e5-5bd3e61b989a",
+            "entity_type": "edge",
+            "name": "Tenable Vulnerabilities USES_PANEL h-open-findings",
+            "dimensions": {}
+          },
+          "edge": {
+            "from_entity_id": "019b1a2b-3c4d-7b72-8b54-eb2ac029270f",
+            "to_entity_id": "019b1a2b-3c4d-7ce1-baf5-647c79c4cdd7",
+            "edge_type": "USES_PANEL",
+            "properties": {
+              "hotlink": {
+                "model": "page",
+                "spec": "page-panels",
+                "value": "tenable-h-open-findings"
+              }
+            }
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "019b1a2b-3c4d-7911-ad6c-e925fa1de2fd",
+            "entity_type": "edge",
+            "name": "Tenable Vulnerabilities USES_PANEL open-findings",
+            "dimensions": {}
+          },
+          "edge": {
+            "from_entity_id": "019b1a2b-3c4d-7b72-8b54-eb2ac029270f",
+            "to_entity_id": "019b1a2b-3c4d-7629-8006-6207a5607a1e",
+            "edge_type": "USES_PANEL",
+            "properties": {
+              "hotlink": {
+                "model": "page",
+                "spec": "page-panels",
+                "value": "tenable-open-findings"
+              }
+            }
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "019b1a2b-3c4d-7300-89db-ecf0beff4930",
+            "entity_type": "edge",
+            "name": "Hosts USES_SEARCH card-hosts",
+            "dimensions": {}
+          },
+          "edge": {
+            "from_entity_id": "019b1a2b-3c4d-7866-a3a1-8cdff43cd28f",
+            "to_entity_id": "019b1a2b-3c4d-7c11-97ee-ef2e9d1e88fe",
+            "edge_type": "USES_SEARCH",
+            "properties": {}
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "019b1a2b-3c4d-7ce9-87b7-3b3fc542d910",
+            "entity_type": "edge",
+            "name": "Hosts With Open Results USES_SEARCH host-counts",
+            "dimensions": {}
+          },
+          "edge": {
+            "from_entity_id": "019b1a2b-3c4d-7c47-9450-b348cb1050ad",
+            "to_entity_id": "019b1a2b-3c4d-7f0f-9f2a-7d9a08d69822",
+            "edge_type": "USES_SEARCH",
+            "properties": {}
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "019b1a2b-3c4d-78f2-aee6-f62af63e1fec",
+            "entity_type": "edge",
+            "name": "Every Host USES_SEARCH hosts",
+            "dimensions": {}
+          },
+          "edge": {
+            "from_entity_id": "019b1a2b-3c4d-774c-82fa-40b678ae2774",
+            "to_entity_id": "019b1a2b-3c4d-7437-8d1e-24d22e29229b",
+            "edge_type": "USES_SEARCH",
+            "properties": {}
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "019b1a2b-3c4d-7421-b5e1-0b02bc693443",
+            "entity_type": "edge",
+            "name": "Tenable Hosts USES_PANEL nav",
+            "dimensions": {}
+          },
+          "edge": {
+            "from_entity_id": "019b1a2b-3c4d-75f0-8403-3f2b16b32310",
+            "to_entity_id": "019b1a2b-3c4d-7bbb-9e8e-346b07d42e75",
+            "edge_type": "USES_PANEL",
+            "properties": {
+              "hotlink": {
+                "model": "page",
+                "spec": "page-panels",
+                "value": "tenable-nav"
+              }
+            }
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "019b1a2b-3c4d-77d0-86a8-305eb8956299",
+            "entity_type": "edge",
+            "name": "Tenable Hosts USES_PANEL card-hosts",
+            "dimensions": {}
+          },
+          "edge": {
+            "from_entity_id": "019b1a2b-3c4d-75f0-8403-3f2b16b32310",
+            "to_entity_id": "019b1a2b-3c4d-7866-a3a1-8cdff43cd28f",
+            "edge_type": "USES_PANEL",
+            "properties": {
+              "hotlink": {
+                "model": "page",
+                "spec": "page-panels",
+                "value": "tenable-card-hosts"
+              }
+            }
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "019b1a2b-3c4d-7178-84e0-46431388e497",
+            "entity_type": "edge",
+            "name": "Tenable Hosts USES_PANEL h-host-counts",
+            "dimensions": {}
+          },
+          "edge": {
+            "from_entity_id": "019b1a2b-3c4d-75f0-8403-3f2b16b32310",
+            "to_entity_id": "019b1a2b-3c4d-7667-8394-0b49896b3856",
+            "edge_type": "USES_PANEL",
+            "properties": {
+              "hotlink": {
+                "model": "page",
+                "spec": "page-panels",
+                "value": "tenable-h-host-counts"
+              }
+            }
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "019b1a2b-3c4d-7820-b097-c1ef590d314e",
+            "entity_type": "edge",
+            "name": "Tenable Hosts USES_PANEL host-counts",
+            "dimensions": {}
+          },
+          "edge": {
+            "from_entity_id": "019b1a2b-3c4d-75f0-8403-3f2b16b32310",
+            "to_entity_id": "019b1a2b-3c4d-7c47-9450-b348cb1050ad",
+            "edge_type": "USES_PANEL",
+            "properties": {
+              "hotlink": {
+                "model": "page",
+                "spec": "page-panels",
+                "value": "tenable-host-counts"
+              }
+            }
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "019b1a2b-3c4d-73e1-9f39-aba8986f0cd2",
+            "entity_type": "edge",
+            "name": "Tenable Hosts USES_PANEL h-hosts",
+            "dimensions": {}
+          },
+          "edge": {
+            "from_entity_id": "019b1a2b-3c4d-75f0-8403-3f2b16b32310",
+            "to_entity_id": "019b1a2b-3c4d-7182-9364-0eb8a7bea6c6",
+            "edge_type": "USES_PANEL",
+            "properties": {
+              "hotlink": {
+                "model": "page",
+                "spec": "page-panels",
+                "value": "tenable-h-hosts"
+              }
+            }
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "019b1a2b-3c4d-7ee3-9cd9-33b81fd7b4b1",
+            "entity_type": "edge",
+            "name": "Tenable Hosts USES_PANEL hosts",
+            "dimensions": {}
+          },
+          "edge": {
+            "from_entity_id": "019b1a2b-3c4d-75f0-8403-3f2b16b32310",
+            "to_entity_id": "019b1a2b-3c4d-774c-82fa-40b678ae2774",
+            "edge_type": "USES_PANEL",
+            "properties": {
+              "hotlink": {
+                "model": "page",
+                "spec": "page-panels",
+                "value": "tenable-hosts"
+              }
+            }
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "019b1a2b-3c4d-7053-a7d5-a62690a29105",
+            "entity_type": "edge",
+            "name": "Host USES_SEARCH host-identity",
+            "dimensions": {}
+          },
+          "edge": {
+            "from_entity_id": "019b1a2b-3c4d-79b0-9975-dca92b702108",
+            "to_entity_id": "019b1a2b-3c4d-7d92-a3a6-9c4eb9b2ce6e",
+            "edge_type": "USES_SEARCH",
+            "properties": {}
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "019b1a2b-3c4d-78e3-829f-34db27225cef",
+            "entity_type": "edge",
+            "name": "Results USES_SEARCH host-findings",
+            "dimensions": {}
+          },
+          "edge": {
+            "from_entity_id": "019b1a2b-3c4d-71df-b3ea-5bd79b7634f6",
+            "to_entity_id": "019b1a2b-3c4d-7702-a1af-039a061fcda4",
+            "edge_type": "USES_SEARCH",
+            "properties": {}
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "019b1a2b-3c4d-71ca-aba3-f3c2ec1699e4",
+            "entity_type": "edge",
+            "name": "Tenable Host USES_PANEL nav",
+            "dimensions": {}
+          },
+          "edge": {
+            "from_entity_id": "019b1a2b-3c4d-7dab-8a03-1083a8bc449e",
+            "to_entity_id": "019b1a2b-3c4d-7bbb-9e8e-346b07d42e75",
+            "edge_type": "USES_PANEL",
+            "properties": {
+              "hotlink": {
+                "model": "page",
+                "spec": "page-panels",
+                "value": "tenable-nav"
+              }
+            }
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "019b1a2b-3c4d-7969-860c-f02540f49f42",
+            "entity_type": "edge",
+            "name": "Tenable Host USES_PANEL host-identity",
+            "dimensions": {}
+          },
+          "edge": {
+            "from_entity_id": "019b1a2b-3c4d-7dab-8a03-1083a8bc449e",
+            "to_entity_id": "019b1a2b-3c4d-79b0-9975-dca92b702108",
+            "edge_type": "USES_PANEL",
+            "properties": {
+              "hotlink": {
+                "model": "page",
+                "spec": "page-panels",
+                "value": "tenable-host-identity"
+              }
+            }
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "019b1a2b-3c4d-7f92-a7f7-142b82b49e49",
+            "entity_type": "edge",
+            "name": "Tenable Host USES_PANEL h-host-findings",
+            "dimensions": {}
+          },
+          "edge": {
+            "from_entity_id": "019b1a2b-3c4d-7dab-8a03-1083a8bc449e",
+            "to_entity_id": "019b1a2b-3c4d-7f98-a9fd-4fd6f6e38ec8",
+            "edge_type": "USES_PANEL",
+            "properties": {
+              "hotlink": {
+                "model": "page",
+                "spec": "page-panels",
+                "value": "tenable-h-host-findings"
+              }
+            }
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "019b1a2b-3c4d-7455-a83b-fb1c1a3b0ab4",
+            "entity_type": "edge",
+            "name": "Tenable Host USES_PANEL host-findings",
+            "dimensions": {}
+          },
+          "edge": {
+            "from_entity_id": "019b1a2b-3c4d-7dab-8a03-1083a8bc449e",
+            "to_entity_id": "019b1a2b-3c4d-71df-b3ea-5bd79b7634f6",
+            "edge_type": "USES_PANEL",
+            "properties": {
+              "hotlink": {
+                "model": "page",
+                "spec": "page-panels",
+                "value": "tenable-host-findings"
+              }
+            }
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "019b1a2b-3c4d-72b5-ab79-c6e14638885d",
+            "entity_type": "edge",
+            "name": "Runs USES_SEARCH card-runs",
+            "dimensions": {}
+          },
+          "edge": {
+            "from_entity_id": "019b1a2b-3c4d-72fd-8ffa-e8ae64282781",
+            "to_entity_id": "019b1a2b-3c4d-71d2-8793-83e626eafc37",
+            "edge_type": "USES_SEARCH",
+            "properties": {}
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "019b1a2b-3c4d-75c3-be20-2546d6c525ef",
+            "entity_type": "edge",
+            "name": "Incremental Runs USES_SEARCH card-incremental",
+            "dimensions": {}
+          },
+          "edge": {
+            "from_entity_id": "019b1a2b-3c4d-7492-8fc4-1c16e505ba4d",
+            "to_entity_id": "019b1a2b-3c4d-7624-9579-82fa0e83d1b3",
+            "edge_type": "USES_SEARCH",
+            "properties": {}
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "019b1a2b-3c4d-7290-9a1b-fd43ae48dfef",
+            "entity_type": "edge",
+            "name": "Version Not Observed USES_SEARCH card-version",
+            "dimensions": {}
+          },
+          "edge": {
+            "from_entity_id": "019b1a2b-3c4d-7d49-832a-9ff5bbbcf655",
+            "to_entity_id": "019b1a2b-3c4d-7ad3-9149-9cb8fca1b9ce",
+            "edge_type": "USES_SEARCH",
+            "properties": {}
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "019b1a2b-3c4d-7dd8-925d-0f3e3f0db635",
+            "entity_type": "edge",
+            "name": "Runs USES_SEARCH runs",
+            "dimensions": {}
+          },
+          "edge": {
+            "from_entity_id": "019b1a2b-3c4d-7119-8af2-79950d5087f7",
+            "to_entity_id": "019b1a2b-3c4d-7ec7-91e9-bba09d316804",
+            "edge_type": "USES_SEARCH",
+            "properties": {}
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "019b1a2b-3c4d-7f92-896e-1f640c8c2546",
+            "entity_type": "edge",
+            "name": "Security Centers USES_SEARCH consoles",
+            "dimensions": {}
+          },
+          "edge": {
+            "from_entity_id": "019b1a2b-3c4d-7053-8f4d-fb087501cd31",
+            "to_entity_id": "019b1a2b-3c4d-710f-88ca-0ac202462078",
+            "edge_type": "USES_SEARCH",
+            "properties": {}
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "019b1a2b-3c4d-7f7e-8f09-461487c2f777",
+            "entity_type": "edge",
+            "name": "Tenable Collection Health USES_PANEL nav",
+            "dimensions": {}
+          },
+          "edge": {
+            "from_entity_id": "019b1a2b-3c4d-78c5-a7eb-1cfe41d2a702",
+            "to_entity_id": "019b1a2b-3c4d-7bbb-9e8e-346b07d42e75",
+            "edge_type": "USES_PANEL",
+            "properties": {
+              "hotlink": {
+                "model": "page",
+                "spec": "page-panels",
+                "value": "tenable-nav"
+              }
+            }
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "019b1a2b-3c4d-797f-a235-fddd458ef6f7",
+            "entity_type": "edge",
+            "name": "Tenable Collection Health USES_PANEL card-runs",
+            "dimensions": {}
+          },
+          "edge": {
+            "from_entity_id": "019b1a2b-3c4d-78c5-a7eb-1cfe41d2a702",
+            "to_entity_id": "019b1a2b-3c4d-72fd-8ffa-e8ae64282781",
+            "edge_type": "USES_PANEL",
+            "properties": {
+              "hotlink": {
+                "model": "page",
+                "spec": "page-panels",
+                "value": "tenable-card-runs"
+              }
+            }
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "019b1a2b-3c4d-71e1-b373-6ebb6d2c194a",
+            "entity_type": "edge",
+            "name": "Tenable Collection Health USES_PANEL card-incremental",
+            "dimensions": {}
+          },
+          "edge": {
+            "from_entity_id": "019b1a2b-3c4d-78c5-a7eb-1cfe41d2a702",
+            "to_entity_id": "019b1a2b-3c4d-7492-8fc4-1c16e505ba4d",
+            "edge_type": "USES_PANEL",
+            "properties": {
+              "hotlink": {
+                "model": "page",
+                "spec": "page-panels",
+                "value": "tenable-card-incremental"
+              }
+            }
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "019b1a2b-3c4d-7f03-9a24-df780d203a35",
+            "entity_type": "edge",
+            "name": "Tenable Collection Health USES_PANEL card-version",
+            "dimensions": {}
+          },
+          "edge": {
+            "from_entity_id": "019b1a2b-3c4d-78c5-a7eb-1cfe41d2a702",
+            "to_entity_id": "019b1a2b-3c4d-7d49-832a-9ff5bbbcf655",
+            "edge_type": "USES_PANEL",
+            "properties": {
+              "hotlink": {
+                "model": "page",
+                "spec": "page-panels",
+                "value": "tenable-card-version"
+              }
+            }
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "019b1a2b-3c4d-7bfd-afb8-8797d19b2bbe",
+            "entity_type": "edge",
+            "name": "Tenable Collection Health USES_PANEL h-runs",
+            "dimensions": {}
+          },
+          "edge": {
+            "from_entity_id": "019b1a2b-3c4d-78c5-a7eb-1cfe41d2a702",
+            "to_entity_id": "019b1a2b-3c4d-7479-8a3d-c42cb503e84e",
+            "edge_type": "USES_PANEL",
+            "properties": {
+              "hotlink": {
+                "model": "page",
+                "spec": "page-panels",
+                "value": "tenable-h-runs"
+              }
+            }
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "019b1a2b-3c4d-7e91-a831-4737afef118e",
+            "entity_type": "edge",
+            "name": "Tenable Collection Health USES_PANEL runs",
+            "dimensions": {}
+          },
+          "edge": {
+            "from_entity_id": "019b1a2b-3c4d-78c5-a7eb-1cfe41d2a702",
+            "to_entity_id": "019b1a2b-3c4d-7119-8af2-79950d5087f7",
+            "edge_type": "USES_PANEL",
+            "properties": {
+              "hotlink": {
+                "model": "page",
+                "spec": "page-panels",
+                "value": "tenable-runs"
+              }
+            }
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "019b1a2b-3c4d-7d64-8418-3dd0233b7236",
+            "entity_type": "edge",
+            "name": "Tenable Collection Health USES_PANEL h-consoles",
+            "dimensions": {}
+          },
+          "edge": {
+            "from_entity_id": "019b1a2b-3c4d-78c5-a7eb-1cfe41d2a702",
+            "to_entity_id": "019b1a2b-3c4d-7d4b-b952-12a3302ec211",
+            "edge_type": "USES_PANEL",
+            "properties": {
+              "hotlink": {
+                "model": "page",
+                "spec": "page-panels",
+                "value": "tenable-h-consoles"
+              }
+            }
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "019b1a2b-3c4d-7bd5-aa1d-2764d5b4e6fb",
+            "entity_type": "edge",
+            "name": "Tenable Collection Health USES_PANEL consoles",
+            "dimensions": {}
+          },
+          "edge": {
+            "from_entity_id": "019b1a2b-3c4d-78c5-a7eb-1cfe41d2a702",
+            "to_entity_id": "019b1a2b-3c4d-7053-8f4d-fb087501cd31",
+            "edge_type": "USES_PANEL",
+            "properties": {
+              "hotlink": {
+                "model": "page",
+                "spec": "page-panels",
+                "value": "tenable-consoles"
+              }
+            }
+          }
+        }
+      ]
+    }
+  ]
+}
