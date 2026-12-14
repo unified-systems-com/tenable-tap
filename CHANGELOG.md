@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.19](https://github.com/unified-systems-com/tenable-tap/compare/v0.3.18...v0.3.19) (2026-12-14)
+
+
+### Features
+
+* **pages:** the standard Tenable pages ([#87](https://github.com/unified-systems-com/tenable-tap/issues/87)) ([8760f1f](https://github.com/unified-systems-com/tenable-tap/commit/8760f1f2937133a8c05e6b46ca62913bb5382dc1))
+
 ## [0.3.18](https://github.com/unified-systems-com/tenable-tap/compare/v0.3.17...v0.3.18) (2026-12-13)
 
 
