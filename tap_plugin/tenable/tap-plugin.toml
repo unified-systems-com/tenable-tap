@@ -69,6 +69,8 @@ COVERS_ASSET_LIST__tenable = "edges/COVERS_ASSET_LIST__tenable.edge.json"
 # Declares tenable.area, tenable.instance and tenable.scan_result, the keys tenable stamps on its own types: dimensions
 # are declared, never minted, and writes refuse an undeclared name (tap PR 1196).
 dimension = "grift/dimension.grift.json"
+# The standard pages: vulnerabilities, hosts, one host, collection health (req-tenable-pages).
+pages = "grift/pages.grift.json"
 
 [[boot.records]]
 name = "ci"
