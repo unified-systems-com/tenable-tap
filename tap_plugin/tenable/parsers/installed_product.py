@@ -2,7 +2,8 @@
 
 Tenable's version-check plugins report a product they found on disk in one labelled form, one item per line inside
 the plugin output: ``Path : <where>``, ``Installed version : <version>``, ``Fixed version : <version>``, sometimes with
-other labelled lines (a URL, a version source, a note) and prose. Several installs are several blocks, each starting at
+other labelled lines (a URL, a version source, a note, a ``Potential Vulnerability`` item as the web-server checks
+print on the field, A61) and prose; those are left unread. Several installs are several blocks, each starting at
 its ``Path``. The product sits inside another product's tree (a web server bundled with an application), so it is no
 package of a package manager, and the observation carries no ecosystem: it is stored on the finding and links nothing
 (owner ruling Q90, TENABLE-2 D1). The product is named only from the plugin's CPE (D3): exactly one application CPE

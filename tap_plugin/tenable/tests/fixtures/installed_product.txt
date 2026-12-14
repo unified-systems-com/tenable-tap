@@ -1,9 +1,9 @@
-# fixture-evidence: observed (shape only: the structure the field check printed for the seven Web Servers plugins on 20 hosts each of one Security Center, tenable 0.3.18, 2026-12-14, A33, 140 of 140 parsed; every value here is synthetic in the kind the check named. The fourth item printed only as <word> <word> : <word> <word>, so "Other label : synthetic value" stands in for it.)
+# fixture-evidence: observed (shape only: the structure the field check printed for the seven Web Servers plugins on 20 hosts each of one Security Center, tenable 0.3.18, 2026-12-14, A33, 140 of 140 parsed; every value here is synthetic in the kind the check named. The fourth item printed only as <word> <word> : <word> <word>; its label is "Potential Vulnerability" (the owner, A61, 2026-12-14), and its value here is synthetic.)
 <plugin_output>
 
   Path              : /opt/example-app/httpd
   Installed version : 2.4.49
   Fixed version     : 2.4.51
-  Other label       : synthetic value
+  Potential Vulnerability : synthetic value
 
 </plugin_output>
