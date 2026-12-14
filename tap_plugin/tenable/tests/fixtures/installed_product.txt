@@ -1,9 +1,9 @@
-# fixture-evidence: documented (the labelled form Tenable's version-check plugins print, as on their public plugin pages and as the owner's TENABLE-2 log describes a web-server finding: a path, an installed version, a fixed version and a note; values are synthetic, not recorded from an instance)
+# fixture-evidence: observed (shape only: the structure the field check printed for the seven Web Servers plugins on 20 hosts each of one Security Center, tenable 0.3.18, 2026-12-14, A33, 140 of 140 parsed; every value here is synthetic in the kind the check named. The fourth item printed only as <word> <word> : <word> <word>, so "Other label : synthetic value" stands in for it.)
 <plugin_output>
 
   Path              : /opt/example-app/httpd
   Installed version : 2.4.49
   Fixed version     : 2.4.51
-  Note              : The fix is effective only with the module's default configuration.
+  Other label       : synthetic value
 
 </plugin_output>
