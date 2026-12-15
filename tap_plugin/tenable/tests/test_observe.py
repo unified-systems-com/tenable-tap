@@ -570,50 +570,96 @@ def test_an_address_spelled_another_way_is_the_same_address():
 
 
 
+
 OTHER_IP = "10.0.0.99"
 THIRD_IP = "10.0.0.98"
+BOTH = f"{IP}/32,{OTHER_IP}-{OTHER_IP}"
 
 
 def _page(records, total=True):
     return ok({**({"totalRecords": str(len(records))} if total is True else {} if total is None else {"totalRecords": str(total)}), "results": records})
 
 
-@pytest.mark.spec("req-tenable-scope-10")
-@pytest.mark.parametrize(
-    ("baseline", "answer", "verdict"),
-    [
-        ([finding(), finding(ip=OTHER_IP)], _page([finding(ip=OTHER_IP)]), observe.SETTLED),
-        ([finding(), finding(ip=OTHER_IP)], _page([finding(), finding(ip=OTHER_IP)]), observe.CONTRADICTED),  # the excluded address came back
-        ([finding(), finding(ip=OTHER_IP)], _page([]), observe.CONTRADICTED),  # its total is short of the unfiltered total less the address's
-        ([finding(), finding(ip=OTHER_IP), finding(ip=THIRD_IP)], _page([finding(ip=OTHER_IP)]), observe.CONTRADICTED),  # drops another address
-        # The total claims every other record, but one the complete unfiltered page holds did not come back (AI review on #94).
-        ([finding(), finding(ip=OTHER_IP), finding(ip=THIRD_IP)], _page([finding(ip=OTHER_IP)], total=2), observe.CONTRADICTED),
-        ([finding(), finding(ip=OTHER_IP), finding(ip=THIRD_IP)], _page([finding(ip=OTHER_IP), finding(ip=THIRD_IP)]), observe.SETTLED),
-        ([finding(), finding(ip=OTHER_IP)], _page([finding(ip=OTHER_IP)], total=None), observe.NOT_REACHED),  # no totalRecords
-        ([finding(), finding(ip=OTHER_IP)], "refused", observe.CONTRADICTED),
-    ],
-)
-def test_the_not_form_of_the_ip_filter_must_return_exactly_the_other_records(secrets, home, baseline, answer, verdict):
-    """An exclude_hosts rule declared server_side sends ip != (owner ruling 155b); the observation command checks it."""
+def _console(baseline, *, listed=None, excluded=None):
+    """A console that answers each ip form correctly from ``baseline``, unless a list or != answer is given."""
     adapter = instance()
     original = adapter.routes[("POST", "/rest/analysis")]
-    sent_not = []
+    sent = []
 
-    def answering(sent):
-        query = sent.body["query"]
+    def answering(request):
+        query = request.body["query"]
         ip = next((f for f in query["filters"] if f["filterName"] == "ip"), None)
         if query["tool"] != "vulndetails":
-            return original(sent)
+            return original(request)
         if ip is None:
             return _page(baseline)
+        sent.append((ip["operator"], ip["value"]))
         if ip["operator"] == "!=":
-            sent_not.append(ip["value"])
-            return raw(403, json.dumps({"error_code": 146, "error_msg": "Invalid filter"})) if answer == "refused" else answer
-        return _page([r for r in baseline if r["ip"] == IP])
+            if excluded == "refused":
+                return raw(403, json.dumps({"error_code": 146, "error_msg": "Invalid filter"}))
+            return excluded if excluded is not None else _page([r for r in baseline if r["ip"] not in (IP, OTHER_IP)])
+        if ip["value"] == BOTH:
+            return listed if listed is not None else _page([r for r in baseline if r["ip"] in (IP, OTHER_IP)])
+        asked = ip["value"].split("/")[0].split("-")[0]
+        return _page([r for r in baseline if r["ip"] == asked])
 
     adapter.routes[("POST", "/rest/analysis")] = answering
+    return adapter, sent
+
+
+def _verdicts(secrets, home, adapter):
     report, run_dir = observe_run(secrets, home, adapter)
-    verdicts = {e["id"]: e["verdict"] for e in json.loads((run_dir / "shapes.json").read_text())["ledger"]}
-    assert verdicts["ip-filter-not"] == verdict
-    assert sent_not == [f"{IP}/32"]
     assert IP not in report and OTHER_IP not in report and THIRD_IP not in report
+    return {e["id"]: e["verdict"] for e in json.loads((run_dir / "shapes.json").read_text())["ledger"]}
+
+
+THREE = [finding(), finding(ip=OTHER_IP), finding(ip=THIRD_IP)]
+
+
+@pytest.mark.spec("req-tenable-scope-10")
+def test_a_console_that_answers_every_form_correctly_settles_all_four(secrets, home):
+    adapter, sent = _console(THREE)
+    verdicts = _verdicts(secrets, home, adapter)
+    assert [verdicts[n] for n in observe.IP_FORMS] == [observe.SETTLED] * 4
+    assert sent == [("=", f"{IP}/32"), ("=", f"{IP}-{IP}"), ("=", f"{OTHER_IP}/32"), ("=", BOTH), ("!=", BOTH)]
+
+
+@pytest.mark.spec("req-tenable-scope-10")
+@pytest.mark.parametrize(
+    ("listed", "verdict"),
+    [
+        (_page([finding()]), observe.CONTRADICTED),  # dropped the second address
+        (_page([finding(), finding(ip=OTHER_IP), finding(ip=THIRD_IP)]), observe.CONTRADICTED),  # admitted a third
+        (_page([finding(), finding(ip=OTHER_IP)], total=3), observe.CONTRADICTED),  # its total disagrees with the addresses'
+        (_page([finding(), finding(ip=OTHER_IP)], total=None), observe.NOT_REACHED),
+    ],
+)
+def test_the_list_form_must_return_exactly_both_addresses(secrets, home, listed, verdict):
+    adapter, _ = _console(THREE, listed=listed)
+    assert _verdicts(secrets, home, adapter)["ip-filter-list"] == verdict
+
+
+@pytest.mark.spec("req-tenable-scope-10")
+@pytest.mark.parametrize(
+    ("excluded", "verdict"),
+    [
+        (_page([finding(), finding(ip=THIRD_IP)]), observe.CONTRADICTED),  # an excluded address came back
+        (_page([]), observe.CONTRADICTED),  # its total is short of the unfiltered total less both addresses'
+        # The total claims every other record, but one the complete unfiltered page holds did not come back (AI review on #94).
+        (_page([], total=1), observe.CONTRADICTED),
+        (_page([finding(ip=THIRD_IP)], total=None), observe.NOT_REACHED),
+        ("refused", observe.CONTRADICTED),
+    ],
+)
+def test_the_not_form_must_return_exactly_the_other_records(secrets, home, excluded, verdict):
+    adapter, _ = _console(THREE, excluded=excluded)
+    assert _verdicts(secrets, home, adapter)["ip-filter-not"] == verdict
+
+
+@pytest.mark.spec("req-tenable-scope-10")
+def test_one_address_on_the_page_leaves_the_list_forms_not_reached(secrets, home):
+    adapter, sent = _console([finding()])
+    verdicts = _verdicts(secrets, home, adapter)
+    assert verdicts["ip-filter-cidr"] == observe.SETTLED
+    assert verdicts["ip-filter-list"] == verdicts["ip-filter-not"] == observe.NOT_REACHED
+    assert all(op == "=" and value != BOTH for op, value in sent)
