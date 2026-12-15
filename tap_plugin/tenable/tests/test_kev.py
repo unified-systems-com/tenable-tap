@@ -5,7 +5,13 @@ import pytest
 from tap_plugin.tenable import kev
 from tap_plugin.tenable.model_links import LINKS
 from tap_plugin.tenable.models import TenablePlugin
-from tap_plugin.tenable.tests.test_collector_findings import Console, no_sockets, record, run, secrets  # noqa: F401 — fixtures
+from tap_plugin.tenable.tests.test_collector_findings import (  # noqa: F401 — fixtures
+    Console,
+    no_sockets,
+    record,
+    run,
+    secrets,
+)
 
 ON_THE_LIST = "CVE #CVE-2026-0001, CISA-KNOWN-EXPLOITED #2026/01/31, IAVA #2026-A-0001"
 
