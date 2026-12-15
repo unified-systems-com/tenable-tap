@@ -31,6 +31,17 @@ class TestTheReader:
         assert kev.known_exploited("CISA-KNOWN-EXPLOITED-DRAFT #1") == "false"
         assert kev.known_exploited("XCISA-KNOWN-EXPLOITED #1") == "false"
 
+    def test_the_text_inside_another_references_value_is_not_the_reference(self):
+        assert (
+            kev.known_exploited("URL #https://example.com/CISA-KNOWN-EXPLOITED/info")
+            == "false"
+        )
+        assert kev.known_exploited("CERT #CISA-KNOWN-EXPLOITED") == "false"
+
+    def test_the_reference_with_no_value_or_spaced_still_counts(self):
+        assert kev.known_exploited("IAVA #1,CISA-KNOWN-EXPLOITED") == "true"
+        assert kev.known_exploited("  CISA-KNOWN-EXPLOITED  #2026/01/31") == "true"
+
     def test_absent_xrefs_cannot_say(self):
         assert kev.known_exploited(None) is None
 

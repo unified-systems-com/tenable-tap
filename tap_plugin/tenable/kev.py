@@ -3,7 +3,7 @@
 Tenable names a plugin's cross-references in ``xrefs``; one of them is ``CISA-KNOWN-EXPLOITED`` when a CVE the plugin
 checks is on the list. The maintainer ruled (Q149 a, 2026-12-15) that anyone running Tenable should be enriching to
 get KEV, and a field check found the reference on 20 of 2129 plugins (A69). This plugin reads the reference only; it
-fetches no KEV list of its own. Imported by the collector and by the version step, so it imports no model.
+fetches no KEV list of its own. Imported by the collector; it imports no model.
 """
 
 from __future__ import annotations
@@ -13,8 +13,10 @@ import re
 #: The reference type as Tenable names it in ``xrefs``.
 REFERENCE = "CISA-KNOWN-EXPLOITED"
 
-# The type as a whole token: a longer reference type that merely starts with it is not this one.
-_TOKEN = re.compile(rf"(?<![A-Za-z0-9_-]){re.escape(REFERENCE)}(?![A-Za-z0-9_-])")
+# The type in a reference's type position: at the start of the xrefs or after a comma, followed by its ``#`` value,
+# a comma or the end. The same text inside another reference's value (a URL, say) is not this reference, and a longer
+# type that merely starts with it is not this one.
+_TOKEN = re.compile(rf"(?:^|,)\s*{re.escape(REFERENCE)}\s*(?=#|,|$)")
 
 
 def known_exploited(xrefs: str | None) -> str | None:
