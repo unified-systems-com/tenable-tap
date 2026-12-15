@@ -50,6 +50,7 @@ def rows(name: str, **inputs) -> list[dict]:
 @pytest.mark.spec("req-tenable-pages-2")
 @pytest.mark.spec("req-tenable-pages-3")
 @pytest.mark.spec("req-tenable-pages-6")
+@pytest.mark.spec("req-tenable-pages-7")
 class TestBundle:
     def test_the_four_pages_and_only_those(self):
         assert {p["node"]["slug"] for p in of("page")} == PAGES
@@ -141,10 +142,22 @@ class TestBundle:
                 if column["field"] == "solution":
                     assert column.get("formatter", "plaintext") == "plaintext", panel["node"]["slug"]
 
-    def test_no_card_claims_cisa_kev(self):
-        """Tenable's data carries no KEV flag; the exploit card is Tenable's own exploitAvailable and says so."""
+    @pytest.mark.spec("req-tenable-pages-7")
+    def test_kev_is_claimed_only_from_the_plugins_xrefs(self):
+        """KEV comes from the plugin's cisa_known_exploited (its xrefs, Q149 a); exploitAvailable stays Tenable's own flag."""
+        searches = {s["entity"]["entity_id"]: " ".join(s["node"]["definition"]["query"]) for s in of("search")}
+        claims = 0
         for panel in of("panel"):
-            assert "KEV" not in panel["node"]["name"]
+            text = json.dumps(panel["node"])
+            if "KEV" not in text and "Known Exploited" not in text:
+                continue
+            claims += 1
+            if panel["node"]["slug"] in ("tenable-card-exploit", "tenable-h-by-plugin", "tenable-h-host-kev"):
+                continue  # the exploit card disclaims KEV; the headings describe the tables below them
+            (search,) = [searches[e["to_entity_id"]] for e in edges("USES_SEARCH") if e["from_entity_id"] == panel["entity"]["entity_id"]]
+            assert "p.data.cisa_known_exploited" in search, panel["node"]["slug"]
+        assert claims >= 3
+        assert not [p for p in of("panel") if "stat_card" in p["node"]["view"] and "KEV" in json.dumps(p["node"]).replace("not CISA KEV", "")]
         (exploit,) = [p for p in of("panel") if p["node"]["slug"] == "tenable-card-exploit"]
         assert "not CISA KEV" in exploit["node"]["description"]
 
@@ -157,15 +170,16 @@ class TestBundle:
 @pytest.mark.django_db
 @pytest.mark.spec("req-tenable-pages-4")
 @pytest.mark.spec("req-tenable-pages-6")
+@pytest.mark.spec("req-tenable-pages-7")
 class TestSearchesOnACollectedGrid:
     @pytest.fixture
     def collected(self, secrets, monkeypatch):
         result = grift_import(bundle())
         assert result.success, result.errors
         console = Console()
-        console.plugins["19506"].update(exploitAvailable="true", solution="Upgrade the scanner.")
+        console.plugins["19506"].update(exploitAvailable="true", solution="Upgrade the scanner.", xrefs="CISA-KNOWN-EXPLOITED #2026/01/31")
         console.plugins["10863"] = {"id": "10863", "name": "Certificate Information", "type": "active", "family": {"id": "11"}, "exploitAvailable": "false",
-                                    "solution": "Replace the certificate."}
+                                    "solution": "Replace the certificate.", "xrefs": "IAVA #2026-A-0001"}
         console.views["cumulative"] = [
             record(),
             record(plugin="10863", port="8443", severity={"id": "2", "name": "Medium"}),
@@ -191,8 +205,8 @@ class TestSearchesOnACollectedGrid:
         assert rows("card-resolved") == [{"n": 1}]
 
     def test_what_to_fix_is_one_row_per_plugin_and_severity(self, collected):
-        got = {(r["plugin_id"], r["severity"], r["results"], r["exploit"]) for r in rows("by-plugin")}
-        assert got == {("19506", "High", 1, "true"), ("10863", "Medium", 1, "false")}
+        got = {(r["plugin_id"], r["severity"], r["results"], r["exploit"], r["kev"]) for r in rows("by-plugin")}
+        assert got == {("19506", "High", 1, "true", "true"), ("10863", "Medium", 1, "false", "false")}
 
     def test_an_open_result_names_its_host_and_port(self, collected):
         got = {(r["dns"], r["port"], r["plugin_id"]) for r in rows("open-findings")}
@@ -230,6 +244,11 @@ class TestSearchesOnACollectedGrid:
         assert sorted(got) == [("web01.corp.example", "High", 1), ("web01.corp.example", "Medium", 1)]
         assert [r["host_name"] for r in rows("host-severity")] == sorted(r["host_name"] for r in rows("host-severity"))
         assert all(r["host"] for r in rows("host-severity"))  # the host page link
+
+    def test_each_hosts_known_exploited_results_are_counted_by_severity(self, collected):
+        got = [(r["host_name"], r["severity"], r["kev_results"]) for r in rows("host-kev")]
+        assert got == [("web01.corp.example", "High", 1)]  # the Medium result's plugin is not on the list; the resolved host's is gone
+        assert all(r["host"] for r in rows("host-kev"))  # the host page link
 
     def test_each_hosts_fixes_are_counted_by_solution(self, collected):
         got = {(r["host_name"], r["solution"], r["results"]) for r in rows("host-fixes")}
