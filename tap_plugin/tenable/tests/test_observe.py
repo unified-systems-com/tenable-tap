@@ -567,3 +567,41 @@ def test_an_ip_filter_must_return_every_result_for_the_address(secrets, home, an
 
 def test_an_address_spelled_another_way_is_the_same_address():
     assert observe._ip({"ip": "2001:0DB8:0:0:0:0:0:1"}) == observe._ip({"ip": "2001:db8::1"})
+
+
+OTHER_IP = "10.0.0.99"
+
+
+@pytest.mark.spec("req-tenable-scope-10")
+@pytest.mark.parametrize(
+    ("baseline", "answer", "verdict"),
+    [
+        ([finding(), finding(ip=OTHER_IP)], [finding(ip=OTHER_IP)], observe.SETTLED),
+        ([finding(), finding(ip=OTHER_IP)], [finding(), finding(ip=OTHER_IP)], observe.CONTRADICTED),  # the excluded address came back
+        ([finding(), finding(ip=OTHER_IP)], [], observe.CONTRADICTED),  # nothing, though another address exists
+        ([finding(), finding(ip=OTHER_IP)], "refused", observe.CONTRADICTED),
+        ([finding()], [], observe.NOT_REACHED),  # no other address to expect back
+    ],
+)
+def test_the_not_form_of_the_ip_filter_must_leave_the_address_out(secrets, home, baseline, answer, verdict):
+    """An exclude_hosts rule declared server_side sends ip != (owner ruling 155b); the observation command checks it."""
+    adapter = instance()
+    original = adapter.routes[("POST", "/rest/analysis")]
+    sent_not = []
+
+    def answering(sent):
+        query = sent.body["query"]
+        ip = next((f for f in query["filters"] if f["filterName"] == "ip"), None)
+        if ip is not None and ip["operator"] == "!=":
+            sent_not.append(ip["value"])
+            return raw(403, json.dumps({"error_code": 146, "error_msg": "Invalid filter"})) if answer == "refused" else ok({"results": answer})
+        if ip is None and query["tool"] == "vulndetails":
+            return ok({"results": baseline})
+        return original(sent)
+
+    adapter.routes[("POST", "/rest/analysis")] = answering
+    report, run_dir = observe_run(secrets, home, adapter)
+    verdicts = {e["id"]: e["verdict"] for e in json.loads((run_dir / "shapes.json").read_text())["ledger"]}
+    assert verdicts["ip-filter-not"] == verdict
+    assert sent_not == [f"{IP}/32"]
+    assert IP not in report and OTHER_IP not in report

@@ -13,7 +13,7 @@ def test_the_collector_passes_core_s_declaration_check():
     from tap_cares.run_configuration import check_declaration
 
     declaration = check_declaration(TenableCollector)
-    assert declaration.configurability == "configurable" and declaration.schema_version == 4
+    assert declaration.configurability == "configurable" and declaration.schema_version == 5
     assert (declaration.overlap_within_configuration, declaration.overlap_across_configurations) == (False, False)
     assert set(declaration.secret_kinds) == {"tenable_sc_credential"}
 
@@ -79,7 +79,8 @@ def test_a_version_1_configuration_is_refused_naming_the_new_setting_not_filled_
 def test_a_version_2_configuration_runs_unchanged_at_version_3():
     from tap_cares.run_configuration import check_declaration, migrate_settings
 
-    version_2 = {"network_name": "corp", "scope": {"hosts": [{"field": "ip", "match": "cidr", "values": ["10.0.0.0/24"]}]}, "scan_result_window_days": 30, "feed_stale_days": 7, "detail_concurrency": 4}
+    # An ip rule must declare server_side from version 5 (req-run-configuration-9), so the unchanged rule is another field.
+    version_2 = {"network_name": "corp", "scope": {"hosts": [{"field": "dns_name", "match": "wildcard", "values": ["web*"]}]}, "scan_result_window_days": 30, "feed_stale_days": 7, "detail_concurrency": 4}
     assert migrate_settings(check_declaration(TenableCollector), version_2, 2) == version_2
 
 
@@ -98,6 +99,29 @@ def test_a_version_3_configuration_runs_unchanged_at_version_4_and_a_group_rule_
         with pytest.raises(jsonschema.ValidationError):
             jsonschema.validate({**version_3, "scope": {"hosts": [bad]}}, schema)
 
+
+
+@pytest.mark.spec("req-tenable-run-configuration-9")
+def test_a_version_4_ip_rule_is_refused_naming_the_rule_until_its_operator_declares_it():
+    from tap_cares.run_configuration import SettingsInvalidError, check_declaration, migrate_settings
+
+    declaration = check_declaration(TenableCollector)
+    base = {"network_name": "corp", "scan_result_window_days": 30, "feed_stale_days": 7, "detail_concurrency": 4}
+    rule = {"field": "ip", "match": "cidr", "values": ["10.0.0.0/24"]}
+    for option in ("hosts", "exclude_hosts"):
+        version_4 = {**base, "scope": {option: [rule]}}
+        with pytest.raises(SettingsInvalidError) as refused:
+            migrate_settings(declaration, version_4, 4)
+        # Core names the rule that fails; the scope names the missing declaration if a run ever reaches it.
+        assert [path for path, _ in refused.value.errors] == [f"scope.{option}.0"]
+        for declared in (True, False):
+            stated = {**base, "scope": {option: [{**rule, "server_side": declared}]}}
+            assert migrate_settings(declaration, stated, 4) == stated
+    # No ip rule: valid at 5 unchanged, and no other field takes server_side.
+    other = {**base, "scope": {"hosts": [{"field": "dns_name", "match": "exact", "values": ["web"]}]}}
+    assert migrate_settings(declaration, other, 4) == other
+    with pytest.raises(SettingsInvalidError):
+        migrate_settings(declaration, {**base, "scope": {"hosts": [{"field": "dns_name", "match": "exact", "values": ["web"], "server_side": True}]}}, 4)
 
 
 @pytest.mark.spec("req-tenable-run-configuration-1")

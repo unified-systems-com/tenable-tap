@@ -130,7 +130,7 @@ def test_each_option_encodes_as_documented(options, expected):
 @pytest.mark.spec("req-tenable-scope-8")
 class TestHostSelector:
     def rule(self, field, match, *values):
-        return scope.build({"hosts": [{"field": field, "match": match, "values": list(values)}]})
+        return scope.build({"hosts": [{"field": field, "match": match, "values": list(values), **({"server_side": False} if field == "ip" else {})}]})
 
     @pytest.mark.parametrize(
         ("field", "match", "values", "host", "selected"),
@@ -161,7 +161,7 @@ class TestHostSelector:
         assert self.rule(field, match, *values).selects(host) is selected
 
     def test_every_rule_must_hold(self):
-        applied = scope.build({"hosts": [{"field": "ip", "match": "cidr", "values": ["10.0.0.0/24"]}, {"field": "dns_name", "match": "wildcard", "values": ["web*"]}]})
+        applied = scope.build({"hosts": [{"field": "ip", "match": "cidr", "values": ["10.0.0.0/24"], "server_side": False}, {"field": "dns_name", "match": "wildcard", "values": ["web*"]}]})
         assert applied.selects({"ip": "10.0.0.5", "dns_name": "web01"})
         assert not applied.selects({"ip": "10.0.0.5", "dns_name": "db01"})
 
@@ -169,14 +169,14 @@ class TestHostSelector:
         assert scope.build({}).selects({})
 
     def test_it_is_a_scope_filter_recorded_as_client_side(self):
-        applied = scope.build({"hosts": [{"field": "ip", "match": "cidr", "values": ["10.0.0.0/24"]}]})
+        applied = scope.build({"hosts": [{"field": "ip", "match": "cidr", "values": ["10.0.0.0/24"], "server_side": False}]})
         assert applied.incremental is False and applied.filters == []
-        assert applied.record()["client_side"] == {"hosts": [{"field": "ip", "match": "cidr", "values": ["10.0.0.0/24"]}]}
+        assert applied.record()["client_side"] == {"hosts": [{"field": "ip", "match": "cidr", "values": ["10.0.0.0/24"], "server_side": False}]}
 
 
 @pytest.mark.spec("req-tenable-scope-9")
 class TestHostSelectorCovers:
-    applied = scope.build({"hosts": [{"field": "ip", "match": "cidr", "values": ["10.0.0.0/24"]}]})
+    applied = scope.build({"hosts": [{"field": "ip", "match": "cidr", "values": ["10.0.0.0/24"], "server_side": False}]})
 
     def stored(self, ip, uniqueness):
         return {"repository_id": "1", "plugin_id": "19506", "port": "443", "protocol": "6", "ip": ip, "host_uniqueness": uniqueness}
@@ -197,7 +197,7 @@ class TestHostSelectorCovers:
 
 
 _NODES = {"field": "dns_name", "match": "wildcard", "values": ["node-*"]}
-_SUBNET = {"field": "ip", "match": "cidr", "values": ["10.0.0.0/24"]}
+_SUBNET = {"field": "ip", "match": "cidr", "values": ["10.0.0.0/24"], "server_side": False}
 
 
 @pytest.mark.spec("req-tenable-scope-11")
@@ -209,7 +209,7 @@ class TestExcludeHosts:
         assert not applied.selects({"dns_name": "NODE-7"})
 
     def test_any_one_rule_leaves_a_host_out(self):
-        applied = scope.build({"exclude_hosts": [_NODES, {"field": "ip", "match": "exact", "values": ["10.0.0.9"]}]})
+        applied = scope.build({"exclude_hosts": [_NODES, {"field": "ip", "match": "exact", "values": ["10.0.0.9"], "server_side": False}]})
         assert not applied.selects({"ip": "10.0.0.9", "dns_name": "web01"})
         assert not applied.selects({"ip": "10.0.0.1", "dns_name": "node-1"})
         assert applied.selects({"ip": "10.0.0.1", "dns_name": "web01"})
@@ -236,11 +236,11 @@ class TestExcludeHosts:
         return {"repository_id": "1", "plugin_id": "19506", "port": "443", "protocol": "6", "ip": ip, "dns_name": dns_name, "host_uniqueness": uniqueness}
 
     def test_a_host_it_does_not_leave_out_keyed_on_the_field_is_covered(self):
-        applied = scope.build({"exclude_hosts": [{"field": "ip", "match": "exact", "values": ["10.0.0.9"]}]})
+        applied = scope.build({"exclude_hosts": [{"field": "ip", "match": "exact", "values": ["10.0.0.9"], "server_side": False}]})
         assert applied.covers(self.stored("10.0.0.5", "repositoryID,ip"))
 
     def test_a_host_it_leaves_out_is_not_covered(self):
-        applied = scope.build({"exclude_hosts": [{"field": "ip", "match": "exact", "values": ["10.0.0.9"]}]})
+        applied = scope.build({"exclude_hosts": [{"field": "ip", "match": "exact", "values": ["10.0.0.9"], "server_side": False}]})
         assert not applied.covers(self.stored("10.0.0.9", "repositoryID,ip"))
 
     def test_a_host_not_keyed_on_an_excluded_field_is_never_covered(self):
@@ -251,7 +251,7 @@ class TestExcludeHosts:
     @pytest.mark.spec("req-tenable-scope-5")
     def test_a_rule_that_cannot_be_applied_refuses_naming_the_option(self):
         with pytest.raises(scope.ScopeError, match=r"scope\.exclude_hosts rule 1: a cidr value") as raised:
-            scope.build({"exclude_hosts": [{"field": "ip", "match": "cidr", "values": ["10.0.0.0/99"]}]})
+            scope.build({"exclude_hosts": [{"field": "ip", "match": "cidr", "values": ["10.0.0.0/99"], "server_side": False}]})
         assert "10.0.0.0/99" not in str(raised.value)
 
     def test_the_settings_schema_accepts_it_and_refuses_a_malformed_rule(self):
@@ -267,11 +267,11 @@ class TestExcludeHosts:
 @pytest.mark.parametrize(
     ("rule", "message"),
     [
-        ({"field": "ip", "match": "cidr", "values": ["10.0.0.0/99"]}, "not a network"),
-        ({"field": "ip", "match": "range", "values": ["10.0.0.9-10.0.0.1"]}, "low-high"),
-        ({"field": "ip", "match": "range", "values": ["10.0.0.1-2001:db8::1"]}, "low-high"),
-        ({"field": "ip", "match": "exact", "values": ["10.0.0.999"]}, "not an IP"),
-        ({"field": "ip", "match": "wildcard", "values": ["10.*"]}, "takes match"),
+        ({"field": "ip", "match": "cidr", "values": ["10.0.0.0/99"], "server_side": False}, "not a network"),
+        ({"field": "ip", "match": "range", "values": ["10.0.0.9-10.0.0.1"], "server_side": False}, "low-high"),
+        ({"field": "ip", "match": "range", "values": ["10.0.0.1-2001:db8::1"], "server_side": False}, "low-high"),
+        ({"field": "ip", "match": "exact", "values": ["10.0.0.999"], "server_side": False}, "not an IP"),
+        ({"field": "ip", "match": "wildcard", "values": ["10.*"], "server_side": False}, "takes match"),
         ({"field": "host_uuid", "match": "wildcard", "values": ["a*"]}, "takes match"),
         ({"field": "os", "match": "exact", "values": ["x"]}, "field must be"),
         ({"field": "dns_name", "match": "exact", "values": []}, "non-empty"),
@@ -366,3 +366,90 @@ class TestHostGroupRule:
         finding = {"host_uniqueness": "repositoryID,uuid", "plugin_id": "1"}
         assert applied.covers({**finding, "host_key": "k2"})
         assert not applied.covers({**finding, "host_key": "k3"}) and not applied.covers({**finding, "host_key": "k1"})
+
+
+def _ip(match, *values, server_side=True):
+    return {"field": "ip", "match": match, "values": list(values), "server_side": server_side}
+
+
+@pytest.mark.spec("req-tenable-scope-10")
+class TestServerSideIp:
+    """An ip rule declared server_side also goes to Security Center as its ip filter (owner ruling 155, 2026-12-15)."""
+
+    @pytest.mark.parametrize(
+        ("rule", "value"),
+        [
+            (_ip("cidr", "10.0.0.0/24", "10.0.2.0/24"), "10.0.0.0/24,10.0.2.0/24"),
+            (_ip("range", "10.0.0.1-10.0.0.9"), "10.0.0.1-10.0.0.9"),
+            (_ip("exact", " 10.0.0.5 ", "2001:db8::1"), "10.0.0.5,2001:db8::1"),
+        ],
+    )
+    def test_a_declared_hosts_rule_is_sent_as_ip_equals_and_still_tested_client_side(self, rule, value):
+        applied = scope.build({"hosts": [rule]})
+        assert applied.filters == [{"filterName": "ip", "operator": "=", "value": value}]
+        assert applied.record()["client_side"]["hosts"] == [{**rule, "values": [v.strip() for v in rule["values"]]}]
+        assert applied.server_side == ({"option": "hosts", "rule": 1, "field": "ip", "sent": True, "reason": scope.SENT},)
+        # The client-side test stays the authority: a record outside the rule is still dropped (Q93).
+        assert not applied.selects({"ip": "192.0.2.1"})
+        assert applied.incremental is False
+
+    def test_a_declared_exclusion_is_sent_as_ip_not_equals(self):
+        applied = scope.build({"exclude_hosts": [_ip("cidr", "10.9.0.0/16")]})
+        assert applied.filters == [{"filterName": "ip", "operator": "!=", "value": "10.9.0.0/16"}]
+        assert not applied.selects({"ip": "10.9.1.1"}) and applied.selects({"ip": "10.8.1.1"})
+
+    def test_a_rule_declared_false_is_not_sent(self):
+        applied = scope.build({"hosts": [_ip("cidr", "10.0.0.0/24", server_side=False)]})
+        assert applied.filters == []
+        assert applied.server_side[0]["reason"] == scope.NOT_DECLARED and applied.declared_not_sent() == []
+
+    def test_one_ip_filter_per_query_hosts_first_and_the_rest_reported_per_rule(self):
+        applied = scope.build(
+            {
+                "hosts": [{"field": "dns_name", "match": "wildcard", "values": ["web*"]}, _ip("cidr", "10.0.0.0/16"), _ip("range", "10.0.0.1-10.0.0.9")],
+                "exclude_hosts": [_ip("exact", "10.0.0.5"), _ip("exact", "10.0.0.6", server_side=False)],
+            }
+        )
+        assert [f for f in applied.filters if f["filterName"] == "ip"] == [{"filterName": "ip", "operator": "=", "value": "10.0.0.0/16"}]
+        assert [(d["option"], d["rule"], d["sent"], d["reason"]) for d in applied.server_side] == [
+            ("hosts", 1, False, scope.NO_SERVER_FORM),
+            ("hosts", 2, True, scope.SENT),
+            ("hosts", 3, False, scope.ONE_IP_FILTER),
+            ("exclude_hosts", 1, False, scope.ONE_IP_FILTER),
+            ("exclude_hosts", 2, False, scope.NOT_DECLARED),
+        ]
+        assert [(d["option"], d["rule"]) for d in applied.declared_not_sent()] == [("hosts", 3), ("exclude_hosts", 1)]
+        assert applied.record()["server_side"] == [dict(d) for d in applied.server_side]
+        # Every rule still decides client-side.
+        assert applied.selects({"ip": "10.0.0.7", "dns_name": "web1"})
+        assert not applied.selects({"ip": "10.0.0.5", "dns_name": "web1"})
+        assert not applied.selects({"ip": "10.0.0.20", "dns_name": "web1"})
+
+    def test_the_first_declared_exclusion_is_sent_when_no_hosts_rule_is(self):
+        applied = scope.build({"hosts": [_ip("cidr", "10.0.0.0/16", server_side=False)], "exclude_hosts": [_ip("cidr", "10.0.5.0/24"), _ip("cidr", "10.0.6.0/24")]})
+        assert applied.filters == [{"filterName": "ip", "operator": "!=", "value": "10.0.5.0/24"}]
+
+    def test_the_ip_filter_rides_beside_the_other_scope_filters(self):
+        applied = scope.build({"repository_ids": ["1"], "hosts": [_ip("cidr", "10.0.0.0/24")]})
+        assert [f["filterName"] for f in applied.filters] == ["repositoryIDs", "ip"]
+
+    @pytest.mark.parametrize("declared", [None, "true", 1])
+    def test_an_ip_rule_must_declare_server_side_as_a_boolean(self, declared):
+        rule = {"field": "ip", "match": "cidr", "values": ["10.0.0.0/24"]}
+        if declared is not None:
+            rule["server_side"] = declared
+        for option in ("hosts", "exclude_hosts"):
+            with pytest.raises(scope.ScopeError, match=f"scope.{option} rule 1: an ip rule must declare server_side") as raised:
+                scope.build({option: [rule]})
+            assert "10.0.0.0" not in str(raised.value)
+
+    def test_no_other_field_takes_server_side(self):
+        with pytest.raises(scope.ScopeError, match="only an ip rule takes server_side"):
+            scope.build({"hosts": [{"field": "dns_name", "match": "exact", "values": ["web"], "server_side": True}]})
+
+    def test_the_settings_schema_requires_the_declaration_on_an_ip_rule(self):
+        base = {"network_name": "corp", "scan_result_window_days": 30, "feed_stale_days": 7, "detail_concurrency": 1}
+        for option in ("hosts", "exclude_hosts"):
+            with pytest.raises(cred.SettingsError):
+                cred.settings_from({**base, "scope": {option: [{"field": "ip", "match": "cidr", "values": ["10.0.0.0/24"]}]}})
+            assert cred.settings_from({**base, "scope": {option: [_ip("cidr", "10.0.0.0/24")]}})

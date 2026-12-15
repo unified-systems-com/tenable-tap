@@ -58,10 +58,12 @@ class Console:
         self.repositories = [{"id": "1", "name": "main", "dataFormat": "IPv4", "activeVulnsLifetime": "365"}]
         #: What GET /rest/system answers; None leaves the fake's default (install uuid "abc").
         self.system = None
+        self.sent_filters = []  # each analysis query's filters, by source type, as sent
 
     def adapter(self):
         def analysis(sent):
             view = sent.body["sourceType"]
+            self.sent_filters.append((view, sent.body["query"]["filters"]))
             if view in self.failing:
                 return raw(500, json.dumps({"error_code": 1, "error_msg": "x"}))
             if view in self.invalid:
@@ -439,7 +441,7 @@ class TestResolution:
 
     @pytest.mark.spec("req-tenable-scope-8")
     def test_a_host_selector_writes_only_the_hosts_it_names(self, tmp_path, monkeypatch):
-        write_envelope(tmp_path, envelope_payload("sc-one", scope={"hosts": [{"field": "ip", "match": "cidr", "values": ["10.0.0.0/30", "10.0.0.4/30"]}]}))
+        write_envelope(tmp_path, envelope_payload("sc-one", scope={"hosts": [{"field": "ip", "match": "cidr", "values": ["10.0.0.0/30", "10.0.0.4/30"], "server_side": False}]}))
         install_secrets(monkeypatch, tmp_path, collector_module)
         console = Console()
         console.views["cumulative"] = [record(), record(ip="10.0.1.6", dnsName="b.corp.example")]
@@ -448,10 +450,45 @@ class TestResolution:
         assert [h.ip for h in TenableObservedHost.objects.all()] == ["10.0.0.5"]
         assert done.node.applied_filter["client_side"]["hosts"][0]["values"] == ["10.0.0.0/30", "10.0.0.4/30"] and done.node.applied_filter["incremental"] is False
 
+    @pytest.mark.spec("req-tenable-scope-10")
+    def test_a_declared_ip_rule_narrows_every_finding_read_and_the_client_side_test_still_decides(self, tmp_path, monkeypatch):
+        rules = {
+            "hosts": [{"field": "ip", "match": "cidr", "values": ["10.0.0.0/30"], "server_side": True}, {"field": "ip", "match": "exact", "values": ["10.0.0.1", "10.0.0.5"], "server_side": True}],
+            "exclude_hosts": [{"field": "ip", "match": "exact", "values": ["10.0.0.2"], "server_side": False}],
+        }
+        write_envelope(tmp_path, envelope_payload("sc-one", scope=rules))
+        install_secrets(monkeypatch, tmp_path, collector_module)
+        console = Console()
+        # A console that ignored the filter: the client-side rules still keep only 10.0.0.1.
+        console.views["cumulative"] = [record(ip="10.0.0.1"), record(ip="10.0.0.2", dnsName="b.corp.example"), record(ip="10.0.0.5", dnsName="c.corp.example")]
+        done = run(monkeypatch, console)
+        assert [f.ip for f in TenableFinding.objects.all()] == ["10.0.0.1"]
+        reads = [(view, filters) for view, filters in console.sent_filters if view in ("cumulative", "patched")]
+        assert {view for view, _ in reads} == {"cumulative", "patched"}
+        for _view, filters in reads:
+            assert [f for f in filters if f["filterName"] == "ip"] == [{"filterName": "ip", "operator": "=", "value": "10.0.0.0/30"}]
+        applied = done.node.applied_filter
+        assert {"filterName": "ip", "operator": "=", "value": "10.0.0.0/30"} in applied["filters"]
+        assert [(d["option"], d["rule"], d["reason"]) for d in applied["server_side"]] == [("hosts", 1, "sent"), ("hosts", 2, "one ip filter per query"), ("exclude_hosts", 1, "server_side false")]
+        # The second declared rule could not be sent: the run warns, naming the rule and never a value.
+        assert {"code": "SCOPE_IP_RULE_NOT_SENT"} in done.warnings
+        report = sealed(done.collector).report
+        assert report["counts"]["diagnostics"]["warn"]["by_code"]["SCOPE_IP_RULE_NOT_SENT"] == 1
+        assert "10.0.0.5" not in json.dumps(report, default=str)
+
+    @pytest.mark.spec("req-tenable-scope-10")
+    def test_a_rule_declared_false_sends_no_ip_filter_and_warns_nothing(self, tmp_path, monkeypatch):
+        write_envelope(tmp_path, envelope_payload("sc-one", scope={"hosts": [{"field": "ip", "match": "cidr", "values": ["10.0.0.0/24"], "server_side": False}]}))
+        install_secrets(monkeypatch, tmp_path, collector_module)
+        console = Console()
+        done = run(monkeypatch, console)
+        assert all(f["filterName"] != "ip" for _view, filters in console.sent_filters for f in filters)
+        assert {"code": "SCOPE_IP_RULE_NOT_SENT"} not in done.warnings
+
     @pytest.mark.spec("req-tenable-scope-11")
     @pytest.mark.spec("req-tenable-scope-13")
     def test_exclude_hosts_leaves_out_the_hosts_it_names_and_the_report_counts_them(self, tmp_path, monkeypatch):
-        rules = {"hosts": [{"field": "ip", "match": "cidr", "values": ["10.0.0.0/24"]}], "exclude_hosts": [{"field": "dns_name", "match": "wildcard", "values": ["node-*"]}, {"field": "ip", "match": "exact", "values": ["10.0.0.9"]}]}
+        rules = {"hosts": [{"field": "ip", "match": "cidr", "values": ["10.0.0.0/24"], "server_side": False}], "exclude_hosts": [{"field": "dns_name", "match": "wildcard", "values": ["node-*"]}, {"field": "ip", "match": "exact", "values": ["10.0.0.9"], "server_side": False}]}
         write_envelope(tmp_path, envelope_payload("sc-one", scope={**rules, "exclude_plugin_ids": ["99999"]}))
         install_secrets(monkeypatch, tmp_path, collector_module)
         console = Console()
@@ -492,7 +529,7 @@ class TestResolution:
         console = Console()
         console.views["cumulative"] = [record(), record(ip="10.0.0.6", dnsName="b.corp.example"), record(ip="10.0.0.7", dnsName="c.corp.example", uniqueness="repositoryID,hostUUID")]
         run(monkeypatch, console)
-        write_envelope(tmp_path, envelope_payload("sc-one", scope={"exclude_hosts": [{"field": "ip", "match": "exact", "values": ["10.0.0.6"]}]}))
+        write_envelope(tmp_path, envelope_payload("sc-one", scope={"exclude_hosts": [{"field": "ip", "match": "exact", "values": ["10.0.0.6"], "server_side": False}]}))
         install_secrets(monkeypatch, tmp_path, collector_module)
         console.views["cumulative"] = []
         run(monkeypatch, console)
@@ -508,7 +545,7 @@ class TestResolution:
         console = Console()
         console.views["cumulative"] = [record(), record(ip="10.0.0.6", dnsName="b.corp.example")]
         run(monkeypatch, console)
-        write_envelope(tmp_path, envelope_payload("sc-one", scope={"hosts": [{"field": "ip", "match": "range", "values": ["10.0.0.5-10.0.0.5"]}]}))
+        write_envelope(tmp_path, envelope_payload("sc-one", scope={"hosts": [{"field": "ip", "match": "range", "values": ["10.0.0.5-10.0.0.5"], "server_side": False}]}))
         install_secrets(monkeypatch, tmp_path, collector_module)
         console.views["cumulative"] = []
         run(monkeypatch, console)
@@ -537,7 +574,7 @@ class TestResolution:
         console = Console()
         console.views["cumulative"] = [record(uniqueness="repositoryID,hostUUID")]
         run(monkeypatch, console)
-        write_envelope(tmp_path, envelope_payload("sc-one", scope={"hosts": [{"field": "ip", "match": "exact", "values": ["10.0.0.5"]}]}))
+        write_envelope(tmp_path, envelope_payload("sc-one", scope={"hosts": [{"field": "ip", "match": "exact", "values": ["10.0.0.5"], "server_side": False}]}))
         install_secrets(monkeypatch, tmp_path, collector_module)
         console.views["cumulative"] = []
         run(monkeypatch, console)

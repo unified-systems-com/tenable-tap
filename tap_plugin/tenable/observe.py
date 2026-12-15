@@ -457,8 +457,11 @@ def step_filters(ctx: Context) -> None:
     mark(ctx, "accepted-default", NOT_REACHED, "the transport sends acceptRiskStatus=all on every query (req-tenable-transport-9), so the default cannot be observed; compare in the query UI")
 
 
+Address = ipaddress.IPv4Address | ipaddress.IPv6Address
+
+
 def _ip_filter(ctx: Context, version: Any) -> None:
-    """Whether the ip filter takes the CIDR and range forms a host selector would send (req-tenable-scope-10; tenable Q93).
+    """Whether the ip filter takes the forms a host rule declared server_side sends (req-tenable-scope-10; tenable Q93, 155b).
 
     One page is read unfiltered as the baseline, and one address on it is asked for as a host-length block and as a
     one-address range. A form is settled only when the query is accepted, every record it returns is on that address,
@@ -469,7 +472,7 @@ def _ip_filter(ctx: Context, version: Any) -> None:
     baseline = results_of(reply)
     address = next((a for a in (_ip(r) for r in baseline) if a is not None), None)
     if address is None:
-        for name in ("ip-filter-cidr", "ip-filter-range"):
+        for name in ("ip-filter-cidr", "ip-filter-range", "ip-filter-not"):
             mark(ctx, name, NOT_REACHED, "no record with a readable ip to ask for")
         return
     # A multiset over the result's whole identity as returned, so two results sharing plugin, port and protocol (in two
@@ -489,6 +492,30 @@ def _ip_filter(ctx: Context, version: Any) -> None:
             mark(ctx, name, CONTRADICTED, f"accepted, but {missing} of the {expected.total()} results the unfiltered page holds for the address did not come back")
         else:
             mark(ctx, name, SETTLED, f"{len(records)} record(s), all on the asked address, including all {expected.total()} the unfiltered page holds for it")
+    _ip_filter_not(ctx, version, address, baseline)
+
+
+def _ip_filter_not(ctx: Context, version: Any, address: Address, baseline: list[dict[str, Any]]) -> None:
+    """Whether ``ip != <address>/<host length>`` leaves that address out, as an exclude_hosts rule sends it (155b).
+
+    Settled when the query is accepted, no record it returns is on the address, and it returns records when the
+    unfiltered page holds another address. One page cannot show that every other record came back, so only the
+    exclusion is checked.
+    """
+    others_expected = any(_ip(r) not in (None, address) for r in baseline)
+    reply, failure = query(ctx, "ip-filter-not form", analysis.body("vulndetails", "cumulative", start=0, end=PAGE, filters=[analysis.flt("ip", f"{address}/{address.max_prefixlen}", "!=")], version=version))
+    records = results_of(reply)
+    on_address = sum(_ip(r) == address for r in records)
+    if failure is not None:
+        mark(ctx, "ip-filter-not", CONTRADICTED, "the filter was refused")
+    elif on_address:
+        mark(ctx, "ip-filter-not", CONTRADICTED, f"accepted, but {on_address} of {len(records)} records carry the excluded address")
+    elif others_expected and not records:
+        mark(ctx, "ip-filter-not", CONTRADICTED, "accepted, but it returned nothing although the unfiltered page holds other addresses")
+    elif not others_expected:
+        mark(ctx, "ip-filter-not", NOT_REACHED, "the unfiltered page holds no other address to expect back")
+    else:
+        mark(ctx, "ip-filter-not", SETTLED, f"{len(records)} record(s), none on the excluded address")
 
 
 def _ip(record: dict[str, Any]) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:

@@ -21,6 +21,13 @@ the run report (req-tenable-scope-13). A rule may instead name computing_core ho
 instance id a 90191 or 90427 result in this read proves, and it then matches on ``host_key`` itself, so it is a scope filter for every stored
 finding (req-tenable-scope-12).
 
+An ``ip`` rule declares ``server_side`` (req-tenable-scope-10; owner ruling 155a, 2026-12-15): when true, its values are
+also sent as Security Center's ``ip`` filter (``=`` from ``hosts``, ``!=`` from ``exclude_hosts``), so the read itself is
+narrowed. The client-side test stays the authority for what is written and resolved (tenable Q93). One ``ip`` filter
+goes in a query, because Security Center does not document how two combine: the first declared ``hosts`` rule, else
+the first declared ``exclude_hosts`` rule. Every other host rule stays client-side, and ``server_side`` on the scope says
+why for each one.
+
 Fail closed: an option this table does not know is refused before any read (req-tenable-scope-5);
 the envelope schema already refuses unknown keys, so that path is a second guard.
 
@@ -138,6 +145,9 @@ class HostRule:
     #: findings may resolve by absence, those this read proves to be some instance. Any other host could be that member,
     #: so its findings keep what they had (req-tenable-scope-12). None: no such restriction.
     resolvable: frozenset[str] | None = None
+    #: For an ``ip`` rule, the operator's declaration that its values also go to Security Center as the ``ip`` filter
+    #: (req-tenable-scope-10); None for every other field, which has no server-side form.
+    server_side: bool | None = None
 
     @property
     def is_group(self) -> bool:
@@ -178,7 +188,10 @@ class HostRule:
     def record(self) -> dict[str, Any]:
         if self.is_group:
             return {"field": self.field, "match": self.match, "groups": [{"host_group_type": kind, "stable_id": ident} for kind, ident in self.groups]}
-        return {"field": self.field, "match": self.match, "values": list(self.values)}
+        out: dict[str, Any] = {"field": self.field, "match": self.match, "values": list(self.values)}
+        if self.server_side is not None:
+            out["server_side"] = self.server_side
+        return out
 
 
 def _host_rules(rules: list[dict[str, Any]], option: str = "hosts") -> tuple[HostRule, ...]:
@@ -198,6 +211,12 @@ def _host_rules(rules: list[dict[str, Any]], option: str = "hosts") -> tuple[Hos
             continue
         if name not in HOST_SELECTOR_FIELDS:
             raise ScopeError(f"scope.{option} rule {number}: field must be one of {GROUP_FIELD}, {', '.join(HOST_SELECTOR_FIELDS)}")
+        declared = rule.get("server_side")
+        if name == "ip" and not isinstance(declared, bool):
+            # Explicit, never inferred (owner ruling 155a): an ip rule says whether it narrows the read itself.
+            raise ScopeError(f"scope.{option} rule {number}: an ip rule must declare server_side as true or false")
+        if name != "ip" and "server_side" in rule:
+            raise ScopeError(f"scope.{option} rule {number}: only an ip rule takes server_side; {name} has no server-side filter")
         if match not in HOST_SELECTOR_FIELDS[name]:
             raise ScopeError(f"scope.{option} rule {number}: {name} takes match {', '.join(HOST_SELECTOR_FIELDS[name])}")
         # A value is checked as it will be applied, stripped, so whitespace alone is refused (AI review on #45).
@@ -216,8 +235,36 @@ def _host_rules(rules: list[dict[str, Any]], option: str = "hosts") -> tuple[Hos
                 ends = [_address(part) for part in parts] if len(parts) == 2 else [None]
                 if None in ends or ends[0].version != ends[1].version or ends[0] > ends[1]:  # type: ignore[union-attr]
                     raise ScopeError(f"scope.{option} rule {number}: a range value is not low-high addresses of one version")
-        out.append(HostRule(name, match, tuple(v.strip() for v in values)))
+        out.append(HostRule(name, match, tuple(v.strip() for v in values), server_side=declared if name == "ip" else None))
     return tuple(out)
+
+
+#: Why a host rule did or did not go to Security Center (req-tenable-scope-10), as the scan run records it.
+SENT, NOT_DECLARED, NO_SERVER_FORM, ONE_IP_FILTER = "sent", "server_side false", "no server-side filter for this field", "one ip filter per query"
+
+
+def _ip_filter(host_rules: tuple[HostRule, ...], exclude_rules: tuple[HostRule, ...]) -> tuple[dict[str, Any] | None, tuple[dict[str, Any], ...]]:
+    """The one ``ip`` filter the declared rules send, and every host rule's disposition (req-tenable-scope-10).
+
+    ``hosts`` rules must all hold, so sending one of them narrows the read to a superset of what is kept; an
+    ``exclude_hosts`` rule leaves out a host that satisfies it, so sending it as ``!=`` reads a superset as well. Either
+    way the client-side test still decides every record.
+    """
+    sent: dict[str, Any] | None = None
+    dispositions = []
+    for option, operator, rules in (("hosts", "=", host_rules), ("exclude_hosts", "!=", exclude_rules)):
+        for number, rule in enumerate(rules, 1):
+            if rule.server_side is None:
+                why = NO_SERVER_FORM
+            elif not rule.server_side:
+                why = NOT_DECLARED
+            elif sent is not None:
+                why = ONE_IP_FILTER
+            else:
+                sent = flt("ip", ",".join(rule.values), operator)
+                why = SENT
+            dispositions.append({"option": option, "rule": number, "field": rule.field, "sent": why == SENT, "reason": why})
+    return sent, tuple(dispositions)
 
 
 def _group_rule(rule: dict[str, Any], option: str, number: int) -> HostRule:
@@ -291,6 +338,12 @@ class Scope:
     exclude_rules: tuple[HostRule, ...] = ()
     max_records: int | None = None
     incremental_because: tuple[str, ...] = ()
+    #: Each host rule's server-side disposition, in order with ``hosts`` first (req-tenable-scope-10).
+    server_side: tuple[dict[str, Any], ...] = ()
+
+    def declared_not_sent(self) -> list[dict[str, Any]]:
+        """The ip rules declared server_side that could not go to Security Center; the run warns about each."""
+        return [d for d in self.server_side if d["reason"] == ONE_IP_FILTER]
 
     @property
     def incremental(self) -> bool:
@@ -385,6 +438,7 @@ class Scope:
                 **({"hosts": [rule.record() for rule in self.host_rules]} if self.host_rules else {}),
                 **({"exclude_hosts": [rule.record() for rule in self.exclude_rules]} if self.exclude_rules else {}),
             },
+            "server_side": [dict(d) for d in self.server_side],
             "max_records": self.max_records,
             "incremental": self.incremental,
             "incremental_because": list(self.incremental_because),
@@ -414,6 +468,9 @@ def build(options: dict[str, Any] | None) -> Scope:
     if hidden and any(rule.is_group for rule in (*host_rules, *exclude_rules)):
         # A group rule links hosts by the instance id these plugins prove; excluding them would blind it (-12).
         raise ScopeError(f"scope: a {GROUP_FIELD} rule needs plugins {', '.join(sorted(INSTANCE_PLUGIN_IDS))}, and exclude_plugin_ids leaves out {', '.join(hidden)}")
+    ip_filter, server_side = _ip_filter(host_rules, exclude_rules)
+    if ip_filter is not None:
+        filters.append(ip_filter)
     return Scope(
         options=options,
         filters=filters,
@@ -422,4 +479,5 @@ def build(options: dict[str, Any] | None) -> Scope:
         exclude_rules=exclude_rules,
         max_records=options.get("max_records"),
         incremental_because=tuple(because),
+        server_side=server_side,
     )
