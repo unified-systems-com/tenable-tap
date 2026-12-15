@@ -308,6 +308,13 @@ def query(ctx: Context, step: str, body: dict[str, Any]) -> tuple[Reply | None, 
     return reply, None
 
 
+def total_of(reply: Reply | None) -> int | None:
+    """The response's totalRecords as a count, or None when it is absent or not a count (pyTenable: not always sent)."""
+    response = reply.response if reply is not None else None
+    total = response.get("totalRecords") if isinstance(response, dict) else None
+    return int(total) if isinstance(total, (int, str)) and str(total).isdigit() else None
+
+
 def results_of(reply: Reply | None) -> list[dict[str, Any]]:
     response = reply.response if reply is not None else None
     results = response.get("results") if isinstance(response, dict) else None
@@ -457,38 +464,98 @@ def step_filters(ctx: Context) -> None:
     mark(ctx, "accepted-default", NOT_REACHED, "the transport sends acceptRiskStatus=all on every query (req-tenable-transport-9), so the default cannot be observed; compare in the query UI")
 
 
-def _ip_filter(ctx: Context, version: Any) -> None:
-    """Whether the ip filter takes the CIDR and range forms a host selector would send (req-tenable-scope-10; tenable Q93).
+Address = ipaddress.IPv4Address | ipaddress.IPv6Address
 
-    One page is read unfiltered as the baseline, and one address on it is asked for as a host-length block and as a
-    one-address range. A form is settled only when the query is accepted, every record it returns is on that address,
-    and every result the baseline holds for that address (by plugin, port and protocol) came back, so a filter that
-    drops matching findings is caught as well as one that admits others. The address is never printed.
+
+def _ip_filter(ctx: Context, version: Any) -> None:
+    """Whether the ip filter takes the forms a host rule declared server_side sends (req-tenable-scope-10; tenable Q93, 155b).
+
+    One page is read unfiltered as the baseline. Its first address is asked for as a host-length block and as a
+    one-address range: each is settled only when the query is accepted, every record it returns is on that address,
+    and every result the baseline holds for it came back. A rule sends its values comma-joined, so with a second
+    address on the page the list form ``<first>/<host length>,<second>-<second>`` is asked for with ``=`` and with
+    ``!=``, and judged by the records and by totalRecords against each address's own total (AI review on #94, rounds 1
+    and 2: a filter that drops records would hide findings still open). No address is ever printed.
     """
     reply, _ = query(ctx, "ip filter baseline", analysis.body("vulndetails", "cumulative", start=0, end=PAGE, version=version))
-    baseline = results_of(reply)
-    address = next((a for a in (_ip(r) for r in baseline) if a is not None), None)
-    if address is None:
-        for name in ("ip-filter-cidr", "ip-filter-range"):
+    baseline, baseline_total = results_of(reply), total_of(reply)
+    addresses = list(dict.fromkeys(a for a in (_ip(r) for r in baseline) if a is not None))
+    if not addresses:
+        for name in IP_FORMS:
             mark(ctx, name, NOT_REACHED, "no record with a readable ip to ask for")
         return
-    # A multiset over the result's whole identity as returned, so two results sharing plugin, port and protocol (in two
-    # repositories, or repeated) are both expected back (AI review on #47).
-    expected = Counter(_result_key(r) for r in baseline if _ip(r) == address)
-    forms = {"ip-filter-cidr": f"{address}/{address.max_prefixlen}", "ip-filter-range": f"{address}-{address}"}
+    first = addresses[0]
+    totals: dict[Address, int | None] = {}
+    forms = {"ip-filter-cidr": _block(first), "ip-filter-range": f"{first}-{first}"}
     for name, value in forms.items():
         reply, failure = query(ctx, f"{name} form", analysis.body("vulndetails", "cumulative", start=0, end=PAGE, filters=[analysis.flt("ip", value)], version=version))
-        records = results_of(reply)
-        others = sum(_ip(r) != address for r in records)
+        if name == "ip-filter-cidr":
+            totals[first] = total_of(reply) if failure is None else None
+        mark(ctx, name, *_judge_in(baseline, {first}, results_of(reply), failure))
+    if len(addresses) < 2:
+        for name in ("ip-filter-list", "ip-filter-not"):
+            mark(ctx, name, NOT_REACHED, "the unfiltered page holds one address, and the list form needs two")
+        return
+    second = addresses[1]
+    reply, failure = query(ctx, "ip filter second address", analysis.body("vulndetails", "cumulative", start=0, end=PAGE, filters=[analysis.flt("ip", _block(second))], version=version))
+    totals[second] = total_of(reply) if failure is None else None
+    both = f"{_block(first)},{second}-{second}"
+    reply, failure = query(ctx, "ip-filter-list form", analysis.body("vulndetails", "cumulative", start=0, end=PAGE, filters=[analysis.flt("ip", both)], version=version))
+    verdict = _judge_in(baseline, {first, second}, results_of(reply), failure)
+    if verdict[0] == SETTLED:
+        verdict = _judge_total(total_of(reply), totals[first], totals[second], lambda a, b: a + b, verdict)
+    mark(ctx, "ip-filter-list", *verdict)
+    reply, failure = query(ctx, "ip-filter-not form", analysis.body("vulndetails", "cumulative", start=0, end=PAGE, filters=[analysis.flt("ip", both, "!=")], version=version))
+    records = results_of(reply)
+    excluded = sum(_ip(r) in (first, second) for r in records)
+    if failure is not None:
+        mark(ctx, "ip-filter-not", CONTRADICTED, "the filter was refused")
+        return
+    if excluded:
+        mark(ctx, "ip-filter-not", CONTRADICTED, f"accepted, but {excluded} of {len(records)} records carry an excluded address")
+        return
+    if len(baseline) == baseline_total:
+        expected = Counter(_result_key(r) for r in baseline if _ip(r) not in (first, second))
         missing = sum((expected - Counter(_result_key(r) for r in records)).values())
-        if failure is not None:
-            mark(ctx, name, CONTRADICTED, "the filter was refused")
-        elif others:
-            mark(ctx, name, CONTRADICTED, f"accepted, but {others} of {len(records)} records carry another address")
-        elif missing:
-            mark(ctx, name, CONTRADICTED, f"accepted, but {missing} of the {expected.total()} results the unfiltered page holds for the address did not come back")
-        else:
-            mark(ctx, name, SETTLED, f"{len(records)} record(s), all on the asked address, including all {expected.total()} the unfiltered page holds for it")
+        if missing:
+            mark(ctx, "ip-filter-not", CONTRADICTED, f"accepted, but {missing} of the {expected.total()} other results the unfiltered page holds did not come back")
+            return
+    whole = baseline_total
+    mark(ctx, "ip-filter-not", *_judge_total(total_of(reply), totals[first], totals[second], lambda a, b: None if whole is None else whole - a - b, (SETTLED, f"{len(records)} record(s) on the page, none on an excluded address")))
+
+
+#: The ledger entries the ip filter check settles, in the order it marks them.
+IP_FORMS = ("ip-filter-cidr", "ip-filter-range", "ip-filter-list", "ip-filter-not")
+
+
+def _block(address: Address) -> str:
+    return f"{address}/{address.max_prefixlen}"
+
+
+def _judge_in(baseline: list[dict[str, Any]], asked: set[Address], records: list[dict[str, Any]], failure: ReadFailed | None) -> tuple[str, str]:
+    """An ``=`` form's verdict: accepted, nothing off the asked addresses, and every baseline result for them back."""
+    # A multiset over the result's whole identity as returned, so two results sharing plugin, port and protocol (in two
+    # repositories, or repeated) are both expected back (AI review on #47).
+    expected = Counter(_result_key(r) for r in baseline if _ip(r) in asked)
+    others = sum(_ip(r) not in asked for r in records)
+    missing = sum((expected - Counter(_result_key(r) for r in records)).values())
+    if failure is not None:
+        return CONTRADICTED, "the filter was refused"
+    if others:
+        return CONTRADICTED, f"accepted, but {others} of {len(records)} records carry another address"
+    if missing:
+        return CONTRADICTED, f"accepted, but {missing} of the {expected.total()} results the unfiltered page holds for the asked addresses did not come back"
+    return SETTLED, f"{len(records)} record(s), all on the asked addresses, including all {expected.total()} the unfiltered page holds for them"
+
+
+def _judge_total(total: int | None, first: int | None, second: int | None, want: Callable[[int, int], int | None], passed: tuple[str, str]) -> tuple[str, str]:
+    """A list form's verdict by totalRecords: what the filter reports against what each address's own total implies."""
+    expected = want(first, second) if first is not None and second is not None else None
+    if total is None or expected is None:
+        return NOT_REACHED, "totalRecords was not returned on every query, so completeness cannot be shown"
+    if total != expected:
+        return CONTRADICTED, f"accepted, but it reports {total} records where the addresses' own totals imply {expected}"
+    return passed[0], f"{passed[1]}; {total} reported, as the addresses' own totals imply"
 
 
 def _ip(record: dict[str, Any]) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
