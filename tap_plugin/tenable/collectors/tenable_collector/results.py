@@ -27,7 +27,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from typing import Any
 
-from tap_plugin.tenable import analysis, contract
+from tap_plugin.tenable import analysis, contract, kev
 from tap_plugin.tenable.collectors.tenable_collector import inventory
 from tap_plugin.tenable.identity import FREE_TEXT_CEILING_BYTES, HOST_FACT_MAX, KEY_MAX, UnkeyableError, assertion_key, fit_key, host_key, uniqueness_names
 from tap_plugin.tenable.models.compliance_result import CM_COLUMNS
@@ -254,9 +254,9 @@ def plugin_fields(
     if isinstance(response, dict):
         for ours, theirs in PLUGIN_FIELDS.items():
             fields[ours] = inventory.as_returned(response.get(theirs))
-        fields.update(read_state="read", read_detail=None)
+        fields.update(read_state="read", read_detail=None, cisa_known_exploited=kev.known_exploited(fields["xrefs"]))
     else:
-        fields.update(dict.fromkeys(PLUGIN_FIELDS), name=name_hint, read_state=cause or READ_FAILED, read_detail=detail)
+        fields.update(dict.fromkeys(PLUGIN_FIELDS), name=name_hint, read_state=cause or READ_FAILED, read_detail=detail, cisa_known_exploited=None)
     return fields
 
 
