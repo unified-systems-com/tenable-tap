@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.3.21](https://github.com/unified-systems-com/tenable-tap/compare/v0.3.20...v0.3.21) (2026-12-15)
+
+
+### Features
+
+* **observe:** check the ip filter's list and != forms, completely (TENABLE-6) ([cf2c784](https://github.com/unified-systems-com/tenable-tap/commit/cf2c78468af38df81f6bf9ab5c2112d6edde50b7))
+* **observe:** check the ip filter's list and != forms, completely (TENABLE-6) ([1603d13](https://github.com/unified-systems-com/tenable-tap/commit/1603d137d787020882346d0ca60d8502e75dca87))
+
 ## [0.3.20](https://github.com/unified-systems-com/tenable-tap/compare/v0.3.19...v0.3.20) (2026-12-15)
 
 
