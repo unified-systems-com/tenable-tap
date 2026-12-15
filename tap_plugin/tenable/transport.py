@@ -70,7 +70,7 @@ ANALYSIS_FILTERS = frozenset(
         "acceptRiskStatus",
         "wasVuln",
         "tapProbeUnknownFilter",
-        # The observation command's check of the ip filter's CIDR and range forms (req-tenable-scope-10, tenable Q93).
+        # The observation command's check of the ip filter's CIDR, range, list and != forms (req-tenable-scope-10; tenable Q93, 155).
         "ip",
         # The envelope's scope options as filters (req-tenable-scope, scope.OPTIONS).
         "repositoryIDs",
