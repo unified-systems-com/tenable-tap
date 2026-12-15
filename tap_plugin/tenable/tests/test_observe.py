@@ -569,21 +569,31 @@ def test_an_address_spelled_another_way_is_the_same_address():
     assert observe._ip({"ip": "2001:0DB8:0:0:0:0:0:1"}) == observe._ip({"ip": "2001:db8::1"})
 
 
+
 OTHER_IP = "10.0.0.99"
+THIRD_IP = "10.0.0.98"
+
+
+def _page(records, total=True):
+    return ok({**({"totalRecords": str(len(records))} if total is True else {} if total is None else {"totalRecords": str(total)}), "results": records})
 
 
 @pytest.mark.spec("req-tenable-scope-10")
 @pytest.mark.parametrize(
     ("baseline", "answer", "verdict"),
     [
-        ([finding(), finding(ip=OTHER_IP)], [finding(ip=OTHER_IP)], observe.SETTLED),
-        ([finding(), finding(ip=OTHER_IP)], [finding(), finding(ip=OTHER_IP)], observe.CONTRADICTED),  # the excluded address came back
-        ([finding(), finding(ip=OTHER_IP)], [], observe.CONTRADICTED),  # nothing, though another address exists
+        ([finding(), finding(ip=OTHER_IP)], _page([finding(ip=OTHER_IP)]), observe.SETTLED),
+        ([finding(), finding(ip=OTHER_IP)], _page([finding(), finding(ip=OTHER_IP)]), observe.CONTRADICTED),  # the excluded address came back
+        ([finding(), finding(ip=OTHER_IP)], _page([]), observe.CONTRADICTED),  # its total is short of the unfiltered total less the address's
+        ([finding(), finding(ip=OTHER_IP), finding(ip=THIRD_IP)], _page([finding(ip=OTHER_IP)]), observe.CONTRADICTED),  # drops another address
+        # The total claims every other record, but one the complete unfiltered page holds did not come back (AI review on #94).
+        ([finding(), finding(ip=OTHER_IP), finding(ip=THIRD_IP)], _page([finding(ip=OTHER_IP)], total=2), observe.CONTRADICTED),
+        ([finding(), finding(ip=OTHER_IP), finding(ip=THIRD_IP)], _page([finding(ip=OTHER_IP), finding(ip=THIRD_IP)]), observe.SETTLED),
+        ([finding(), finding(ip=OTHER_IP)], _page([finding(ip=OTHER_IP)], total=None), observe.NOT_REACHED),  # no totalRecords
         ([finding(), finding(ip=OTHER_IP)], "refused", observe.CONTRADICTED),
-        ([finding()], [], observe.NOT_REACHED),  # no other address to expect back
     ],
 )
-def test_the_not_form_of_the_ip_filter_must_leave_the_address_out(secrets, home, baseline, answer, verdict):
+def test_the_not_form_of_the_ip_filter_must_return_exactly_the_other_records(secrets, home, baseline, answer, verdict):
     """An exclude_hosts rule declared server_side sends ip != (owner ruling 155b); the observation command checks it."""
     adapter = instance()
     original = adapter.routes[("POST", "/rest/analysis")]
@@ -592,16 +602,18 @@ def test_the_not_form_of_the_ip_filter_must_leave_the_address_out(secrets, home,
     def answering(sent):
         query = sent.body["query"]
         ip = next((f for f in query["filters"] if f["filterName"] == "ip"), None)
-        if ip is not None and ip["operator"] == "!=":
+        if query["tool"] != "vulndetails":
+            return original(sent)
+        if ip is None:
+            return _page(baseline)
+        if ip["operator"] == "!=":
             sent_not.append(ip["value"])
-            return raw(403, json.dumps({"error_code": 146, "error_msg": "Invalid filter"})) if answer == "refused" else ok({"results": answer})
-        if ip is None and query["tool"] == "vulndetails":
-            return ok({"results": baseline})
-        return original(sent)
+            return raw(403, json.dumps({"error_code": 146, "error_msg": "Invalid filter"})) if answer == "refused" else answer
+        return _page([r for r in baseline if r["ip"] == IP])
 
     adapter.routes[("POST", "/rest/analysis")] = answering
     report, run_dir = observe_run(secrets, home, adapter)
     verdicts = {e["id"]: e["verdict"] for e in json.loads((run_dir / "shapes.json").read_text())["ledger"]}
     assert verdicts["ip-filter-not"] == verdict
     assert sent_not == [f"{IP}/32"]
-    assert IP not in report and OTHER_IP not in report
+    assert IP not in report and OTHER_IP not in report and THIRD_IP not in report
