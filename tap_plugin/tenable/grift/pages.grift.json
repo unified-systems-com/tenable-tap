@@ -15,15 +15,15 @@
   "batches": [
     {
       "batch_entity": {
-        "entity_id": "019b1a2b-3c4d-7b68-a894-9110fdb2821b",
+        "entity_id": "019b1a2b-3c4d-7a64-9abe-8ac40308982e",
         "entity_type": "batch",
-        "name": "Tenable Pages v0.1.0",
+        "name": "Tenable Pages v0.2.0",
         "dimensions": {}
       },
       "batch_node": {
         "source": "tap_plugin.tenable.grift.pages",
-        "name": "Tenable Pages v0.1.0",
-        "description": "The standard Tenable pages: vulnerabilities, hosts, one host, and collection health. Standard table, stat card, text and html panels over Gryphon searches; no custom panel type."
+        "name": "Tenable Pages v0.2.0",
+        "description": "The standard Tenable pages: vulnerabilities, hosts, one host, and collection health. Standard table, stat card, chart, text and html panels over Gryphon searches; no custom panel type. v0.2.0 adds to the vulnerabilities page the open-results-by-host chart, tables of each host by severity and by fix, and always-paged plugin and result tables."
       },
       "nodes": [
         {
@@ -248,6 +248,103 @@
         },
         {
           "entity": {
+            "entity_id": "019b1a2b-3c4d-7726-8990-7e04f3e95975",
+            "entity_type": "search",
+            "name": "tenable — hosts-by-severity",
+            "dimensions": {}
+          },
+          "node": {
+            "name": "tenable — hosts-by-severity",
+            "description": "Each host with a current result rated Low or above, with how many it has at each severity.",
+            "search_type": "gryphon",
+            "root": "node",
+            "definition": {
+              "query": [
+                "MATCH (f:tenable__tenable_finding)-[:ABOUT_HOST__tenable]->(h:tenable__tenable_observed_host) WHERE f.data.state = \"current\" AND f.data.severity_name IN [\"Critical\", \"High\", \"Medium\", \"Low\"]",
+                "RETURN h.name AS host, f.data.severity_name AS severity, COUNT(f) AS results"
+              ]
+            }
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "019b1a2b-3c4d-77fb-876c-9dcf74e954f4",
+            "entity_type": "panel",
+            "name": "Open Results By Host",
+            "dimensions": {
+              "tap.graph": "web"
+            }
+          },
+          "node": {
+            "name": "Open Results By Host",
+            "slug": "tenable-hosts-by-severity",
+            "description": "One bar per host with a current result rated Low or above, stacked by the severity Tenable reported. A result is one host and port. A host is labelled by its name on the grid (DNS name, else IP); hosts that share a name share a bar. Info results are left out.",
+            "view": "tap_web/panels/chart.html",
+            "config": {
+              "option": {
+                "tooltip": {
+                  "trigger": "axis",
+                  "axisPointer": {
+                    "type": "shadow"
+                  }
+                },
+                "legend": {},
+                "grid": {
+                  "containLabel": true
+                },
+                "xAxis": {
+                  "type": "category",
+                  "name": "Host",
+                  "axisLabel": {
+                    "rotate": 35,
+                    "interval": 0
+                  }
+                },
+                "yAxis": {
+                  "type": "value",
+                  "name": "Open results",
+                  "minInterval": 1
+                },
+                "series": [
+                  {
+                    "type": "bar",
+                    "stack": "severity"
+                  }
+                ]
+              },
+              "series_by": {
+                "category": "host",
+                "series": "severity",
+                "value": "results",
+                "order": [
+                  "Critical",
+                  "High",
+                  "Medium",
+                  "Low"
+                ]
+              },
+              "sort": {
+                "field": "host",
+                "order": "asc"
+              },
+              "color_map": {
+                "map": {
+                  "Critical": "critical",
+                  "High": "high",
+                  "Medium": "medium",
+                  "Low": "low"
+                }
+              },
+              "height": 360,
+              "aria_label": "Open results by host, stacked by severity",
+              "empty_text": "Tenable reports no current results rated Low or above.",
+              "blank_text": "(no name)",
+              "null_text": "(no name)"
+            }
+          }
+        },
+        {
+          "entity": {
             "entity_id": "019b1a2b-3c4d-75c4-872f-c90f1ef588db",
             "entity_type": "panel",
             "name": "What To Fix",
@@ -320,6 +417,7 @@
                   "title": "Severity",
                   "width": 110,
                   "formatter": "toneBadge",
+                  "sorter": "severityRank",
                   "formatter_params": {
                     "tones": {
                       "Critical": "bad",
@@ -366,11 +464,11 @@
                   "title": "Results",
                   "width": 100,
                   "align": "right",
-                  "sorter": "number",
                   "header_tooltip": "Current results for this plugin at this severity: one per host and port."
                 }
               ],
-              "empty_text": "Tenable reports no current results rated Low or above."
+              "empty_text": "Tenable reports no current results rated Low or above.",
+              "show_all_rows": false
             }
           }
         },
@@ -470,6 +568,7 @@
                   "title": "Severity",
                   "width": 110,
                   "formatter": "toneBadge",
+                  "sorter": "severityRank",
                   "formatter_params": {
                     "tones": {
                       "Critical": "bad",
@@ -529,6 +628,197 @@
                   "header_tooltip": "Whether a recast-risk rule in Tenable changed this result's severity (recastRisk as returned)."
                 }
               ],
+              "empty_text": "Tenable reports no current results rated Low or above.",
+              "show_all_rows": false
+            }
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "019b1a2b-3c4d-7ec1-9021-9fe8b2fabf43",
+            "entity_type": "panel",
+            "name": "By Host And Severity",
+            "dimensions": {
+              "tap.graph": "web"
+            }
+          },
+          "node": {
+            "name": "By Host And Severity",
+            "slug": "tenable-h-host-severity",
+            "description": "Section heading: Each host with a current result rated Low or above: one row per severity it has, with how many results. Rows are ordered by host, so a host's severities sit together. Info results are left out.",
+            "view": "tap_web/panels/text_panel.html",
+            "config": {
+              "text": "Each host with a current result rated Low or above: one row per severity it has, with how many results. Rows are ordered by host, so a host's severities sit together. Info results are left out.",
+              "hide_header": false
+            },
+            "editor_view": "tap_web/panels/text_panel_editor.html"
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "019b1a2b-3c4d-760d-8201-9141e4aca26d",
+            "entity_type": "search",
+            "name": "tenable — host-severity",
+            "dimensions": {}
+          },
+          "node": {
+            "name": "tenable — host-severity",
+            "description": "One row per host and severity with a current result rated Low or above, and how many; ordered by host.",
+            "search_type": "gryphon",
+            "root": "node",
+            "definition": {
+              "query": [
+                "MATCH (f:tenable__tenable_finding)-[:ABOUT_HOST__tenable]->(h:tenable__tenable_observed_host) WHERE f.data.state = \"current\" AND f.data.severity_name IN [\"Critical\", \"High\", \"Medium\", \"Low\"]",
+                "RETURN h.entity_id AS host, h.name AS host_name, f.data.severity_name AS severity, COUNT(f) AS results",
+                "ORDER BY host_name, results DESC"
+              ]
+            }
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "019b1a2b-3c4d-708f-87e5-2f3a1a94c0bd",
+            "entity_type": "panel",
+            "name": "Open Results By Host And Severity",
+            "dimensions": {
+              "tap.graph": "web"
+            }
+          },
+          "node": {
+            "name": "Open Results By Host And Severity",
+            "slug": "tenable-host-severity",
+            "description": "Each host's current results rated Low or above, one row per severity.",
+            "view": "tap_web/panels/table_panel.html",
+            "config": {
+              "quick_filter": true,
+              "default_page_size": 25,
+              "columns": [
+                {
+                  "field": "host_name",
+                  "title": "Host",
+                  "widthGrow": 2,
+                  "formatter": "link",
+                  "formatter_params": {
+                    "href_template": "/tenable/host?host={host}",
+                    "external": false,
+                    "style": "plain"
+                  }
+                },
+                {
+                  "field": "severity",
+                  "title": "Severity",
+                  "width": 110,
+                  "formatter": "toneBadge",
+                  "sorter": "severityRank",
+                  "formatter_params": {
+                    "tones": {
+                      "Critical": "bad",
+                      "High": "bad",
+                      "Medium": "warn",
+                      "Low": "good",
+                      "Info": "muted"
+                    }
+                  },
+                  "header_tooltip": "The severity Tenable reported for this result, after any recast-risk rule."
+                },
+                {
+                  "field": "results",
+                  "title": "Results",
+                  "width": 100,
+                  "align": "right",
+                  "header_tooltip": "Current results on this host at this severity: one per port and plugin."
+                }
+              ],
+              "empty_text": "Tenable reports no current results rated Low or above."
+            }
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "019b1a2b-3c4d-7bdd-9ee9-ce97790d1733",
+            "entity_type": "panel",
+            "name": "Fixes By Host",
+            "dimensions": {
+              "tap.graph": "web"
+            }
+          },
+          "node": {
+            "name": "Fixes By Host",
+            "slug": "tenable-h-host-fixes",
+            "description": "Section heading: What Tenable says to do on each host: one row per host and solution text, with how many of the host's current results rated Low or above it covers. Rows are ordered by host. A solution is the plugin's text as Tenable returned it.",
+            "view": "tap_web/panels/text_panel.html",
+            "config": {
+              "text": "What Tenable says to do on each host: one row per host and solution text, with how many of the host's current results rated Low or above it covers. Rows are ordered by host. A solution is the plugin's text as Tenable returned it.",
+              "hide_header": false
+            },
+            "editor_view": "tap_web/panels/text_panel_editor.html"
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "019b1a2b-3c4d-7f16-95b4-7616fb24ac5c",
+            "entity_type": "search",
+            "name": "tenable — host-fixes",
+            "dimensions": {}
+          },
+          "node": {
+            "name": "tenable — host-fixes",
+            "description": "One row per host and plugin solution with a current result rated Low or above, and how many; ordered by host.",
+            "search_type": "gryphon",
+            "root": "node",
+            "definition": {
+              "query": [
+                "MATCH (h:tenable__tenable_observed_host)<-[:ABOUT_HOST__tenable]-(f:tenable__tenable_finding)-[:ABOUT_PLUGIN__tenable]->(p:tenable__tenable_plugin) WHERE f.data.state = \"current\" AND f.data.severity_name IN [\"Critical\", \"High\", \"Medium\", \"Low\"]",
+                "RETURN h.entity_id AS host, h.name AS host_name, p.data.solution AS solution, COUNT(f) AS results",
+                "ORDER BY host_name, results DESC"
+              ]
+            }
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "019b1a2b-3c4d-7e76-b8dd-49f3f66ecfee",
+            "entity_type": "panel",
+            "name": "Fixes By Host",
+            "dimensions": {
+              "tap.graph": "web"
+            }
+          },
+          "node": {
+            "name": "Fixes By Host",
+            "slug": "tenable-host-fixes",
+            "description": "Each host's solution texts for its current results rated Low or above.",
+            "view": "tap_web/panels/table_panel.html",
+            "config": {
+              "quick_filter": true,
+              "default_page_size": 25,
+              "columns": [
+                {
+                  "field": "host_name",
+                  "title": "Host",
+                  "widthGrow": 2,
+                  "formatter": "link",
+                  "formatter_params": {
+                    "href_template": "/tenable/host?host={host}",
+                    "external": false,
+                    "style": "plain"
+                  }
+                },
+                {
+                  "field": "solution",
+                  "title": "Solution",
+                  "widthGrow": 4,
+                  "formatter": "plaintext",
+                  "header_tooltip": "The plugin's solution text as Tenable returned it. Blank means the plugin record did not say or was not read."
+                },
+                {
+                  "field": "results",
+                  "title": "Results",
+                  "width": 100,
+                  "align": "right",
+                  "header_tooltip": "Current results on this host that this solution covers."
+                }
+              ],
               "empty_text": "Tenable reports no current results rated Low or above."
             }
           }
@@ -545,7 +835,7 @@
           "node": {
             "name": "Tenable Vulnerabilities",
             "slug": "/tenable",
-            "description": "What Tenable currently reports: four counts, then every open plugin and every open result by host. Open Hosts to pick one host.",
+            "description": "What Tenable currently reports: four counts, open results by host as a chart, each host by severity and by fix, then every open plugin and every open result by host. Open Hosts to pick one host.",
             "layout": {
               "columns": {
                 "col-1": {
@@ -603,7 +893,7 @@
                   "band": 3,
                   "rows": {
                     "row-1": {
-                      "panel-id": "tenable-h-by-plugin",
+                      "panel-id": "tenable-hosts-by-severity",
                       "height": "auto"
                     }
                   }
@@ -613,7 +903,7 @@
                   "band": 4,
                   "rows": {
                     "row-1": {
-                      "panel-id": "tenable-by-plugin",
+                      "panel-id": "tenable-h-host-severity",
                       "height": "auto"
                     }
                   }
@@ -623,7 +913,7 @@
                   "band": 5,
                   "rows": {
                     "row-1": {
-                      "panel-id": "tenable-h-open-findings",
+                      "panel-id": "tenable-host-severity",
                       "height": "auto"
                     }
                   }
@@ -631,6 +921,56 @@
                 "col-9": {
                   "width": "12fr",
                   "band": 6,
+                  "rows": {
+                    "row-1": {
+                      "panel-id": "tenable-h-host-fixes",
+                      "height": "auto"
+                    }
+                  }
+                },
+                "col-10": {
+                  "width": "12fr",
+                  "band": 7,
+                  "rows": {
+                    "row-1": {
+                      "panel-id": "tenable-host-fixes",
+                      "height": "auto"
+                    }
+                  }
+                },
+                "col-11": {
+                  "width": "12fr",
+                  "band": 8,
+                  "rows": {
+                    "row-1": {
+                      "panel-id": "tenable-h-by-plugin",
+                      "height": "auto"
+                    }
+                  }
+                },
+                "col-12": {
+                  "width": "12fr",
+                  "band": 9,
+                  "rows": {
+                    "row-1": {
+                      "panel-id": "tenable-by-plugin",
+                      "height": "auto"
+                    }
+                  }
+                },
+                "col-13": {
+                  "width": "12fr",
+                  "band": 10,
+                  "rows": {
+                    "row-1": {
+                      "panel-id": "tenable-h-open-findings",
+                      "height": "auto"
+                    }
+                  }
+                },
+                "col-14": {
+                  "width": "12fr",
+                  "band": 11,
                   "rows": {
                     "row-1": {
                       "panel-id": "tenable-open-findings",
@@ -777,8 +1117,7 @@
                   "field": "results",
                   "title": "Open Results",
                   "width": 130,
-                  "align": "right",
-                  "sorter": "number"
+                  "align": "right"
                 }
               ],
               "empty_text": "No host has a current result rated Low or above."
@@ -1151,6 +1490,7 @@
                   "title": "Severity",
                   "width": 110,
                   "formatter": "toneBadge",
+                  "sorter": "severityRank",
                   "formatter_params": {
                     "tones": {
                       "Critical": "bad",
@@ -1831,6 +2171,20 @@
         },
         {
           "entity": {
+            "entity_id": "019b1a2b-3c4d-78a1-8e76-962208570db2",
+            "entity_type": "edge",
+            "name": "Open Results By Host USES_SEARCH hosts-by-severity",
+            "dimensions": {}
+          },
+          "edge": {
+            "from_entity_id": "019b1a2b-3c4d-77fb-876c-9dcf74e954f4",
+            "to_entity_id": "019b1a2b-3c4d-7726-8990-7e04f3e95975",
+            "edge_type": "USES_SEARCH",
+            "properties": {}
+          }
+        },
+        {
+          "entity": {
             "entity_id": "019b1a2b-3c4d-703b-a18f-27403c21b5d5",
             "entity_type": "edge",
             "name": "Open Plugins USES_SEARCH by-plugin",
@@ -1853,6 +2207,34 @@
           "edge": {
             "from_entity_id": "019b1a2b-3c4d-7629-8006-6207a5607a1e",
             "to_entity_id": "019b1a2b-3c4d-7f2a-a27f-86c4774ad18b",
+            "edge_type": "USES_SEARCH",
+            "properties": {}
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "019b1a2b-3c4d-76d2-92a0-3ee0f8edca49",
+            "entity_type": "edge",
+            "name": "Open Results By Host And Severity USES_SEARCH host-severity",
+            "dimensions": {}
+          },
+          "edge": {
+            "from_entity_id": "019b1a2b-3c4d-708f-87e5-2f3a1a94c0bd",
+            "to_entity_id": "019b1a2b-3c4d-760d-8201-9141e4aca26d",
+            "edge_type": "USES_SEARCH",
+            "properties": {}
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "019b1a2b-3c4d-70d2-9c39-089cf5ceec9e",
+            "entity_type": "edge",
+            "name": "Fixes By Host USES_SEARCH host-fixes",
+            "dimensions": {}
+          },
+          "edge": {
+            "from_entity_id": "019b1a2b-3c4d-7e76-b8dd-49f3f66ecfee",
+            "to_entity_id": "019b1a2b-3c4d-7f16-95b4-7616fb24ac5c",
             "edge_type": "USES_SEARCH",
             "properties": {}
           }
@@ -1953,6 +2335,106 @@
                 "model": "page",
                 "spec": "page-panels",
                 "value": "tenable-card-resolved"
+              }
+            }
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "019b1a2b-3c4d-74af-8bd3-f0b199863e63",
+            "entity_type": "edge",
+            "name": "Tenable Vulnerabilities USES_PANEL hosts-by-severity",
+            "dimensions": {}
+          },
+          "edge": {
+            "from_entity_id": "019b1a2b-3c4d-7b72-8b54-eb2ac029270f",
+            "to_entity_id": "019b1a2b-3c4d-77fb-876c-9dcf74e954f4",
+            "edge_type": "USES_PANEL",
+            "properties": {
+              "hotlink": {
+                "model": "page",
+                "spec": "page-panels",
+                "value": "tenable-hosts-by-severity"
+              }
+            }
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "019b1a2b-3c4d-74f0-889e-a5439052a3a8",
+            "entity_type": "edge",
+            "name": "Tenable Vulnerabilities USES_PANEL h-host-severity",
+            "dimensions": {}
+          },
+          "edge": {
+            "from_entity_id": "019b1a2b-3c4d-7b72-8b54-eb2ac029270f",
+            "to_entity_id": "019b1a2b-3c4d-7ec1-9021-9fe8b2fabf43",
+            "edge_type": "USES_PANEL",
+            "properties": {
+              "hotlink": {
+                "model": "page",
+                "spec": "page-panels",
+                "value": "tenable-h-host-severity"
+              }
+            }
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "019b1a2b-3c4d-7015-8020-1cf2c8359633",
+            "entity_type": "edge",
+            "name": "Tenable Vulnerabilities USES_PANEL host-severity",
+            "dimensions": {}
+          },
+          "edge": {
+            "from_entity_id": "019b1a2b-3c4d-7b72-8b54-eb2ac029270f",
+            "to_entity_id": "019b1a2b-3c4d-708f-87e5-2f3a1a94c0bd",
+            "edge_type": "USES_PANEL",
+            "properties": {
+              "hotlink": {
+                "model": "page",
+                "spec": "page-panels",
+                "value": "tenable-host-severity"
+              }
+            }
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "019b1a2b-3c4d-7822-a9d4-8e53f031b607",
+            "entity_type": "edge",
+            "name": "Tenable Vulnerabilities USES_PANEL h-host-fixes",
+            "dimensions": {}
+          },
+          "edge": {
+            "from_entity_id": "019b1a2b-3c4d-7b72-8b54-eb2ac029270f",
+            "to_entity_id": "019b1a2b-3c4d-7bdd-9ee9-ce97790d1733",
+            "edge_type": "USES_PANEL",
+            "properties": {
+              "hotlink": {
+                "model": "page",
+                "spec": "page-panels",
+                "value": "tenable-h-host-fixes"
+              }
+            }
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "019b1a2b-3c4d-7a76-98c9-78ed25b98439",
+            "entity_type": "edge",
+            "name": "Tenable Vulnerabilities USES_PANEL host-fixes",
+            "dimensions": {}
+          },
+          "edge": {
+            "from_entity_id": "019b1a2b-3c4d-7b72-8b54-eb2ac029270f",
+            "to_entity_id": "019b1a2b-3c4d-7e76-b8dd-49f3f66ecfee",
+            "edge_type": "USES_PANEL",
+            "properties": {
+              "hotlink": {
+                "model": "page",
+                "spec": "page-panels",
+                "value": "tenable-host-fixes"
               }
             }
           }
