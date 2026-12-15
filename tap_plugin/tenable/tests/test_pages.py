@@ -20,7 +20,7 @@ from tap_plugin.tenable.tests.test_collector_findings import Console, no_sockets
 
 BUNDLE = Path(__file__).resolve().parents[1] / "grift" / "pages.grift.json"
 PAGES = {"/tenable", "/tenable/hosts", "/tenable/host", "/tenable/health"}
-STANDARD = {"table_panel", "stat_card_panel", "text_panel", "html"}
+STANDARD = {"table_panel", "stat_card_panel", "chart", "text_panel", "html"}
 # What a Search may name: this plugin's own types and computing_core's, which it writes.
 VOCABULARY = ("tenable__", "computing_core__")
 
@@ -49,6 +49,7 @@ def rows(name: str, **inputs) -> list[dict]:
 @pytest.mark.spec("req-tenable-pages-1")
 @pytest.mark.spec("req-tenable-pages-2")
 @pytest.mark.spec("req-tenable-pages-3")
+@pytest.mark.spec("req-tenable-pages-6")
 class TestBundle:
     def test_the_four_pages_and_only_those(self):
         assert {p["node"]["slug"] for p in of("page")} == PAGES
@@ -77,25 +78,38 @@ class TestBundle:
             assert set(mounted) == slots and all(slot == slug for slot, slug in mounted.items()), page["node"]["slug"]
         assert {e["to_entity_id"] for e in edges("USES_PANEL")} == set(panels)
 
-    def test_every_table_and_card_reads_one_search_and_shows_only_what_it_returns(self):
+    def test_every_table_card_and_chart_reads_one_search_and_shows_only_what_it_returns(self):
         searches = {s["entity"]["entity_id"]: s["node"] for s in of("search")}
         used = set()
         for panel in of("panel"):
             links = [e["to_entity_id"] for e in edges("USES_SEARCH") if e["from_entity_id"] == panel["entity"]["entity_id"]]
             view = panel["node"]["view"]
-            if "table_panel" not in view and "stat_card" not in view:
+            if not any(kind in view for kind in ("table_panel", "stat_card", "/chart.")):
                 assert links == []
                 continue
             assert len(links) == 1, panel["node"]["slug"]
             used.add(links[0])
             returned = set(re.findall(r" AS ([a-z_]+)", " ".join(searches[links[0]]["definition"]["query"])))
             config = panel["node"]["config"]
-            shown = {c["field"] for c in config["columns"]} if "columns" in config else {config["value_field"]}
+            if "columns" in config:
+                shown = {c["field"] for c in config["columns"]}
+            elif "series_by" in config:
+                shown = {config["series_by"][k] for k in ("category", "series", "value")} | ({config["sort"]["field"]} if "sort" in config else set())
+            else:
+                shown = {config["value_field"]}
             assert shown <= returned, (panel["node"]["slug"], shown - returned)
             for column in config.get("columns", []):
                 template = (column.get("formatter_params") or {}).get("href_template", "")
                 assert set(re.findall(r"\{([a-z_]+)\}", template)) <= returned, panel["node"]["slug"]
         assert used == set(searches), "a Search no panel reads"
+
+    def test_every_chart_config_is_valid_for_the_chart_panel(self):
+        from tap_web.panels.chart import validate_config
+
+        charts = [p for p in of("panel") if p["node"]["view"].endswith("/chart.html")]
+        assert charts
+        for chart in charts:
+            validate_config(chart["node"]["config"])
 
     def test_a_search_names_only_this_plugins_types_and_its_dependencies(self):
         for search in of("search"):
@@ -103,11 +117,29 @@ class TestBundle:
             for label in re.findall(r"\(\w+:([a-z0-9_]+)\)", text):
                 assert label.startswith(VOCABULARY), (search["node"]["name"], label)
 
-    def test_no_search_orders_a_traversal(self):
-        """Gryphon refuses ORDER BY on a traversal pattern; the table sorts instead."""
+    def test_no_search_orders_a_traversal_it_does_not_aggregate(self):
+        """Gryphon refuses ORDER BY on a traversal's plain rows and accepts it on an aggregate; the table sorts the rest."""
         for search in of("search"):
             text = " ".join(search["node"]["definition"]["query"])
-            assert not ("ORDER BY" in text and "]->" in text), search["node"]["name"]
+            assert not ("ORDER BY" in text and "]-" in text and "COUNT(" not in text), search["node"]["name"]
+
+    def test_every_table_config_is_valid_for_the_table_panel(self):
+        from tap.jsonfiles import jsonschema_validate
+        from tap_web.panels.table_panel import TABLE_CONFIG_SCHEMA
+
+        for panel in of("panel"):
+            if panel["node"]["view"].endswith("/table_panel.html"):
+                jsonschema_validate(panel["node"]["config"], TABLE_CONFIG_SCHEMA)
+
+    def test_the_plugin_and_result_tables_always_page(self):
+        paged = {p["node"]["slug"] for p in of("panel") if p["node"]["config"].get("show_all_rows") is False}
+        assert paged == {"tenable-by-plugin", "tenable-open-findings"}
+
+    def test_solution_text_is_written_as_plain_text(self):
+        for panel in of("panel"):
+            for column in panel["node"]["config"].get("columns", []):
+                if column["field"] == "solution":
+                    assert column.get("formatter", "plaintext") == "plaintext", panel["node"]["slug"]
 
     def test_no_card_claims_cisa_kev(self):
         """Tenable's data carries no KEV flag; the exploit card is Tenable's own exploitAvailable and says so."""
@@ -124,14 +156,16 @@ class TestBundle:
 
 @pytest.mark.django_db
 @pytest.mark.spec("req-tenable-pages-4")
+@pytest.mark.spec("req-tenable-pages-6")
 class TestSearchesOnACollectedGrid:
     @pytest.fixture
     def collected(self, secrets, monkeypatch):
         result = grift_import(bundle())
         assert result.success, result.errors
         console = Console()
-        console.plugins["19506"]["exploitAvailable"] = "true"
-        console.plugins["10863"] = {"id": "10863", "name": "Certificate Information", "type": "active", "family": {"id": "11"}, "exploitAvailable": "false"}
+        console.plugins["19506"].update(exploitAvailable="true", solution="Upgrade the scanner.")
+        console.plugins["10863"] = {"id": "10863", "name": "Certificate Information", "type": "active", "family": {"id": "11"}, "exploitAvailable": "false",
+                                    "solution": "Replace the certificate."}
         console.views["cumulative"] = [
             record(),
             record(plugin="10863", port="8443", severity={"id": "2", "name": "Medium"}),
@@ -176,6 +210,30 @@ class TestSearchesOnACollectedGrid:
     def test_an_unknown_host_is_no_rows_and_not_an_error(self, collected):
         for name in ("host-identity", "host-findings"):
             assert rows(name, host="00000000-0000-7000-8000-000000000000") == []
+
+    def test_the_chart_counts_each_hosts_open_results_by_severity(self, collected):
+        got = {(r["host"], r["severity"], r["results"]) for r in rows("hosts-by-severity")}
+        assert got == {("web01.corp.example", "High", 1), ("web01.corp.example", "Medium", 1)}  # Info and the resolved host are left out
+
+    def test_the_chart_stacks_severities_in_order_with_their_tokens(self):
+        (chart,) = [p["node"]["config"] for p in of("panel") if p["node"]["slug"] == "tenable-hosts-by-severity"]
+        assert chart["series_by"]["order"] == ["Critical", "High", "Medium", "Low"]
+        assert chart["option"]["series"] == [{"type": "bar", "stack": "severity"}]
+        assert chart["color_map"]["map"] == {"Critical": "critical", "High": "high", "Medium": "medium", "Low": "low"}
+        assert "max_rows" not in chart  # the platform default applies
+
+    # WORKAROUND(unified-systems-com/tap#1973): the maintainer asked for one row per host with a column per severity and
+    # the host's fixes in one cell; Gryphon has no conditional count, pivot or collect(), so these two searches return
+    # long rows ordered by host. Replace both tables when tap#1973 lands.
+    def test_each_host_by_severity_is_ordered_by_host(self, collected):
+        got = [(r["host_name"], r["severity"], r["results"]) for r in rows("host-severity")]
+        assert sorted(got) == [("web01.corp.example", "High", 1), ("web01.corp.example", "Medium", 1)]
+        assert [r["host_name"] for r in rows("host-severity")] == sorted(r["host_name"] for r in rows("host-severity"))
+        assert all(r["host"] for r in rows("host-severity"))  # the host page link
+
+    def test_each_hosts_fixes_are_counted_by_solution(self, collected):
+        got = {(r["host_name"], r["solution"], r["results"]) for r in rows("host-fixes")}
+        assert got == {("web01.corp.example", "Upgrade the scanner.", 1), ("web01.corp.example", "Replace the certificate.", 1)}
 
     def test_hosts_with_open_results_are_counted(self, collected):
         assert {(r["dns"], r["results"]) for r in rows("host-counts")} == {("web01.corp.example", 2)}

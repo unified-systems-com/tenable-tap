@@ -1074,11 +1074,11 @@ Status: `Implemented`
 
 A stack with this plugin and no page plugin had nowhere to see what was collected. On 2026-12-13 the maintainer, having seen anchore-tap's standard pages, asked for the Tenable collector to have something similar. These pages read this plugin's own nodes, so they work on a stack that has only this plugin's dependencies. They are modelled on anchore-tap's `req-anchore-pages` and follow its rules.
 
-`grift/pages.grift.json`, registered as the `pages` bundle. One batch: 4 pages, 24 panels, 16 searches. Every panel is a tap_web standard type (`table_panel`, `stat_card_panel`, `text_panel`, `html`); every search is Gryphon. The plugin adds no Python, template, stylesheet or script for them.
+`grift/pages.grift.json`, registered as the `pages` bundle. One batch (v0.2.0): 4 pages, 29 panels, 19 searches. Every panel is a tap_web standard type (`table_panel`, `stat_card_panel`, `chart`, `text_panel`, `html`); every search is Gryphon. The plugin adds no Python, template, stylesheet or script for them.
 
 | Page | Slug | Kind | Job |
 | --- | --- | --- | --- |
-| Tenable Vulnerabilities | `/tenable` | board | Someone deciding what to patch sees what Tenable currently reports, by plugin, then by host and port, and opens a host. |
+| Tenable Vulnerabilities | `/tenable` | board | Someone deciding what to patch sees what Tenable currently reports: open results by host as a chart, each host by severity and by fix, then by plugin, then by host and port, and opens a host. |
 | Tenable Hosts | `/tenable/hosts` | board | Someone checking coverage sees every host Tenable tracks and which carry open results. |
 | Tenable Host | `/tenable/host?host=` | profile | Someone who picked a host sees Tenable's record of it and every result on it, current and resolved, Info included. |
 | Tenable Collection Health | `/tenable/health` | board | Someone asking whether to trust the other three sees every run, whether a filter narrowed it, the console version it met, and the consoles read. |
@@ -1088,6 +1088,10 @@ A stack with this plugin and no page plugin had nowhere to see what was collecte
 - **Summary tiles.** Vulnerabilities: open (rated Low or above), Critical or High, exploit available, resolved. Hosts: hosts. Health: runs, incremental runs, version not observed. The host profile has no tiles: a count of 0 for a host outside the run's scope would read as clean.
 - **Info is left out of the boards.** The vulnerabilities page counts and lists results rated Low or above, and says so; Info results are scan facts rather than things to fix. The host profile shows every result, Info included.
 - **Exploit available is Tenable's own flag.** The card and column read the plugin's `exploitAvailable` and say that it is not CISA's Known Exploited Vulnerabilities list. Tenable's data here carries no KEV flag, so there is no KEV tile.
+- **Open results by host (2026-12-15, maintainer request).** Under the tiles, full width, a `chart` panel draws one bar per host stacked by severity (Critical, High, Medium, Low in that order, coloured by the severity tokens), from one search returning host, severity and count, pivoted by the chart's `series_by`. A host is labelled by its name on the grid (DNS name, else IP), so hosts that share a name share a bar. The chart's own row cap is the platform default; the plugin sets none.
+- **Each host by severity, and by fix (2026-12-15, maintainer request, Q149 b).** Two tables follow the chart: one row per host and severity with a count, and one row per host and plugin solution text with a count, each ordered by host so a host's rows sit together, the host linking to its profile. The maintainer asked for one row per host with a column per severity and the host's fixes in one cell; Gryphon has no conditional count, pivot or `collect()`, and the table's `group_by` groups by fixed prefix rules rather than by a value, so the long ordered rows are the interim, tagged `WORKAROUND(unified-systems-com/tap#1973)` on their tests in `tests/test_pages.py` and replaced when that lands. Solution text is written by the `plaintext` formatter.
+- **The plugin and result tables always page (Q149 c).** `show_all_rows: false` leaves out the Rows selector's `All` entry, so What To Fix and Where It Is stay paged at the 25-row default.
+- **Severity columns sort by rank**, with the table's `severityRank` sorter, not alphabetically. (v0.1.0 named a `number` sorter the table schema does not accept; v0.2.0 removes it.)
 - **A row of What To Fix is a plugin and a severity.** Its count is of results, one per host and port, because Gryphon v0 has no `COUNT(DISTINCT)`; the meaning line says so.
 - **Three states.** A host or plugin the run configuration excluded is not read, so it has no rows, which the meaning lines say; a resolved result says whether Tenable mitigated it or a complete read stopped returning it; Risk Accepted and Recast show Tenable's own rules.
 - **Links.** A host's name opens the host page by its entity id; a run links to its collection job, whose report holds what the scope left out. An `html` panel at the top of every page links the three boards.
@@ -1099,7 +1103,7 @@ A stack with this plugin and no page plugin had nowhere to see what was collecte
 - **No patch-publication date.** Tenable's `patchPubDate` is epoch-second text and is not the plugin's event time, so the standard table cannot show it as a date.
 - **No scope-dropped counts.** What the run's scope left out (`tenable.scope_dropped`) is in the run's report, not on a node; the health page says so and links each run's collection job.
 - **No distinct host counts per plugin**, for the `COUNT(DISTINCT)` reason above.
-- **No sort from the search on traversal tables.** Gryphon refuses `ORDER BY` on a traversal pattern, so those tables arrive unsorted and the reader sorts by a column.
+- **No sort from the search on plain traversal tables.** Gryphon refuses `ORDER BY` on a traversal's plain rows (it accepts it on an aggregate, which the host tables use), so those tables arrive unsorted and the reader sorts by a column.
 - **No compliance results, scan results, risk rules or asset lists yet.** The data is on the grid; the pages for it are not written.
 
 #### Acceptance Criteria
@@ -1107,9 +1111,10 @@ A stack with this plugin and no page plugin had nowhere to see what was collecte
 | ACID | Title | Status | Description | Notes |
 | --- | --- | --- | --- | --- |
 | req-tenable-pages-1 | Four Pages | Implemented | The bundle defines exactly the four pages above at those slugs and registers as `pages`; the host page is not discoverable. | `tests/test_pages.py::TestBundle`. |
-| req-tenable-pages-2 | Standard Panels Only | Implemented | Every panel is a tap_web standard type; each table and tile reads exactly one search and shows only fields that search returns; every search is read by a panel; no tile claims CISA KEV. | `::TestBundle`. |
+| req-tenable-pages-2 | Standard Panels Only | Implemented | Every panel is a tap_web standard type; each table, tile and chart reads exactly one search and shows only fields that search returns; every table and chart config validates against its panel's schema; every search is read by a panel; no tile claims CISA KEV. | `::TestBundle`. |
 | req-tenable-pages-3 | Own Vocabulary | Implemented | Every search names only `tenable__` and `computing_core__` types. | `::TestBundle`. |
 | req-tenable-pages-4 | The Searches Run | Implemented | Imported through the real importer over a grid the collector filled, every search executes; Info is left out of the board counts; current and resolved results are counted apart; an unknown host is no rows, not an error. | `::TestSearchesOnACollectedGrid`. |
+| req-tenable-pages-6 | Hosts On The Board | Implemented | The vulnerabilities page shows, under its tiles, a full-width chart of open results per host stacked by severity, then one table of host and severity counts and one of host and solution counts, both ordered by host; solution text is plain text; the plugin and result tables never offer `All`. | `::TestBundle`, `::TestSearchesOnACollectedGrid`. Maintainer request 2026-12-15 and Q149 b, c. |
 | req-tenable-pages-5 | Rendered | In Development | Each page renders in a browser with its rows and no console error. | On 2026-12-13 each page's server HTML rendered with its panels and no error, and every search returned its rows against a dev stack filled with invented data through the collector. A browser screenshot is not yet taken: the host lacks Chromium's system libraries. |
 
 ### v0 Non-Goals
