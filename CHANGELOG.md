@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.3.20](https://github.com/unified-systems-com/tenable-tap/compare/v0.3.19...v0.3.20) (2026-12-15)
+
+
+### Features
+
+* **pages:** open results by host on the Tenable board ([cfc74b0](https://github.com/unified-systems-com/tenable-tap/commit/cfc74b01f36cc7ffd9de4dbaaf865d280996d673))
+* **pages:** open results by host on the Tenable board ([2da0c64](https://github.com/unified-systems-com/tenable-tap/commit/2da0c645594934d17a9ef9b12a7f85db9e5c020f))
+
+
+### Bug Fixes
+
+* name the Web Servers fixture's fourth item, Potential Vulnerability (A61) ([918781f](https://github.com/unified-systems-com/tenable-tap/commit/918781ff16b129d5e5fa7b43fad3b2116c7afc4f))
+* name the Web Servers fixture's fourth item, Potential Vulnerability (A61) ([89c4276](https://github.com/unified-systems-com/tenable-tap/commit/89c4276318547fa9318fabe555e7634ce9fdfe16))
+* **spec:** the product-at-a-path parser is observed on the field (TENABLE-2, A33) ([c50bedd](https://github.com/unified-systems-com/tenable-tap/commit/c50bedd2cc0416fcee9495cc1387e83673fa0a99))
+* **spec:** the product-at-a-path parser is observed on the field (TENABLE-2, A33) ([7addd82](https://github.com/unified-systems-com/tenable-tap/commit/7addd823a681e9aa190bf7ace815c5723d4bd560))
+
 ## [0.3.19](https://github.com/unified-systems-com/tenable-tap/compare/v0.3.18...v0.3.19) (2026-12-14)
 
 
