@@ -1,18 +1,11 @@
 """CISA KEV read from each plugin's own xrefs (`req-tenable-plugin-10`; owner ruling Q149 a, field check A69)."""
 
-# ruff: noqa: F811 — the imported fixtures are requested by name, which reads as a redefinition.
-
 import pytest
+
 from tap_plugin.tenable import kev
 from tap_plugin.tenable.model_links import LINKS
 from tap_plugin.tenable.models import TenablePlugin
-from tap_plugin.tenable.tests.test_collector_findings import (  # noqa: F401 — fixtures
-    Console,
-    no_sockets,
-    record,
-    run,
-    secrets,
-)
+from tap_plugin.tenable.tests.test_collector_findings import Console, no_sockets, record, run, secrets  # noqa: F401 — fixtures
 
 ON_THE_LIST = "CVE #CVE-2026-0001, CISA-KNOWN-EXPLOITED #2026/01/31, IAVA #2026-A-0001"
 
@@ -60,9 +53,10 @@ class TestTheVersionStep:
 
 @pytest.mark.django_db
 @pytest.mark.spec("req-tenable-plugin-10")
+@pytest.mark.usefixtures("secrets")
 class TestCollected:
     def test_each_plugin_says_whether_its_xrefs_name_the_list(
-        self, secrets, monkeypatch
+        self, monkeypatch
     ):
         console = Console()
         console.plugins["19506"]["xrefs"] = ON_THE_LIST
@@ -97,7 +91,7 @@ class TestCollected:
             "10865": ("read_failed", None),
         }
 
-    def test_the_xrefs_are_still_kept_as_returned(self, secrets, monkeypatch):
+    def test_the_xrefs_are_still_kept_as_returned(self, monkeypatch):
         console = Console()
         console.plugins["19506"]["xrefs"] = ON_THE_LIST
         console.views["cumulative"] = [record()]
