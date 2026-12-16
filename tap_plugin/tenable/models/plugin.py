@@ -55,11 +55,13 @@ class TenablePlugin(TenableNode):
     they are held here once, not on every host's result. Every field is stored as returned. A plugin whose own read failed
     is still written from its results' fields, with every field only that read supplies null and
     `read_state` naming why it was not read (req-tenable-plugin-4, -9). The family is an edge, not a column.
+    ``cisa_known_exploited`` is the one field derived rather than returned: whether ``xrefs`` names CISA's Known
+    Exploited Vulnerabilities list (req-tenable-plugin-10).
 
     Spec: specs/spec-tenable-v0.md (req-tenable-plugin).
     """
 
-    MODEL_VERSION: ClassVar[int] = 4
+    MODEL_VERSION: ClassVar[int] = 5
 
     ENTITY_TYPE: ClassVar[str] = "tenable__tenable_plugin"
     ENTITY_NAME: ClassVar[str] = "Tenable Plugin"
@@ -95,6 +97,7 @@ class TenablePlugin(TenableNode):
         # not_read is what releases before req-tenable-plugin-9 wrote for every cause; later runs name the cause.
         "read_state": {"type": ["string", "null"], "enum": ["read", "read_failed", "ceiling_exceeded", "invalid_reply", "not_read", None]},
         "read_detail": STR_OR_NULL,
+        "cisa_known_exploited": {"type": ["string", "null"], "enum": ["true", "false", None]},
     }
     FIELD_VALIDATION_SCHEMA: ClassVar[dict[str, Any]] = validated(FIELD_CRUD_SCHEMA)
     CREATE_REQUIRED: ClassVar[list[str]] = ["instance_key", "plugin_id"]
@@ -107,6 +110,13 @@ class TenablePlugin(TenableNode):
     solution = models.TextField(null=True, blank=True, default=None, help_text="The plugin's solution text as returned.")
     see_also = models.TextField(null=True, blank=True, default=None, help_text="seeAlso as returned.")
     xrefs = models.TextField(null=True, blank=True, default=None, help_text="xrefs as returned.")
+    cisa_known_exploited = models.CharField(
+        max_length=5,
+        null=True,
+        blank=True,
+        default=None,
+        help_text="true when xrefs names a CISA-KNOWN-EXPLOITED reference, false when xrefs was read and names none; null when the plugin was not read or returned no xrefs (req-tenable-plugin-10).",
+    )
     dependencies = models.TextField(null=True, blank=True, default=None, help_text="The plugin's dependencies as returned.")
     cpe = models.TextField(null=True, blank=True, default=None, help_text="The plugin's CPE string as returned; held here once and on no result.")
     cve = models.TextField(

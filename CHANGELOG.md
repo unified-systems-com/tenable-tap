@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.3.22](https://github.com/unified-systems-com/tenable-tap/compare/v0.3.21...v0.3.22) (2026-12-15)
+
+
+### Features
+
+* CISA KEV from each plugin's xrefs, on the plugin table and by host (Q149 a) ([71577fb](https://github.com/unified-systems-com/tenable-tap/commit/71577fbb659a62c52591f9975227ef5970a1d312))
+
+
+### Bug Fixes
+
+* wrap test_kev's fixture import as Codacy's isort expects ([#96](https://github.com/unified-systems-com/tenable-tap/issues/96)) ([1f5f233](https://github.com/unified-systems-com/tenable-tap/commit/1f5f2337007d40a69e8dc07fb5f3f1a252d8968c))
+
+## [0.3.21](https://github.com/unified-systems-com/tenable-tap/compare/v0.3.20...v0.3.21) (2026-12-15)
+
+
+### Features
+
+* **observe:** check the ip filter's list and != forms, completely (TENABLE-6) ([cf2c784](https://github.com/unified-systems-com/tenable-tap/commit/cf2c78468af38df81f6bf9ab5c2112d6edde50b7))
+* **observe:** check the ip filter's list and != forms, completely (TENABLE-6) ([1603d13](https://github.com/unified-systems-com/tenable-tap/commit/1603d137d787020882346d0ca60d8502e75dca87))
+
 ## [0.3.20](https://github.com/unified-systems-com/tenable-tap/compare/v0.3.19...v0.3.20) (2026-12-15)
 
 

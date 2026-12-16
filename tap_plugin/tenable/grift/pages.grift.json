@@ -15,15 +15,15 @@
   "batches": [
     {
       "batch_entity": {
-        "entity_id": "019b1a2b-3c4d-7a64-9abe-8ac40308982e",
+        "entity_id": "019b1a2b-3c4d-7fed-ad93-471b01ac1cbc",
         "entity_type": "batch",
-        "name": "Tenable Pages v0.2.0",
+        "name": "Tenable Pages v0.3.0",
         "dimensions": {}
       },
       "batch_node": {
         "source": "tap_plugin.tenable.grift.pages",
-        "name": "Tenable Pages v0.2.0",
-        "description": "The standard Tenable pages: vulnerabilities, hosts, one host, and collection health. Standard table, stat card, chart, text and html panels over Gryphon searches; no custom panel type. v0.2.0 adds to the vulnerabilities page the open-results-by-host chart, tables of each host by severity and by fix, and always-paged plugin and result tables."
+        "name": "Tenable Pages v0.3.0",
+        "description": "The standard Tenable pages: vulnerabilities, hosts, one host, and collection health. Standard table, stat card, chart, text and html panels over Gryphon searches; no custom panel type. v0.2.0 adds to the vulnerabilities page the open-results-by-host chart, tables of each host by severity and by fix, and always-paged plugin and result tables. v0.3.0 adds CISA KEV, read from each plugin's xrefs: a column on the plugin table and a table of each host's known-exploited results by severity."
       },
       "nodes": [
         {
@@ -355,10 +355,10 @@
           "node": {
             "name": "What To Fix",
             "slug": "tenable-h-by-plugin",
-            "description": "Section heading: One row per plugin and severity with a current result rated Low or above: what Tenable says to do, whether an exploit is available, and how many results carry it. A result is one host and port, so a plugin reported on two ports of one host counts twice. Tenable's fixed version is inside each result's output, where this table cannot reach it; open a host for its results. Info results are left out.",
+            "description": "Section heading: One row per plugin and severity with a current result rated Low or above: what Tenable says to do, whether an exploit is available, whether the plugin is on CISA's Known Exploited Vulnerabilities list, and how many results carry it. A result is one host and port, so a plugin reported on two ports of one host counts twice. Tenable's fixed version is inside each result's output, where this table cannot reach it; open a host for its results. Info results are left out.",
             "view": "tap_web/panels/text_panel.html",
             "config": {
-              "text": "One row per plugin and severity with a current result rated Low or above: what Tenable says to do, whether an exploit is available, and how many results carry it. A result is one host and port, so a plugin reported on two ports of one host counts twice. Tenable's fixed version is inside each result's output, where this table cannot reach it; open a host for its results. Info results are left out.",
+              "text": "One row per plugin and severity with a current result rated Low or above: what Tenable says to do, whether an exploit is available, whether the plugin is on CISA's Known Exploited Vulnerabilities list, and how many results carry it. A result is one host and port, so a plugin reported on two ports of one host counts twice. Tenable's fixed version is inside each result's output, where this table cannot reach it; open a host for its results. Info results are left out.",
               "hide_header": false
             },
             "editor_view": "tap_web/panels/text_panel_editor.html"
@@ -379,7 +379,7 @@
             "definition": {
               "query": [
                 "MATCH (f:tenable__tenable_finding)-[:ABOUT_PLUGIN__tenable]->(p:tenable__tenable_plugin) WHERE f.data.state = \"current\" AND f.data.severity_name IN [\"Critical\", \"High\", \"Medium\", \"Low\"]",
-                "RETURN p.data.plugin_id AS plugin_id, p.data.name AS plugin, f.data.severity_name AS severity, p.data.cve AS cve, p.data.exploit_available AS exploit, p.data.solution AS solution, COUNT(f) AS results"
+                "RETURN p.data.plugin_id AS plugin_id, p.data.name AS plugin, f.data.severity_name AS severity, p.data.cve AS cve, p.data.exploit_available AS exploit, p.data.cisa_known_exploited AS kev, p.data.solution AS solution, COUNT(f) AS results"
               ]
             }
           }
@@ -451,7 +451,25 @@
                       "false": "no"
                     }
                   },
-                  "header_tooltip": "Tenable's exploitAvailable for the plugin, as returned. It is not CISA's Known Exploited Vulnerabilities list, which Tenable's data here does not carry. Blank means the plugin record did not say or was not read."
+                  "header_tooltip": "Tenable's exploitAvailable for the plugin, as returned. It is Tenable's own flag, not CISA's Known Exploited Vulnerabilities list, which is the CISA KEV column. Blank means the plugin record did not say or was not read."
+                },
+                {
+                  "field": "kev",
+                  "title": "CISA KEV",
+                  "width": 110,
+                  "align": "center",
+                  "formatter": "toneBadge",
+                  "formatter_params": {
+                    "tones": {
+                      "true": "bad",
+                      "false": "muted"
+                    },
+                    "labels": {
+                      "true": "yes",
+                      "false": "no"
+                    }
+                  },
+                  "header_tooltip": "Whether the plugin's xrefs, as Tenable returned them, name a CISA-KNOWN-EXPLOITED reference: a CVE it checks is on CISA's Known Exploited Vulnerabilities list. Blank means the plugin record was not read or returned no xrefs, so this cannot say."
                 },
                 {
                   "field": "solution",
@@ -735,6 +753,106 @@
         },
         {
           "entity": {
+            "entity_id": "019b1a2b-3c4d-71bb-8e69-4ec714a11724",
+            "entity_type": "panel",
+            "name": "Known Exploited By Host",
+            "dimensions": {
+              "tap.graph": "web"
+            }
+          },
+          "node": {
+            "name": "Known Exploited By Host",
+            "slug": "tenable-h-host-kev",
+            "description": "Section heading: Each host with a current result rated Low or above whose plugin is on CISA's Known Exploited Vulnerabilities list, as the plugin's xrefs name it: one row per severity, with how many such results. Rows are ordered by host. A host with no such result has no rows. A plugin whose record was not read cannot say, so its results are not counted here; Info results are left out.",
+            "view": "tap_web/panels/text_panel.html",
+            "config": {
+              "text": "Each host with a current result rated Low or above whose plugin is on CISA's Known Exploited Vulnerabilities list, as the plugin's xrefs name it: one row per severity, with how many such results. Rows are ordered by host. A host with no such result has no rows. A plugin whose record was not read cannot say, so its results are not counted here; Info results are left out.",
+              "hide_header": false
+            },
+            "editor_view": "tap_web/panels/text_panel_editor.html"
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "019b1a2b-3c4d-735f-830f-9cd7b99be6ad",
+            "entity_type": "search",
+            "name": "tenable — host-kev",
+            "dimensions": {}
+          },
+          "node": {
+            "name": "tenable — host-kev",
+            "description": "One row per host and severity with a current result rated Low or above whose plugin's xrefs name CISA-KNOWN-EXPLOITED, and how many; ordered by host.",
+            "search_type": "gryphon",
+            "root": "node",
+            "definition": {
+              "query": [
+                "MATCH (h:tenable__tenable_observed_host)<-[:ABOUT_HOST__tenable]-(f:tenable__tenable_finding)-[:ABOUT_PLUGIN__tenable]->(p:tenable__tenable_plugin) WHERE f.data.state = \"current\" AND f.data.severity_name IN [\"Critical\", \"High\", \"Medium\", \"Low\"] AND p.data.cisa_known_exploited = \"true\"",
+                "RETURN h.entity_id AS host, h.name AS host_name, f.data.severity_name AS severity, COUNT(f) AS kev_results",
+                "ORDER BY host_name, kev_results DESC"
+              ]
+            }
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "019b1a2b-3c4d-7982-8c35-1809862d00ee",
+            "entity_type": "panel",
+            "name": "Known Exploited By Host",
+            "dimensions": {
+              "tap.graph": "web"
+            }
+          },
+          "node": {
+            "name": "Known Exploited By Host",
+            "slug": "tenable-host-kev",
+            "description": "Each host's current results rated Low or above on CISA's Known Exploited Vulnerabilities list, one row per severity.",
+            "view": "tap_web/panels/table_panel.html",
+            "config": {
+              "quick_filter": true,
+              "default_page_size": 25,
+              "columns": [
+                {
+                  "field": "host_name",
+                  "title": "Host",
+                  "widthGrow": 2,
+                  "formatter": "link",
+                  "formatter_params": {
+                    "href_template": "/tenable/host?host={host}",
+                    "external": false,
+                    "style": "plain"
+                  }
+                },
+                {
+                  "field": "severity",
+                  "title": "Severity",
+                  "width": 110,
+                  "formatter": "toneBadge",
+                  "sorter": "severityRank",
+                  "formatter_params": {
+                    "tones": {
+                      "Critical": "bad",
+                      "High": "bad",
+                      "Medium": "warn",
+                      "Low": "good",
+                      "Info": "muted"
+                    }
+                  },
+                  "header_tooltip": "The severity Tenable reported for this result, after any recast-risk rule."
+                },
+                {
+                  "field": "kev_results",
+                  "title": "Known Exploited",
+                  "width": 150,
+                  "align": "right",
+                  "header_tooltip": "Current results on this host at this severity whose plugin is on CISA's Known Exploited Vulnerabilities list: one per port and plugin."
+                }
+              ],
+              "empty_text": "No current result rated Low or above is on CISA's Known Exploited Vulnerabilities list, among plugins whose record was read."
+            }
+          }
+        },
+        {
+          "entity": {
             "entity_id": "019b1a2b-3c4d-7bdd-9ee9-ce97790d1733",
             "entity_type": "panel",
             "name": "Fixes By Host",
@@ -835,7 +953,7 @@
           "node": {
             "name": "Tenable Vulnerabilities",
             "slug": "/tenable",
-            "description": "What Tenable currently reports: four counts, open results by host as a chart, each host by severity and by fix, then every open plugin and every open result by host. Open Hosts to pick one host.",
+            "description": "What Tenable currently reports: four counts, open results by host as a chart, each host by severity, by known-exploited result and by fix, then every open plugin and every open result by host. Open Hosts to pick one host.",
             "layout": {
               "columns": {
                 "col-1": {
@@ -923,7 +1041,7 @@
                   "band": 6,
                   "rows": {
                     "row-1": {
-                      "panel-id": "tenable-h-host-fixes",
+                      "panel-id": "tenable-h-host-kev",
                       "height": "auto"
                     }
                   }
@@ -933,7 +1051,7 @@
                   "band": 7,
                   "rows": {
                     "row-1": {
-                      "panel-id": "tenable-host-fixes",
+                      "panel-id": "tenable-host-kev",
                       "height": "auto"
                     }
                   }
@@ -943,7 +1061,7 @@
                   "band": 8,
                   "rows": {
                     "row-1": {
-                      "panel-id": "tenable-h-by-plugin",
+                      "panel-id": "tenable-h-host-fixes",
                       "height": "auto"
                     }
                   }
@@ -953,7 +1071,7 @@
                   "band": 9,
                   "rows": {
                     "row-1": {
-                      "panel-id": "tenable-by-plugin",
+                      "panel-id": "tenable-host-fixes",
                       "height": "auto"
                     }
                   }
@@ -963,7 +1081,7 @@
                   "band": 10,
                   "rows": {
                     "row-1": {
-                      "panel-id": "tenable-h-open-findings",
+                      "panel-id": "tenable-h-by-plugin",
                       "height": "auto"
                     }
                   }
@@ -971,6 +1089,26 @@
                 "col-14": {
                   "width": "12fr",
                   "band": 11,
+                  "rows": {
+                    "row-1": {
+                      "panel-id": "tenable-by-plugin",
+                      "height": "auto"
+                    }
+                  }
+                },
+                "col-15": {
+                  "width": "12fr",
+                  "band": 12,
+                  "rows": {
+                    "row-1": {
+                      "panel-id": "tenable-h-open-findings",
+                      "height": "auto"
+                    }
+                  }
+                },
+                "col-16": {
+                  "width": "12fr",
+                  "band": 13,
                   "rows": {
                     "row-1": {
                       "panel-id": "tenable-open-findings",
@@ -2227,6 +2365,20 @@
         },
         {
           "entity": {
+            "entity_id": "019b1a2b-3c4d-7860-86cf-050e5b9f5a9d",
+            "entity_type": "edge",
+            "name": "Known Exploited By Host USES_SEARCH host-kev",
+            "dimensions": {}
+          },
+          "edge": {
+            "from_entity_id": "019b1a2b-3c4d-7982-8c35-1809862d00ee",
+            "to_entity_id": "019b1a2b-3c4d-735f-830f-9cd7b99be6ad",
+            "edge_type": "USES_SEARCH",
+            "properties": {}
+          }
+        },
+        {
+          "entity": {
             "entity_id": "019b1a2b-3c4d-70d2-9c39-089cf5ceec9e",
             "entity_type": "edge",
             "name": "Fixes By Host USES_SEARCH host-fixes",
@@ -2395,6 +2547,46 @@
                 "model": "page",
                 "spec": "page-panels",
                 "value": "tenable-host-severity"
+              }
+            }
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "019b1a2b-3c4d-7529-9770-df65c4d3ef41",
+            "entity_type": "edge",
+            "name": "Tenable Vulnerabilities USES_PANEL h-host-kev",
+            "dimensions": {}
+          },
+          "edge": {
+            "from_entity_id": "019b1a2b-3c4d-7b72-8b54-eb2ac029270f",
+            "to_entity_id": "019b1a2b-3c4d-71bb-8e69-4ec714a11724",
+            "edge_type": "USES_PANEL",
+            "properties": {
+              "hotlink": {
+                "model": "page",
+                "spec": "page-panels",
+                "value": "tenable-h-host-kev"
+              }
+            }
+          }
+        },
+        {
+          "entity": {
+            "entity_id": "019b1a2b-3c4d-7f78-943d-e54390db979c",
+            "entity_type": "edge",
+            "name": "Tenable Vulnerabilities USES_PANEL host-kev",
+            "dimensions": {}
+          },
+          "edge": {
+            "from_entity_id": "019b1a2b-3c4d-7b72-8b54-eb2ac029270f",
+            "to_entity_id": "019b1a2b-3c4d-7982-8c35-1809862d00ee",
+            "edge_type": "USES_PANEL",
+            "properties": {
+              "hotlink": {
+                "model": "page",
+                "spec": "page-panels",
+                "value": "tenable-host-kev"
               }
             }
           }

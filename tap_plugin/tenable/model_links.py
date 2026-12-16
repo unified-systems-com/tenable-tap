@@ -93,8 +93,14 @@ def _observed_host() -> TypeLinks:
 def _plugin() -> TypeLinks:
     """Version 4: ``read_state`` names why a plugin was not read (read_failed, ceiling_exceeded, invalid_reply) and
     ``read_detail`` what is known of it (req-tenable-plugin-9). A version-3 record carries over unchanged: its
-    ``not_read`` stays valid, and the new field is unobserved."""
-    return TypeLinks({2: _widened(), 3: _widened(), 4: Step(_same)})
+    ``not_read`` stays valid, and the new field is unobserved.
+    Version 5: ``cisa_known_exploited``, whether the plugin's ``xrefs`` name CISA's Known Exploited Vulnerabilities list
+    (req-tenable-plugin-10). A version-4 record carries over unchanged and the new field is unobserved until the next
+    run, which reads and rewrites every plugin it sees. It is not derived here from the stored xrefs: a step that
+    changes a stored row opens a batch, and core's apply_version cannot open one at 0.7.1 (its batch spine is gated on
+    the ambient caller context, which ``authorized`` does not set), so the derivation would fail every upgrade of a
+    grid that holds plugins."""
+    return TypeLinks({2: _widened(), 3: _widened(), 4: Step(_same), 5: Step(_same)})
 
 
 LINKS: dict[str, TypeLinks] = {
