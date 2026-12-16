@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.3.23](https://github.com/unified-systems-com/tenable-tap/compare/v0.3.22...v0.3.23) (2026-12-16)
+
+
+### Features
+
+* **scope:** mark server-side ip narrowing Implemented after A70 ([422cbd1](https://github.com/unified-systems-com/tenable-tap/commit/422cbd1ee5b69ae2ec665fe807335a7cd978dccf))
+* **scope:** narrow the read by network range server-side, by declaration (TENABLE-6) ([71ef3a3](https://github.com/unified-systems-com/tenable-tap/commit/71ef3a3983c1f1042dcff8514868191f8cc252d5))
+
 ## [0.3.22](https://github.com/unified-systems-com/tenable-tap/compare/v0.3.21...v0.3.22) (2026-12-15)
 
 
