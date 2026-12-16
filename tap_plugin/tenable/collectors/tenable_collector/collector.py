@@ -88,6 +88,7 @@ _SITE_NOTHING_WRITTEN = "8022"
 _SITE_RUN_FINISHED = "47ef"
 _SITE_NOT_ARMED = "8206"
 _SITE_BATCH_REJECTED = "b47c"
+_SITE_IP_NOT_SENT = "3e1d"
 
 #: The client's own budget ends a read first; the ceiling catches what it cannot (DNS, a stalled thread).
 READ_CEILING_SECONDS = 300 + 30
@@ -352,7 +353,7 @@ class TenableCollector(CollectorBase):
 
     # The run configuration (req-tenable-run-configuration, req-tap-cares-runconfig-schema-1).
     CONFIG_SCHEMA: ClassVar[dict[str, Any]] = settings_schema()
-    CONFIG_SCHEMA_VERSION: ClassVar[int] = 4
+    CONFIG_SCHEMA_VERSION: ClassVar[int] = 5
     # 1 -> 2 added the required detail_concurrency (tenable Q79). The step passes the settings through untouched:
     # no value is filled in, so a version-1 configuration fails the new schema, naming the field, and refuses to
     # run until its operator sets it (req-tap-cares-runconfig-schema-migration, explicit over silent defaults).
@@ -360,10 +361,14 @@ class TenableCollector(CollectorBase):
     # so the step is the identity, and core's migration writes it as a new revision at version 3.
     # 3 -> 4 added the optional host-group rule to hosts and exclude_hosts (req-tenable-scope-12): every version-3 setting is
     # valid at 4, so the step is the identity too.
+    # 4 -> 5 made every ip rule declare server_side (req-tenable-scope-10, owner ruling 155a). The step passes the settings
+    # through untouched, as 1 -> 2 did: a version-4 ip rule fails the new schema, naming the field, and its configuration
+    # refuses to run until its operator declares it. Configurations with no ip rule are valid at 5 unchanged.
     CONFIG_MIGRATIONS: ClassVar[dict[int, Callable[[dict[str, Any]], dict[str, Any]]]] = {
         2: lambda settings: dict(settings),
         3: lambda settings: dict(settings),
         4: lambda settings: dict(settings),
+        5: lambda settings: dict(settings),
     }
     # Two runs of one configuration read and write the same console's nodes; the second waits.
     OVERLAP_WITHIN_CONFIGURATION: ClassVar[bool] = False
@@ -569,6 +574,15 @@ class TenableCollector(CollectorBase):
             # tenable-tap#53: the name is the key, so the collector cannot tell another address of one console from two
             # consoles given one name; it says so, and blocks resolution by absence for this run (IR4).
             ctx.report.warn(_SITE_INSTANCE_CHANGED, code, f"{credential.qualified}: {message}", message_data={"credential": credential.qualified})
+        for disposition in applied.declared_not_sent():
+            # req-tenable-scope-10: a rule declared server_side that could not go to Security Center is still applied
+            # client-side, and the run says so per rule, naming the option and position, never a value.
+            ctx.report.warn(
+                _SITE_IP_NOT_SENT,
+                "SCOPE_IP_RULE_NOT_SENT",
+                f"{credential.qualified}: scope.{disposition['option']} rule {disposition['rule']} declares server_side but was applied client-side only ({disposition['reason']})",
+                message_data={"credential": credential.qualified, "option": disposition["option"], "rule": disposition["rule"], "reason": disposition["reason"]},
+            )
         for code in sorted(set(warnings)):
             ctx.report.warn(_SITE_WARNING, code, f"{credential.qualified}: {code}", message_data={"credential": credential.qualified})
         for entity_type, name, stored, length in sorted(out.cut):

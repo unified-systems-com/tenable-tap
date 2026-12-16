@@ -81,7 +81,7 @@
           "uniqueItems": true
         },
         "hosts": {
-          "description": "Scope filter over hosts: keep only results on hosts that satisfy every rule (req-tenable-scope-8). Applied by the collector to each record after the read, so results on other hosts are read but not written. Use it to reload chosen hosts and their findings. A stored finding can be resolved by absence only when every field the rules name is part of its host key (its repository's hostUniqueness); otherwise it keeps what it had (req-tenable-scope-9). A rule may instead name computing_core host groups (field host_group); see that rule's description.",
+          "description": "Scope filter over hosts: keep only results on hosts that satisfy every rule (req-tenable-scope-8). Applied by the collector to each record after the read, so results on other hosts are read but not written. An ip rule must declare server_side: true also sends its values to Security Center so the read itself is narrowed (req-tenable-scope-10). Use it to reload chosen hosts and their findings. A stored finding can be resolved by absence only when every field the rules name is part of its host key (its repository's hostUniqueness); otherwise it keeps what it had (req-tenable-scope-9). A rule may instead name computing_core host groups (field host_group); see that rule's description.",
           "type": "array",
           "minItems": 1,
           "items": {
@@ -93,7 +93,8 @@
                 "required": [
                   "field",
                   "match",
-                  "values"
+                  "values",
+                  "server_side"
                 ],
                 "description": "A rule on ip: One rule: the host field, how it matches, and the values, any one of which satisfies the rule. A host without the field never satisfies it.",
                 "properties": {
@@ -117,6 +118,10 @@
                       "type": "string",
                       "minLength": 1
                     }
+                  },
+                  "server_side": {
+                    "description": "true: also send this rule's values to Security Center as its ip filter (operator =), so the read itself is narrowed to these addresses; the collector still tests every record and decides what is written and resolved. false: read everything and apply the rule only after the read. Required on every ip rule, with no default (req-tenable-scope-10). One ip filter goes in a query: only the first hosts rule declared true is sent (else the first exclude_hosts rule declared true), and any other declared rule is applied after the read and warned on the run.",
+                    "type": "boolean"
                   }
                 }
               },
@@ -359,7 +364,7 @@
           }
         },
         "exclude_hosts": {
-          "description": "Scope filter over hosts: leave out results on hosts that satisfy any one of these rules (req-tenable-scope-11). The rules take the same fields, matches and values as hosts. Used alone it reads everything except these hosts; with hosts, a host is kept when it satisfies every hosts rule and no exclude_hosts rule. Applied by the collector to each record after the read, so results on excluded hosts are read but not written. A stored finding can be resolved by absence only when every field these rules name is part of its host key; otherwise it keeps what it had. The run report counts the hosts and records each rule left out (req-tenable-scope-13). A rule may instead name computing_core host groups (field host_group); see that rule's description.",
+          "description": "Scope filter over hosts: leave out results on hosts that satisfy any one of these rules (req-tenable-scope-11). The rules take the same fields, matches and values as hosts. Used alone it reads everything except these hosts; with hosts, a host is kept when it satisfies every hosts rule and no exclude_hosts rule. Applied by the collector to each record after the read, so results on excluded hosts are read but not written. An ip rule must declare server_side: true also sends its values to Security Center with != so excluded addresses are not read (req-tenable-scope-10). A stored finding can be resolved by absence only when every field these rules name is part of its host key; otherwise it keeps what it had. The run report counts the hosts and records each rule left out (req-tenable-scope-13). A rule may instead name computing_core host groups (field host_group); see that rule's description.",
           "type": "array",
           "minItems": 1,
           "items": {
@@ -371,7 +376,8 @@
                 "required": [
                   "field",
                   "match",
-                  "values"
+                  "values",
+                  "server_side"
                 ],
                 "description": "A rule on ip: One rule: the host field, how it matches, and the values, any one of which satisfies the rule. A host without the field never satisfies it, so it is not left out by that rule.",
                 "properties": {
@@ -395,6 +401,10 @@
                       "type": "string",
                       "minLength": 1
                     }
+                  },
+                  "server_side": {
+                    "description": "true: also send this rule's values to Security Center as its ip filter with operator !=, so excluded addresses are not read; the collector still tests every record and decides what is written and resolved. false: read everything and apply the rule only after the read. Required on every ip rule, with no default (req-tenable-scope-10). One ip filter goes in a query: the first hosts rule declared true is sent in preference, else the first exclude_hosts rule declared true, and any other declared rule is applied after the read and warned on the run.",
+                    "type": "boolean"
                   }
                 }
               },
