@@ -27,6 +27,7 @@ Spec: specs/spec-tenable-v0.md (req-tenable-run-configuration, -run-report, -sca
 
 from __future__ import annotations
 
+import json
 import queue
 import threading
 import time
@@ -49,6 +50,7 @@ from tap_cares.exceptions import InvalidSecretRegistryKeyError, SecretNotFoundEr
 from tap_cares.secrets.models import SecretRef
 from tap_cares.secrets.registry import resolve_secret, secret_registry
 from tap_plugin.tenable import contract, parsers
+from tap_plugin.tenable.parsers import software_enumeration
 from tap_plugin.tenable import foreign as foreign_module
 from tap_plugin.tenable import probe as probe_module
 from tap_plugin.tenable import scope as scope_module
@@ -69,10 +71,13 @@ from tap_plugin.tenable.credential import (
     settings_from,
     settings_schema,
 )
-from tap_plugin.tenable.identity import KEY_MAX, UnkeyableError, fit_key, neutral_key, uniqueness_names
+from tap_plugin.tenable.identity import FREE_TEXT_CEILING_BYTES, KEY_MAX, UnkeyableError, fit_key, neutral_key, uniqueness_names
 from tap_plugin.tenable.models import TenableScanRun, TenableSecurityCenter
 from tap_plugin.tenable.models.scan_run import COUNTER_NAMES, WARNING_CODES
 from tap_plugin.tenable.transport import ADMIN, ReadFailed, SecurityCenterClient, TransportError
+
+#: The shared host's installed-software edge, written from a proven EC2 host (Q279a).
+INSTALLS_PACKAGE = "INSTALLS_PACKAGE__computing_core"
 
 # Report call-site tokens, minted with scripts/log-site-id.
 _SITE_RUN_STARTED = "e712"
@@ -146,7 +151,15 @@ class _Instance:
     #: Each observed host's EC2 instance id as this run decides it: the id a current 90191 or 90427 result proved, or None when
     #: this run's results conflict. A host absent here keeps its stored id (req-tenable-observed-host-2, -neutral-8).
     host_instance: dict[str, str | None] = field(default_factory=dict)
+    #: (EC2 instance id, package key) pairs this run writes INSTALLS_PACKAGE for (Q279a), so a machine two repositories
+    #: observe is one link per package.
+    installs: set[tuple[str, tuple[tuple[str, str], ...]]] = field(default_factory=set)
     summary: str = ""
+    #: Package-list lines a line-counting parser could not read (Q278a), summed over the run; None when no such parser ran,
+    #: so "none unread" and "nothing counted" stay apart.
+    package_lines_not_read: int | None = None
+    #: Findings whose parsed observations were over the free-text ceiling, so recorded parser_failed (Q278a).
+    observations_over_ceiling: int = 0
     #: What the scopes are ended from, once the batches have been written (req-tenable-run-report-1, -2).
     console: Any = None
     in_scope: list[Any] = field(default_factory=list)
@@ -606,6 +619,11 @@ class TenableCollector(CollectorBase):
             )
         if out.foreign:
             counters["foreign_values_too_long"] = len(out.foreign)
+        if out.observations_over_ceiling:
+            counters["package_observations_over_ceiling"] = out.observations_over_ceiling
+        if out.package_lines_not_read is not None:
+            # Recorded whenever a line-counting parser ran, zero included: a line it cannot read is never dropped silently (Q278a).
+            counters["package_lines_not_read"] = out.package_lines_not_read
         for name, value in sorted(counters.items()):
             ctx.report.count(name, value)
         ctx.report.extension(SCOPE_DROPPED_EXTENSION, schema_version=SCOPE_DROPPED_VERSION, data=scope_dropped(applied, out))
@@ -990,6 +1008,8 @@ class TenableCollector(CollectorBase):
                     self._observed_at(host_ref, keyed.host_fields, instance_key, out)
         current: list[tuple[str, dict[str, Any], list[dict[str, str]]]] = []
         proven: dict[str, set[str]] = {}
+        #: Each observed host's packages from a current, parsed full package list (plugin 22869), for INSTALLS_PACKAGE.
+        inventories: dict[str, list[dict[str, str]]] = {}
         for number, ((entity_type, _key), fields) in enumerate(seen.items()):
             fields.pop("_view")
             kind = "finding" if entity_type == results.FINDING else "compliance"
@@ -997,6 +1017,8 @@ class TenableCollector(CollectorBase):
             linked: list[dict[str, str]] = []
             if entity_type == results.FINDING:
                 linked = self._parse(fields, plugins.get(fields["plugin_id"]), ref, hosts, instance_key, tag, out, proven)
+                if fields["plugin_id"] in software_enumeration.PLUGIN_IDS and fields["state"] == "current" and fields["parse_state"] == parsers.PARSED:
+                    inventories.setdefault(fields["host_key"], []).extend(linked)
             counters[fields["parse_state"]] = counters.get(fields["parse_state"], 0) + 1
             name = f"{fields['plugin_id']} on {neutral.label(fields)}:{fields['port']}"
             out.nodes.append(inventory.envelope(ref, entity_type, name, fields, _dimensions(_model(entity_type), instance_key)))
@@ -1009,6 +1031,7 @@ class TenableCollector(CollectorBase):
             if entity_type == results.FINDING and fields["state"] == "current":
                 current.append((ref, fields, linked))
         self._track_hosts(proven, hosts, instance_key, out, counters)
+        self._installs(inventories, instance_key, out)
         if unkeyable:
             counters["entries_not_stored"] = counters.get("entries_not_stored", 0) + unkeyable
         # One list is the repository's list. Several in one read mean identity is changing under this run: nothing is
@@ -1074,7 +1097,17 @@ class TenableCollector(CollectorBase):
             parsed = parsers.Parsed(parsers.PARSER_FAILED, None, [], None)
         else:
             parsed = parsers.parse(fields, plugin.cpe if plugin else None, plugin.family if plugin else None)
+            stored = parsed.stored()
+            if stored is not None and len(json.dumps(stored).encode("utf-8")) > FREE_TEXT_CEILING_BYTES:
+                # Observations too large to store with their evidence would fail the finding's validation and refuse its
+                # host's batch, whichever parser made them; a full 22869 inventory of some 13,000 packages is the one known
+                # to reach it. It is a counted parser failure instead, the raw text kept and the parser's line count kept,
+                # so nothing is dropped quietly and the batch lands (Q278a; AI review on #102).
+                out.observations_over_ceiling += 1
+                parsed = parsers.Parsed(parsers.PARSER_FAILED, None, [], parsed.version, lines_not_read=parsed.lines_not_read)
         fields.update(parse_state=parsed.state, parser_version=parsed.version, package_observations=parsed.stored())
+        if parsed.lines_not_read is not None:
+            out.package_lines_not_read = (out.package_lines_not_read or 0) + parsed.lines_not_read
         linked = []
         edged: set[tuple[tuple[str, str], ...]] = set()
         for index, observation in enumerate(parsed.packages or []):
@@ -1155,7 +1188,14 @@ class TenableCollector(CollectorBase):
         id whose ``(aws-ec2, id)`` host is not live, and not written by this run, is dropped, so the finding is found on
         the observed host rather than on nothing (req-tenable-neutral-8).
         """
-        wanted = {host_key for host_key, _cve in open_}
+        return TenableCollector._ec2_ids({host_key for host_key, _cve in open_}, instance_key, out)
+
+    @staticmethod
+    def _ec2_ids(wanted: set[str], instance_key: str, out: _Instance) -> dict[str, str]:
+        """``{observed host_key: EC2 instance id}`` for the wanted hosts whose computing_core host is live or written by this run.
+
+        The id is the one this run proved, or else the one the observed host stores; a conflict this run proves none.
+        """
         stored = store.observed_instance_ids(instance_key, wanted - set(out.host_instance))
         ids = {host_key: out.host_instance.get(host_key, stored.get(host_key)) for host_key in wanted}
         ids = {host_key: instance_id for host_key, instance_id in ids.items() if instance_id}
@@ -1212,6 +1252,36 @@ class TenableCollector(CollectorBase):
             out.edges.append(inventory.edge_to_key(f"{host_ref}:tracks", "TRACKS_HOST__tenable", host_ref, store.HOST, {store.HOST_TYPE_ENTRY: store.AWS_EC2, "stable_id": instance_id}))
             anchor = {"entity_type": results.HOST, "key": {"instance_key": instance_key, "host_key": host_key}}
             out.claims.append({"edge_type": "TRACKS_HOST__tenable", "anchor": anchor, "direction": "outbound", "read": "partial" if out.drifted else "complete"})
+
+    @staticmethod
+    def _installs(inventories: dict[str, list[dict[str, str]]], instance_key: str, out: _Instance) -> None:
+        """``INSTALLS_PACKAGE__computing_core`` from each proven EC2 host to the packages its full package list names (Q279a).
+
+        Tenable writes a computing_core host only on EC2 proof (req-tenable-observed-host-2), so only a host whose observed
+        host is linked to one, by this run's proof or its stored one as ``FOUND_ON`` reads it, gains the edges; every
+        other host keeps the packages through ``FOUND_IN_PACKAGE__tenable`` on its 22869 finding alone. The claim is always
+        partial: a claim's scope is every live edge of its type at the anchor, whoever wrote it, so a complete Tenable
+        claim would retire what another scanner saw. Tenable therefore never retires an install it no longer sees, until
+        claims are scoped to their writer (unified-systems-com/tap#907).
+        """
+        if not inventories:
+            return
+        for host_key, instance_id in sorted(TenableCollector._ec2_ids(set(inventories), instance_key, out).items()):
+            host = {store.HOST_TYPE_ENTRY: store.AWS_EC2, "stable_id": instance_id}
+            wrote = False
+            for key in inventories[host_key]:
+                ident = tuple(sorted(key.items()))
+                if (instance_id, ident) in out.installs:
+                    continue
+                out.installs.add((instance_id, ident))
+                ref = f"ec2-host:{instance_id}:installs:{len(out.installs)}"
+                out.edges.append({
+                    "entity": {"ref": ref, "entity_type": "edge", "name": INSTALLS_PACKAGE, "dimensions": {}},
+                    "edge": {"from_key": {"entity_type": store.HOST, "key": host}, "to_key": {"entity_type": neutral.PACKAGE, "key": key}, "edge_type": INSTALLS_PACKAGE, "properties": {}},
+                })
+                wrote = True
+            if wrote and not any(c["edge_type"] == INSTALLS_PACKAGE and c["anchor"]["key"] == host for c in out.claims):
+                out.claims.append({"edge_type": INSTALLS_PACKAGE, "anchor": {"entity_type": store.HOST, "key": host}, "direction": "outbound", "read": "partial"})
 
     def _resolve_neutral(
         self,

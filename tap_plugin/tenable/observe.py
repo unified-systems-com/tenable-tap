@@ -38,11 +38,12 @@ from typing import Any, TextIO, cast
 
 from requests.adapters import BaseAdapter
 
-from tap_plugin.tenable import analysis, compat
+from tap_plugin.tenable import analysis, compat, parsers
 from tap_plugin.tenable import scope as scope_module
 from tap_plugin.tenable import probe as probe_module
 from tap_plugin.tenable.credential import Credential, SettingsError, discover, settings_from
 from tap_plugin.tenable.identity import HOST_UNIQUENESS_COLUMNS
+from tap_plugin.tenable.parsers import software_enumeration
 from tap_plugin.tenable.transport import ADMIN, ALLOWLIST, ReadFailed, Reply, SecurityCenterClient
 
 LEDGER_PATH = Path(__file__).resolve().parent / "observe_assumptions.json"
@@ -656,6 +657,47 @@ def step_inventory(ctx: Context) -> None:
         fetch(ctx, step, operation, client=ctx.admin)
 
 
+#: The ledger entries the software enumeration step settles, each with the line format it checks (None: not a line format).
+SOFTWARE_ENUMERATION_ENTRIES = {"swenum-banner": None, "swenum-os-names": None, "swenum-rpm-lines": "rpm", "swenum-dpkg-lines": "dpkg", "swenum-apk-lines": "apk"}
+
+
+def step_software_enumeration(ctx: Context) -> None:
+    """Plugin 22869's output against the parser's documented formats (req-tenable-parsers-11): counts only, never a package or OS name."""
+    assert ctx.probe is not None
+    scoped = scoped_repository_ids(ctx)
+    shapes: list[dict[str, Any]] = []
+    for repo in ctx.probe.repositories:
+        if repo.treatment != "read" or (scoped is not None and repo.id not in scoped):
+            continue
+        body = analysis.body("vulndetails", "cumulative", start=0, end=PAGE, filters=[repo_filter(repo.id), analysis.flt("pluginID", software_enumeration.PLUGIN_IDS[0])], version=ctx.probe.version)
+        reply, _ = query(ctx, f"software enumeration repo {repo.id}", body)
+        for record in results_of(reply):
+            text = record.get("pluginText")
+            if isinstance(text, str) and text:
+                shapes.append(software_enumeration.classify(parsers.unwrap(text)))
+    if not shapes:
+        for name in SOFTWARE_ENUMERATION_ENTRIES:
+            mark(ctx, name, NOT_REACHED, "no 22869 result with output in the first page of any readable repository")
+        return
+    bannered = [s for s in shapes if s["banner"]]
+    mark(ctx, "swenum-banner", SETTLED if len(bannered) == len(shapes) else CONTRADICTED, f"{len(shapes) - len(bannered)} of {len(shapes)} outputs without exactly one banner")
+    known = [s for s in bannered if s["os_known"]]
+    if bannered:
+        mark(ctx, "swenum-os-names", SETTLED if len(known) == len(bannered) else CONTRADICTED, f"{len(bannered) - len(known)} of {len(bannered)} banners name an operating system the parser does not read")
+    else:
+        mark(ctx, "swenum-os-names", NOT_REACHED, "no output carried a banner")
+    for name, line_format in SOFTWARE_ENUMERATION_ENTRIES.items():
+        if line_format is None:
+            continue
+        of_format = [s for s in known if s["format"] == line_format]
+        if not of_format:
+            mark(ctx, name, NOT_REACHED, f"no {line_format} output")
+            continue
+        unread = sum(s["lines_not_read"] for s in of_format)
+        packages = sum(s["packages"] for s in of_format)
+        mark(ctx, name, SETTLED if unread == 0 else CONTRADICTED, f"{len(of_format)} output(s), {packages} package(s), {unread} line(s) not read")
+
+
 def account_for_every_operation(ctx: Context) -> None:
     """Every allowlisted operation is listed as read or not read, with the reason (req-tenable-observe-9)."""
     for op in ALLOWLIST:
@@ -771,6 +813,7 @@ def _observe(ctx: Context) -> None:
             step_filters(ctx)
             step_rank(ctx)
             step_tools(ctx)
+            step_software_enumeration(ctx)
             step_plugins(ctx)
             step_scans(ctx)
             step_inventory(ctx)

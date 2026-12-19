@@ -29,7 +29,7 @@ from types import ModuleType
 from typing import Any
 
 #: Every per-plugin parser module, by module name.
-REGISTERED = ("service_detection", "deb_packages", "rpm_packages", "aws_instance_metadata", "installed_product")
+REGISTERED = ("service_detection", "deb_packages", "rpm_packages", "aws_instance_metadata", "installed_product", "software_enumeration")
 
 #: Plugins known to carry no package information, each with why (documented, not observed).
 NOT_APPLICABLE = {
@@ -107,12 +107,21 @@ class InstanceObservation:
 
 
 @dataclass(frozen=True)
+class LinesNotRead:
+    """How many lines of a package list the parser could not read (Q278a): counted on the run, never dropped silently."""
+
+    count: int
+
+
+@dataclass(frozen=True)
 class Parsed:
     state: str
     packages: list[PackageObservation] | None
     services: list[ServiceObservation]
     version: str | None
     instances: list[InstanceObservation] = field(default_factory=list)
+    #: Lines a line-counting parser could not read; None when the parser does not count lines (most do not).
+    lines_not_read: int | None = None
 
     def stored(self) -> list[dict[str, Any]] | None:
         """``package_observations`` as stored: a list when a parser ran, ``None`` otherwise."""
@@ -168,4 +177,5 @@ def parse(fields: dict[str, Any], cpe: str | None, family: str | None = None) ->
     packages = [o for o in found if isinstance(o, PackageObservation)]
     services = [o for o in found if isinstance(o, ServiceObservation)]
     instances = [o for o in found if isinstance(o, InstanceObservation)]
-    return Parsed(PARSED, packages, services, parser_id(module), instances)
+    counted = [o.count for o in found if isinstance(o, LinesNotRead)]
+    return Parsed(PARSED, packages, services, parser_id(module), instances, sum(counted) if counted else None)
