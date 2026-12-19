@@ -15,6 +15,7 @@ from tap_plugin.tenable.parsers import (
     PackageObservation,
     software_enumeration,
 )
+from tap_plugin.tenable.tests import test_collector_parsing
 from tap_plugin.tenable.tests.test_collector_findings import (  # noqa: F401 — fixtures
     Console,
     live,
@@ -22,9 +23,6 @@ from tap_plugin.tenable.tests.test_collector_findings import (  # noqa: F401 —
     record,
     run,
     secrets,
-)
-from tap_plugin.tenable.tests.test_collector_parsing import (
-    _with_plugin_routes,
 )
 
 PLUGIN = "22869"
@@ -215,7 +213,9 @@ def enumeration_route(monkeypatch):
     from tap_plugin.tenable.tests.test_collector_findings import Console as ConsoleClass
 
     monkeypatch.setattr(
-        ConsoleClass, "adapter", _with_plugin_routes(ConsoleClass.adapter, PLUGIN)
+        ConsoleClass,
+        "adapter",
+        test_collector_parsing._with_plugin_routes(ConsoleClass.adapter, PLUGIN),
     )
 
 
@@ -304,17 +304,21 @@ class TestCollected:
         from tap_plugin.tenable.collectors.tenable_collector import (
             collector as collector_module,
         )
-        from tap_plugin.tenable.tests.test_collector_parsing import (
-            DEB_OUTPUT,
-            USN,
-            package_console,
-        )
 
         monkeypatch.setattr(
-            Console, "adapter", _with_plugin_routes(Console.adapter, USN)
+            Console,
+            "adapter",
+            test_collector_parsing._with_plugin_routes(
+                Console.adapter, test_collector_parsing.USN
+            ),
         )
         monkeypatch.setattr(collector_module, "FREE_TEXT_CEILING_BYTES", 100)
-        last = run(monkeypatch, package_console(text=DEB_OUTPUT))
+        last = run(
+            monkeypatch,
+            test_collector_parsing.package_console(
+                text=test_collector_parsing.DEB_OUTPUT
+            ),
+        )
         assert TenableFinding.objects.get().parse_state == "parser_failed"
         assert last.counters["package_observations_over_ceiling"] == 1
         assert "package_lines_not_read" not in last.counters
