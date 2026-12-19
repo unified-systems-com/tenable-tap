@@ -7,8 +7,6 @@ import pathlib
 
 import pytest
 
-import tap_plugin.computing_core.models  # noqa: F401 — trigger model registration
-import tap_plugin.tenable.models  # noqa: F401
 from tap_plugin.computing_core.models import Package
 from tap_plugin.tenable import parsers
 from tap_plugin.tenable.models import TenableFinding
@@ -25,7 +23,9 @@ from tap_plugin.tenable.tests.test_collector_findings import (  # noqa: F401 —
     run,
     secrets,
 )
-from tap_plugin.tenable.tests.test_collector_parsing import _with_plugin_routes
+from tap_plugin.tenable.tests.test_collector_parsing import (
+    _with_plugin_routes,
+)
 
 PLUGIN = "22869"
 FIXTURE = pathlib.Path(__file__).parent / "fixtures" / "software_enumeration.txt"
