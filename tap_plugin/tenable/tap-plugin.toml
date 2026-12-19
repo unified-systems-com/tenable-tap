@@ -3,7 +3,7 @@ plugin_version = "0.3.23" # x-release-please-version
 # 0.7.1: the fleet floor (unified-systems-com/tap#1760). The boot schema requires the declared identity block (tap#1759,
 # req-tap-bake-identity-declared), CollectionContext takes a stated run= (tap#1737), and core's instance identity
 # (tap#1862: ctx.confirm_instance, the x-tap-instance marks and acknowledge_instance_id) is on the floor.
-requires_tap = ">=0.7.1"  # identity block, run=, confirm_instance (tap#1759, #1737, #1862); fleet floor (tap#1760)
+requires_tap = ">=0.9.0"  # identity block, run=, confirm_instance (tap#1759, #1737, #1862); fleet floor (tap#1760)
 slug = "tenable"
 name = "TAP Tenable"
 description = "Tenable Security Center's results, plugins, observed hosts and services, consoles, scanners, zones, repositories, scans, asset lists and risk rules, read from its REST API and held on the grid as Tenable returns them."
@@ -75,4 +75,4 @@ pages = "grift/pages.grift.json"
 [[boot.records]]
 name = "ci"
 description = "RESERVED NAME (req-boot-bootstrap-ci-record): the stack this plugin's own tests run in - depends_on closure + self, offline, credential-free. The consumer flips self to editable."
-sha256 = "aa3c13c41ccd5e78d4b362c0d6f3ed0b2a1c53b8bcf337512299c3ba25d8aa36"
+sha256 = "b4872b43f40cee05408487b6145e60b1978a83bc1be3d1a2c886ae6f3003eb91"
