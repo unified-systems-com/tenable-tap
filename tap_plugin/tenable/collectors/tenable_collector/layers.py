@@ -202,7 +202,16 @@ def partition(
                 if found is not None:
                     slots.append(found)
         if not slots:
-            raise LayerError(f"edge {edge['entity'].get('ref')!r} has no endpoint written by this run")
+            # Both ends named by key and held on the grid: an edge between two shared facts (a proven EC2 host's
+            # INSTALLS_PACKAGE to a package, Q279a) rides with the shared facts, so the run's findings never wait on it.
+            ends = {payload.get(f"{side}_key", {}).get("entity_type") for side in ("from", "to")}
+            if not ends <= REFERENCE_TYPES:
+                raise LayerError(f"edge {edge['entity'].get('ref')!r} has no endpoint written by this run")
+            slots.append((REFERENCE, None, 0))
+            if slots[0] not in batches:
+                batches[slots[0]] = Layer(REFERENCE)
+                ordered = sorted(batches, key=lambda slot: (ORDER.index(slot[0]), _repository_order(slot[1]), slot[2]))
+                rank = {slot: n for n, slot in enumerate(ordered)}
         home = max(slots, key=lambda slot: rank[slot])
         for side in ("from", "to"):
             ref = payload.get(f"{side}_ref")
@@ -224,6 +233,13 @@ def partition(
     for claim in claims:
         anchor = claim["anchor"]
         slot = by_key.get((anchor["entity_type"], tuple(sorted((k, str(v)) for k, v in anchor["key"].items()))))
+        if slot is None and claim.get("read") == "partial":
+            # A partial claim proposes no retirement, so an anchor the grid holds and this run did not write is fine:
+            # the claim rides with its edges, which must all be in one batch (Q279a).
+            ident = (anchor["entity_type"], tuple(sorted((k, str(v)) for k, v in anchor["key"].items())))
+            homes = landed_at.get((claim["edge_type"], claim["direction"], ident), set())
+            if len(homes) == 1:
+                slot = next(iter(homes))
         if slot is None:
             # A claim says the edges written for its anchor are all of them; one whose anchor this run did not write
             # has no batch it is true in, so it is refused rather than parked in whichever batch comes last.

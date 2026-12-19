@@ -6,8 +6,8 @@ The output is documented from public fixtures, not observed; the values here are
 import pathlib
 
 import pytest
-
 from tap_plugin.computing_core.models import Package
+
 from tap_plugin.tenable import parsers
 from tap_plugin.tenable.models import TenableFinding
 from tap_plugin.tenable.parsers import (
