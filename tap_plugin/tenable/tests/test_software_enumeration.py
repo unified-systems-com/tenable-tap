@@ -3,12 +3,11 @@
 The output is documented from public fixtures, not observed; the values here are synthetic.
 """
 
-# ruff: noqa: F811 — the imported fixtures are requested by name, which reads as a redefinition.
-
 import pathlib
 
 import pytest
-import tap_plugin.computing_core.models
+
+import tap_plugin.computing_core.models  # noqa: F401 — trigger model registration
 import tap_plugin.tenable.models  # noqa: F401
 from tap_plugin.computing_core.models import Package
 from tap_plugin.tenable import parsers
@@ -164,6 +163,12 @@ class TestTheParser:
             None,
         )
 
+    def test_text_before_the_banner_is_counted_not_skipped(self):
+        parsed = read(
+            "unexpected package line\n\n" + banner("Alpine Linux") + "musl-1.2.4-r2\n"
+        )
+        assert (len(parsed.packages), parsed.lines_not_read) == (1, 1)
+
     def test_an_empty_list_after_the_banner_is_an_observed_empty_result(self):
         parsed = read(banner("Debian Linux"))
         assert (parsed.state, parsed.packages, parsed.lines_not_read) == (
@@ -233,9 +238,10 @@ def enumeration_console(text):
 
 
 @pytest.mark.django_db
+@pytest.mark.usefixtures("secrets")
 class TestCollected:
     def test_each_package_lands_and_is_linked_and_the_unread_lines_are_counted(
-        self, secrets, monkeypatch
+        self, monkeypatch
     ):
         text = (
             banner("Ubuntu Linux")
@@ -258,21 +264,21 @@ class TestCollected:
         assert last.counters["package_lines_not_read"] == 1
 
     def test_the_counter_is_recorded_as_zero_when_every_line_was_read(
-        self, secrets, monkeypatch
+        self, monkeypatch
     ):
         last = run(
             monkeypatch, enumeration_console(banner("Alpine Linux") + "musl-1.2.4-r2\n")
         )
         assert last.counters["package_lines_not_read"] == 0
 
-    def test_no_counter_when_no_line_counting_parser_ran(self, secrets, monkeypatch):
+    def test_no_counter_when_no_line_counting_parser_ran(self, monkeypatch):
         console = Console()
         console.views["cumulative"] = [record()]
         last = run(monkeypatch, console)
         assert "package_lines_not_read" not in last.counters
 
     def test_observations_too_large_to_store_are_a_counted_failure_and_the_batch_lands(
-        self, secrets, monkeypatch
+        self, monkeypatch
     ):
         from tap_plugin.tenable.collectors.tenable_collector import (
             collector as collector_module,
@@ -291,7 +297,24 @@ class TestCollected:
             last.counters["package_observations_over_ceiling"] == 1
             and last.counters["parser_failed"] == 1
         )
-        assert (
-            not Package.objects.exists()
-            and "package_lines_not_read" not in last.counters
+        assert not Package.objects.exists()
+        assert last.counters["package_lines_not_read"] == 0
+
+    def test_the_ceiling_guard_covers_every_package_parser(self, monkeypatch):
+        from tap_plugin.tenable.collectors.tenable_collector import (
+            collector as collector_module,
         )
+        from tap_plugin.tenable.tests.test_collector_parsing import (
+            DEB_OUTPUT,
+            USN,
+            package_console,
+        )
+
+        monkeypatch.setattr(
+            Console, "adapter", _with_plugin_routes(Console.adapter, USN)
+        )
+        monkeypatch.setattr(collector_module, "FREE_TEXT_CEILING_BYTES", 100)
+        last = run(monkeypatch, package_console(text=DEB_OUTPUT))
+        assert TenableFinding.objects.get().parse_state == "parser_failed"
+        assert last.counters["package_observations_over_ceiling"] == 1
+        assert "package_lines_not_read" not in last.counters

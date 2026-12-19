@@ -1087,11 +1087,12 @@ class TenableCollector(CollectorBase):
             parsed = parsers.parse(fields, plugin.cpe if plugin else None, plugin.family if plugin else None)
             stored = parsed.stored()
             if stored is not None and len(json.dumps(stored).encode("utf-8")) > FREE_TEXT_CEILING_BYTES:
-                # A package list too large to store with its evidence (a full 22869 inventory of some 13,000 packages) would
-                # fail the finding's validation and refuse its host's batch. It is a counted parser failure instead, the raw
-                # text kept, so nothing is dropped quietly and the batch lands (Q278a).
+                # Observations too large to store with their evidence would fail the finding's validation and refuse its
+                # host's batch, whichever parser made them; a full 22869 inventory of some 13,000 packages is the one known
+                # to reach it. It is a counted parser failure instead, the raw text kept and the parser's line count kept,
+                # so nothing is dropped quietly and the batch lands (Q278a; AI review on #102).
                 out.observations_over_ceiling += 1
-                parsed = parsers.Parsed(parsers.PARSER_FAILED, None, [], parsed.version)
+                parsed = parsers.Parsed(parsers.PARSER_FAILED, None, [], parsed.version, lines_not_read=parsed.lines_not_read)
         fields.update(parse_state=parsed.state, parser_version=parsed.version, package_observations=parsed.stored())
         if parsed.lines_not_read is not None:
             out.package_lines_not_read = (out.package_lines_not_read or 0) + parsed.lines_not_read

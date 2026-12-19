@@ -21,7 +21,7 @@ name not listed there is ``parser_failed``, never a guess. The three line format
   ``dpkg -l`` header lines are not packages.
 - apk: ``name-version-r<N>``, one token per line.
 
-A line in none of these forms is counted, never dropped silently: the count is returned as ``LinesNotRead`` and the
+A line in none of these forms, or any text before the banner, is counted, never dropped silently: the count is returned as ``LinesNotRead`` and the
 collector sums it into the run report's ``package_lines_not_read`` counter. No limit on the number of packages.
 """
 
@@ -129,8 +129,10 @@ def parse(finding: dict[str, Any]) -> list[PackageObservation | LinesNotRead]:
     line_format, distro = OPERATING_SYSTEMS[os_name]
     ecosystem = ECOSYSTEMS[line_format]
     out: list[PackageObservation | LinesNotRead] = []
-    not_read = 0
-    for raw in text.splitlines()[start + 1 :]:
+    lines = text.splitlines()
+    # Any text before the banner is not a package line the parser read: counted, never skipped silently (AI review on #102).
+    not_read = sum(1 for line in lines[:start] if line.strip())
+    for raw in lines[start + 1 :]:
         line = raw.strip()
         if not line:
             continue
