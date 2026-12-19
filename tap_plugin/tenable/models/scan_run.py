@@ -48,6 +48,8 @@ COUNTER_NAMES = (
     "plugin_reads_over_ceiling",
     "plugin_replies_invalid",
     "unknown_format",
+    "package_lines_not_read",
+    "package_observations_over_ceiling",
 )
 
 _REPOSITORIES = {"type": ["array", "null"], "items": {"type": "string"}}

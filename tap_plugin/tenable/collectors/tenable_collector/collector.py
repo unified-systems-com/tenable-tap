@@ -27,6 +27,7 @@ Spec: specs/spec-tenable-v0.md (req-tenable-run-configuration, -run-report, -sca
 
 from __future__ import annotations
 
+import json
 import queue
 import threading
 import time
@@ -69,7 +70,7 @@ from tap_plugin.tenable.credential import (
     settings_from,
     settings_schema,
 )
-from tap_plugin.tenable.identity import KEY_MAX, UnkeyableError, fit_key, neutral_key, uniqueness_names
+from tap_plugin.tenable.identity import FREE_TEXT_CEILING_BYTES, KEY_MAX, UnkeyableError, fit_key, neutral_key, uniqueness_names
 from tap_plugin.tenable.models import TenableScanRun, TenableSecurityCenter
 from tap_plugin.tenable.models.scan_run import COUNTER_NAMES, WARNING_CODES
 from tap_plugin.tenable.transport import ADMIN, ReadFailed, SecurityCenterClient, TransportError
@@ -147,6 +148,11 @@ class _Instance:
     #: this run's results conflict. A host absent here keeps its stored id (req-tenable-observed-host-2, -neutral-8).
     host_instance: dict[str, str | None] = field(default_factory=dict)
     summary: str = ""
+    #: Package-list lines a line-counting parser could not read (Q278a), summed over the run; None when no such parser ran,
+    #: so "none unread" and "nothing counted" stay apart.
+    package_lines_not_read: int | None = None
+    #: Findings whose parsed observations were over the free-text ceiling, so recorded parser_failed (Q278a).
+    observations_over_ceiling: int = 0
     #: What the scopes are ended from, once the batches have been written (req-tenable-run-report-1, -2).
     console: Any = None
     in_scope: list[Any] = field(default_factory=list)
@@ -606,6 +612,11 @@ class TenableCollector(CollectorBase):
             )
         if out.foreign:
             counters["foreign_values_too_long"] = len(out.foreign)
+        if out.observations_over_ceiling:
+            counters["package_observations_over_ceiling"] = out.observations_over_ceiling
+        if out.package_lines_not_read is not None:
+            # Recorded whenever a line-counting parser ran, zero included: a line it cannot read is never dropped silently (Q278a).
+            counters["package_lines_not_read"] = out.package_lines_not_read
         for name, value in sorted(counters.items()):
             ctx.report.count(name, value)
         ctx.report.extension(SCOPE_DROPPED_EXTENSION, schema_version=SCOPE_DROPPED_VERSION, data=scope_dropped(applied, out))
@@ -1074,7 +1085,16 @@ class TenableCollector(CollectorBase):
             parsed = parsers.Parsed(parsers.PARSER_FAILED, None, [], None)
         else:
             parsed = parsers.parse(fields, plugin.cpe if plugin else None, plugin.family if plugin else None)
+            stored = parsed.stored()
+            if stored is not None and len(json.dumps(stored).encode("utf-8")) > FREE_TEXT_CEILING_BYTES:
+                # A package list too large to store with its evidence (a full 22869 inventory of some 13,000 packages) would
+                # fail the finding's validation and refuse its host's batch. It is a counted parser failure instead, the raw
+                # text kept, so nothing is dropped quietly and the batch lands (Q278a).
+                out.observations_over_ceiling += 1
+                parsed = parsers.Parsed(parsers.PARSER_FAILED, None, [], parsed.version)
         fields.update(parse_state=parsed.state, parser_version=parsed.version, package_observations=parsed.stored())
+        if parsed.lines_not_read is not None:
+            out.package_lines_not_read = (out.package_lines_not_read or 0) + parsed.lines_not_read
         linked = []
         edged: set[tuple[tuple[str, str], ...]] = set()
         for index, observation in enumerate(parsed.packages or []):
