@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.3.24](https://github.com/unified-systems-com/tenable-tap/compare/v0.3.23...v0.3.24) (2026-12-19)
+
+
+### Features
+
+* **collector:** INSTALLS_PACKAGE from a proven EC2 host, claimed partial (Q279a) ([e7a85a4](https://github.com/unified-systems-com/tenable-tap/commit/e7a85a414ae543bf3bad7faee727a7938b1e40d7))
+* **parsers:** read plugin 22869's full package list per host (Q278a) ([5882a22](https://github.com/unified-systems-com/tenable-tap/commit/5882a223d43b5aefa4f47628171663c477086923))
+* read plugin 22869's full package list per host (Q278a) ([ef86ef3](https://github.com/unified-systems-com/tenable-tap/commit/ef86ef3f5ac92b22bbe019a043fd3d7bb5d9f1db))
+
+
+### Bug Fixes
+
+* **parsers:** count pre-banner text, keep the line count past the ceiling ([84bdc0a](https://github.com/unified-systems-com/tenable-tap/commit/84bdc0ac5e596d3c79b4152ee1ab47c99ea0e887))
+* **tests:** import form Codacy accepts in the 22869 tests ([0596e5b](https://github.com/unified-systems-com/tenable-tap/commit/0596e5bd2dbaff75c59750c316d0a5985d8660e7))
+* **tests:** import the parsing helpers as a module (Codacy I001) ([4b863d9](https://github.com/unified-systems-com/tenable-tap/commit/4b863d9626de348e27a1ef6329cea921e439fc98))
+
 ## [0.3.23](https://github.com/unified-systems-com/tenable-tap/compare/v0.3.22...v0.3.23) (2026-12-16)
 
 
