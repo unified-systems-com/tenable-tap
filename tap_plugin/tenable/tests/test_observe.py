@@ -663,3 +663,49 @@ def test_one_address_on_the_page_leaves_the_list_forms_not_reached(secrets, home
     assert verdicts["ip-filter-cidr"] == observe.SETTLED
     assert verdicts["ip-filter-list"] == verdicts["ip-filter-not"] == observe.NOT_REACHED
     assert all(op == "=" and value != BOTH for op, value in sent)
+
+
+ENUMERATION_BANNER = "Here is the list of packages installed on the remote {} system :\n\n"
+
+
+def _enumeration_console(*texts):
+    """A console whose plugin 22869 results carry the given outputs; every other read as ``instance()`` answers it."""
+    adapter = instance()
+    original = adapter.routes[("POST", "/rest/analysis")]
+
+    def answering(request):
+        query = request.body["query"]
+        asked = {f["filterName"]: f["value"] for f in query["filters"]}
+        if query["tool"] == "vulndetails" and asked.get("pluginID") == "22869":
+            return _page([finding("22869", pluginText=f"<plugin_output>{text}</plugin_output>") for text in texts])
+        return original(request)
+
+    adapter.routes[("POST", "/rest/analysis")] = answering
+    return adapter
+
+
+@pytest.mark.spec("req-tenable-parsers-11")
+def test_documented_software_enumeration_output_settles_each_format_and_prints_no_package(secrets, home):
+    adapter = _enumeration_console(
+        ENUMERATION_BANNER.format("Red Hat Linux") + "  zlib-1.2.11-25.el8.x86_64|(none)|Thu 01 Feb 2024 10:00:00 AM UTC|Red Hat, Inc.\n",
+        ENUMERATION_BANNER.format("Ubuntu Linux") + "ii   acl  2.3.2-1build1.1  arm64  access control list\n",
+    )
+    report, run_dir = observe_run(secrets, home, adapter)
+    verdicts = {e["id"]: e["verdict"] for e in json.loads((run_dir / "shapes.json").read_text())["ledger"]}
+    assert (verdicts["swenum-banner"], verdicts["swenum-os-names"], verdicts["swenum-rpm-lines"], verdicts["swenum-dpkg-lines"]) == (observe.SETTLED,) * 4
+    assert verdicts["swenum-apk-lines"] == observe.NOT_REACHED
+    for value in ("zlib", "acl", "Red Hat Linux", "Ubuntu Linux"):
+        assert value not in report
+
+
+@pytest.mark.spec("req-tenable-parsers-11")
+def test_an_unread_line_or_an_unknown_os_contradicts_the_claim(secrets, home):
+    adapter = _enumeration_console(
+        ENUMERATION_BANNER.format("Alpine Linux") + "musl-1.2.4-r2\nmusl 1.2.4\n",
+        ENUMERATION_BANNER.format("Some Other OS") + "thing\n",
+        "no banner at all\n",
+    )
+    _report, run_dir = observe_run(secrets, home, adapter)
+    verdicts = {e["id"]: e["verdict"] for e in json.loads((run_dir / "shapes.json").read_text())["ledger"]}
+    assert (verdicts["swenum-banner"], verdicts["swenum-os-names"], verdicts["swenum-apk-lines"]) == (observe.CONTRADICTED,) * 3
+    assert verdicts["swenum-rpm-lines"] == verdicts["swenum-dpkg-lines"] == observe.NOT_REACHED

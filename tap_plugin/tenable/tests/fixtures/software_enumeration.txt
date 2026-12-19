@@ -1,0 +1,9 @@
+# fixture-evidence: documented (plugin 22869's shape from public example files and parsers: openctemio/ctis PR 112 testdata/importers/nessus/inventory.nessus, tofchaliss/themis PR 216 testdata/nessus/inventory.input.nessus, LimberDuck/nfa-plugin-software-enumeration; package names are common distribution packages, values synthetic); not recorded from an instance
+<plugin_output>
+Here is the list of packages installed on the remote Red Hat Linux system :
+
+  zlib-1.2.11-25.el8.x86_64|(none)|Thu 01 Feb 2024 10:00:00 AM UTC|Red Hat, Inc.
+  openssl-libs-1.1.1k-12.el8_9.x86_64|1|Thu 01 Feb 2024 10:00:00 AM UTC|Red Hat, Inc.
+  tzdata-2024a-1.el8.noarch|(none) Thu 01 Feb 2024 10:00:00 AM UTC|Red Hat, Inc.|Red Hat, Inc. <https://bugzilla.redhat.com/bugzilla>
+  gpg-pubkey-fd431d51-4ae0493b|(none)|Thu 01 Feb 2024 10:00:00 AM UTC|(none)
+</plugin_output>
