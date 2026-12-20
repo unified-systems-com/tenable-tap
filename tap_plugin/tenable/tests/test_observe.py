@@ -709,3 +709,4 @@ def test_an_unread_line_or_an_unknown_os_contradicts_the_claim(secrets, home):
     verdicts = {e["id"]: e["verdict"] for e in json.loads((run_dir / "shapes.json").read_text())["ledger"]}
     assert (verdicts["swenum-banner"], verdicts["swenum-os-names"], verdicts["swenum-apk-lines"]) == (observe.CONTRADICTED,) * 3
     assert verdicts["swenum-rpm-lines"] == verdicts["swenum-dpkg-lines"] == observe.NOT_REACHED
+

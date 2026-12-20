@@ -659,6 +659,10 @@ def step_inventory(ctx: Context) -> None:
 
 #: The ledger entries the software enumeration step settles, each with the line format it checks (None: not a line format).
 SOFTWARE_ENUMERATION_ENTRIES = {"swenum-banner": None, "swenum-os-names": None, "swenum-rpm-lines": "rpm", "swenum-dpkg-lines": "dpkg", "swenum-apk-lines": "apk"}
+#: The entries that settle each banner name added after the first four, each confirmation rule, and the empty-list sentence.
+SOFTWARE_ENUMERATION_OS_ENTRIES = tuple(sorted(set(software_enumeration.OS_ENTRIES.values())))
+SOFTWARE_ENUMERATION_CONFIRM_ENTRIES = tuple(sorted(software_enumeration.CONFIRM_ENTRIES.values()))
+SOFTWARE_ENUMERATION_EMPTY_ENTRY = "swenum-empty-list"
 
 
 def step_software_enumeration(ctx: Context) -> None:
@@ -676,7 +680,7 @@ def step_software_enumeration(ctx: Context) -> None:
             if isinstance(text, str) and text:
                 shapes.append(software_enumeration.classify(parsers.unwrap(text)))
     if not shapes:
-        for name in SOFTWARE_ENUMERATION_ENTRIES:
+        for name in (*SOFTWARE_ENUMERATION_ENTRIES, *SOFTWARE_ENUMERATION_OS_ENTRIES, *SOFTWARE_ENUMERATION_CONFIRM_ENTRIES, SOFTWARE_ENUMERATION_EMPTY_ENTRY):
             mark(ctx, name, NOT_REACHED, "no 22869 result with output in the first page of any readable repository")
         return
     bannered = [s for s in shapes if s["banner"]]
@@ -696,6 +700,27 @@ def step_software_enumeration(ctx: Context) -> None:
         unread = sum(s["lines_not_read"] for s in of_format)
         packages = sum(s["packages"] for s in of_format)
         mark(ctx, name, SETTLED if unread == 0 else CONTRADICTED, f"{len(of_format)} output(s), {packages} package(s), {unread} line(s) not read")
+    _mark_software_enumeration_names(ctx, known, shapes)
+
+
+def _mark_software_enumeration_names(ctx: Context, known: list[dict[str, Any]], shapes: list[dict[str, Any]]) -> None:
+    """The added banner names, the confirmation rules and the empty-list sentence (tenable-tap#105): counts only."""
+    for entry in SOFTWARE_ENUMERATION_OS_ENTRIES:
+        named = [s for s in known if s.get("os_entry") == entry]
+        if not named:
+            mark(ctx, entry, NOT_REACHED, "no output with this banner name")
+            continue
+        unread = sum(s["lines_not_read"] for s in named)
+        mark(ctx, entry, SETTLED if unread == 0 else CONTRADICTED, f"{len(named)} output(s), {unread} line(s) not read; the distribution is settled only by comparing one host's os-release ID")
+    for entry in SOFTWARE_ENUMERATION_CONFIRM_ENTRIES:
+        named = [s for s in known if s.get("confirm_entry") == entry and s["packages"]]
+        if not named:
+            mark(ctx, entry, NOT_REACHED, "no non-empty output with this banner name")
+            continue
+        unconfirmed = sum(1 for s in named if not s["confirmed"])
+        mark(ctx, entry, SETTLED if unconfirmed == 0 else CONTRADICTED, f"{unconfirmed} of {len(named)} list(s) not confirmed; each is another distribution sharing the name, or a contradiction an operator checks by os-release")
+    empties = sum(1 for s in shapes if s.get("empty"))
+    mark(ctx, SOFTWARE_ENUMERATION_EMPTY_ENTRY, SETTLED if empties else NOT_REACHED, f"{empties} empty list(s)")
 
 
 def account_for_every_operation(ctx: Context) -> None:

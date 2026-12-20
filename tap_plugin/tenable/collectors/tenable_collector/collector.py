@@ -160,6 +160,8 @@ class _Instance:
     package_lines_not_read: int | None = None
     #: Findings whose parsed observations were over the free-text ceiling, so recorded parser_failed (Q278a).
     observations_over_ceiling: int = 0
+    #: Distribution-package observations whose distribution nothing proved, so stored with no key (tenable-tap#105).
+    packages_without_distro: int = 0
     #: What the scopes are ended from, once the batches have been written (req-tenable-run-report-1, -2).
     console: Any = None
     in_scope: list[Any] = field(default_factory=list)
@@ -621,6 +623,8 @@ class TenableCollector(CollectorBase):
             counters["foreign_values_too_long"] = len(out.foreign)
         if out.observations_over_ceiling:
             counters["package_observations_over_ceiling"] = out.observations_over_ceiling
+        if out.packages_without_distro:
+            counters["packages_without_distro"] = out.packages_without_distro
         if out.package_lines_not_read is not None:
             # Recorded whenever a line-counting parser ran, zero included: a line it cannot read is never dropped silently (Q278a).
             counters["package_lines_not_read"] = out.package_lines_not_read
@@ -1110,7 +1114,12 @@ class TenableCollector(CollectorBase):
             out.package_lines_not_read = (out.package_lines_not_read or 0) + parsed.lines_not_read
         linked = []
         edged: set[tuple[tuple[str, str], ...]] = set()
+        from tap_plugin.computing_core.package_identity import DISTRO_PURL_TYPES
+
         for index, observation in enumerate(parsed.packages or []):
+            if observation.distro is None and observation.ecosystem in DISTRO_PURL_TYPES:
+                # Read and stored, never keyed: a banner name more than one distribution prints, unconfirmed (tenable-tap#105).
+                out.packages_without_distro += 1
             key = observation.package_key(out.foreign)
             if key is None:
                 continue
