@@ -42,15 +42,17 @@ import re
 from typing import Any
 
 from tap_plugin.tenable.parsers import (
+    DistroDecision,
     LinesNotRead,
     PackageObservation,
     ParseError,
     deb_packages,
     rpm_packages,
 )
+from tap_plugin.tenable.parsers import _os_identity as os_identity
 
 PLUGIN_IDS = ("22869",)
-PARSER_VERSION = "2"
+PARSER_VERSION = "3"
 
 RPM, DPKG, APK = "rpm", "dpkg", "apk"
 
@@ -155,7 +157,7 @@ _DPKG = re.compile(
     r"^(?P<status>[a-zA-Z]{2,3})\s+(?P<name>\S+)\s+(?P<version>\S+)\s+(?P<arch>\S+)(?:\s+.*)?$"
 )
 _DPKG_HEADER = re.compile(r"^(?:Desired=|\|[ /]|\|\|/|\+\+\+-)")
-_APK = re.compile(r"^(?P<name>\S+)-(?P<version>[0-9][^\s-]*)-(?P<release>r\d+)$")
+_APK = re.compile(r"^(?P<name>[^\s/]+)-(?P<version>[0-9][^\s-]*)-(?P<release>r\d+)$")
 
 
 def empty_list(text: str) -> str | None:
@@ -219,34 +221,80 @@ def _apk(line: str) -> tuple[str, str, bool] | None:
     )
 
 
-def parse(finding: dict[str, Any]) -> list[PackageObservation | LinesNotRead]:
+#: Each line format's reader, in the order a tie is reported.
+_READERS = {RPM: _rpm, DPKG: _dpkg, APK: _apk}
+
+
+def detect(lines: list[str], named: str | None = None) -> str | None:
+    """The line format that reads the most of these lines; None when none reads any or two read as many.
+
+    The format is the lines' own: rpm lines are pipe-separated with an epoch field, dpkg lines carry ``dpkg -l``'s status
+    and columns, apk lines are one ``name-version-r<N>`` token, and no line reads as two of them in practice. ``named`` is
+    the format the banner's known OS name declares: it settles only a list no format reads (every line is then counted
+    as not read) or a tie it is part of, never overrides a clear reading. A line the chosen format does not read is
+    counted, as always.
+    """
+    counts = {fmt: sum(1 for line in lines if reader(line) is not None) for fmt, reader in _READERS.items()}
+    best = max(counts.values())
+    winners = [fmt for fmt, count in counts.items() if count == best]
+    if best and len(winners) == 1:
+        return winners[0]
+    return named if named in winners else None
+
+
+def _carries_tag(read: list[tuple[str, str, bool, str]], tag: str) -> bool:
+    """Some package's release names the distribution's own build tag (``el8_9``, ``amzn2023``, ``fc40``)."""
+    for _name, version, _u, _l in read:
+        parts = version.rsplit("-", 1)[-1].split(".")
+        if any(part.startswith(tag) and part[len(tag) : len(tag) + 1].isdigit() for part in parts):
+            return True
+    return False
+
+
+def _decide(
+    host_os: dict[str, Any] | None, banner_distro: str | None, line_format: str, read: list[tuple[str, str, bool, str]]
+) -> tuple[str | None, DistroDecision]:
+    """The list's distribution and where it came from (tenable-tap#101).
+
+    The host's authoritative OS reading is the authority; the banner and the release tags only cross-check it, and each
+    that disagrees is named. Lines of another ecosystem than the host's distribution key nothing. With no authoritative
+    reading, the banner's confirmed distribution is the declared fallback (owner ruling Q285 a), counted apart.
+    """
+    if host_os and host_os.get("os_id"):
+        os_id = host_os["os_id"]
+        known = os_identity.distributions().get(os_id)
+        if known is None or known.ecosystem != ECOSYSTEMS[line_format]:
+            return None, DistroDecision("none", ("ecosystem",))
+        disagreements: list[str] = []
+        if banner_distro is not None and banner_distro != os_id:
+            disagreements.append("banner")
+        if known.release_tag and line_format == RPM and read and not _carries_tag(read, known.release_tag):
+            disagreements.append("release_tag")
+        return os_id, DistroDecision("host_os", tuple(disagreements))
+    if banner_distro is not None:
+        return banner_distro, DistroDecision("banner")
+    return None, DistroDecision("none")
+
+
+def parse(finding: dict[str, Any]) -> list[PackageObservation | LinesNotRead | DistroDecision]:
     text = finding["plugin_text"]
     if empty_list(text) is not None:
         # Observed empty, whatever the OS: there is nothing to key (tenable-tap#105).
         return [LinesNotRead(0)]
     start, os_name = banner(text)
-    if os_name not in OPERATING_SYSTEMS:
-        raise ParseError(
-            "the banner names an operating system whose package list this parser does not read"
-        )
-    line_format, named = OPERATING_SYSTEMS[os_name]
-    distro: str | None = named
-    ecosystem = ECOSYSTEMS[line_format]
-    read: list[tuple[str, str, bool, str]] = []
     lines = text.splitlines()
+    body = [line.strip() for line in lines[start + 1 :] if line.strip()]
     # Any text before the banner is not a package line the parser read: counted, never skipped silently (AI review on #102).
     not_read = sum(1 for line in lines[:start] if line.strip())
-    for raw in lines[start + 1 :]:
-        line = raw.strip()
-        if not line:
-            continue
-        parts = (
-            _rpm(line)
-            if line_format == RPM
-            else _dpkg(line)
-            if line_format == DPKG
-            else _apk(line)
-        )
+    if not body:
+        return [LinesNotRead(not_read)]
+    named = OPERATING_SYSTEMS.get(os_name)
+    line_format = detect(body, named[0] if named else None)
+    if line_format is None:
+        raise ParseError("no line format reads the list's lines unambiguously")
+    read: list[tuple[str, str, bool, str]] = []
+    for line in body:
+        parts = _READERS[line_format](line)
         if parts is None:
             not_read += 1
             continue
@@ -254,43 +302,51 @@ def parse(finding: dict[str, Any]) -> list[PackageObservation | LinesNotRead]:
             continue
         name, version, unambiguous = parts
         read.append((name, version, unambiguous, line))
+    # The banner's distribution: only a name the table holds, for the format the lines are, and confirmed by the list where
+    # the name is printed for more than one distribution.
+    banner_distro = named[1] if named is not None and named[0] == line_format else None
     confirm = CONFIRMED_BY.get(os_name)
-    if confirm is not None and not confirm([(name, version) for name, version, _u, _l in read]):
-        # A name more than one distribution prints, not confirmed by the list: read, stored, never keyed.
-        distro = None
-    out: list[PackageObservation | LinesNotRead] = [
+    if banner_distro is not None and confirm is not None and not confirm([(name, version) for name, version, _u, _l in read]):
+        banner_distro = None
+    distro, decision = _decide(finding.get("host_os"), banner_distro, line_format, read)
+    ecosystem = ECOSYSTEMS[line_format]
+    out: list[PackageObservation | LinesNotRead | DistroDecision] = [
         PackageObservation(ecosystem, None, name, version, None, None, line, unambiguous, distro)
         for name, version, unambiguous, line in read
     ]
     out.append(LinesNotRead(not_read))
+    out.append(decision)
     return out
 
 
-def classify(text: str) -> dict[str, Any]:
-    """What the observation command reports about one output: the format, counts and whether the OS name is known; no value."""
+def classify(text: str, host_os: dict[str, Any] | None = None) -> dict[str, Any]:
+    """What the observation command reports about one output: the format, counts, whether the OS name is known, and how the
+    distribution was decided given ``host_os``; no value."""
     empty_os = empty_list(text)
     if empty_os is not None:
-        known = empty_os in OPERATING_SYSTEMS
-        return {"banner": True, "empty": True, "os_known": known, "format": OPERATING_SYSTEMS[empty_os][0] if known else None, "os_entry": OS_ENTRIES.get(empty_os), "confirm_entry": None, "packages": 0, "lines_not_read": 0}
+        return {"banner": True, "empty": True, "os_known": empty_os in OPERATING_SYSTEMS, "format": None, "os_entry": OS_ENTRIES.get(empty_os), "confirm_entry": None, "packages": 0, "lines_not_read": 0, "decision": None}
     try:
-        _start, os_name = banner(text)
+        start, os_name = banner(text)
     except ParseError:
         return {"banner": False}
-    if os_name not in OPERATING_SYSTEMS:
-        return {"banner": True, "empty": False, "os_known": False}
-    found = parse({"plugin_text": text})
+    body = [line.strip() for line in text.splitlines()[start + 1 :] if line.strip()]
+    shape: dict[str, Any] = {"banner": True, "empty": False, "os_known": os_name in OPERATING_SYSTEMS, "os_entry": OS_ENTRIES.get(os_name), "confirm_entry": CONFIRM_ENTRIES.get(os_name)}
+    try:
+        found = parse({"plugin_text": text, "host_os": host_os})
+    except ParseError:
+        return {**shape, "format": None, "packages": 0, "lines_not_read": 0, "confirmed": False, "banner_distro": None, "decision": None}
     observed = [o for o in found if isinstance(o, PackageObservation)]
-    unread = sum(o.count for o in found if isinstance(o, LinesNotRead))
+    decisions = [o for o in found if isinstance(o, DistroDecision)]
+    alone = [o for o in parse({"plugin_text": text}) if isinstance(o, PackageObservation)] if host_os else observed
     return {
-        "banner": True,
-        "empty": False,
-        "os_known": True,
-        "format": OPERATING_SYSTEMS[os_name][0],
-        "os_entry": OS_ENTRIES.get(os_name),
-        "confirm_entry": CONFIRM_ENTRIES.get(os_name),
-        "confirmed": bool(observed) and all(o.distro is not None for o in observed),
+        **shape,
+        "format": detect(body, OPERATING_SYSTEMS[os_name][0] if os_name in OPERATING_SYSTEMS else None) if body else "empty",
         "packages": len(observed),
-        "lines_not_read": unread,
+        "lines_not_read": sum(o.count for o in found if isinstance(o, LinesNotRead)),
+        # What the banner alone keys: the fallback's distribution, so the ledger can hold it against the host's OS.
+        "banner_distro": alone[0].distro if alone else None,
+        "confirmed": bool(alone) and all(o.distro is not None for o in alone),
+        "decision": decisions[0] if decisions else None,
     }
 
 
@@ -301,6 +357,8 @@ def match_shape(text: str) -> str:
         return "software enumeration: an empty package list"
     if not shape["banner"]:
         return "no match: no single package list banner"
-    if not shape["os_known"]:
-        return "no match: an operating system this parser does not read"
+    if shape["format"] is None:
+        return "no match: no line format reads the list"
+    if shape["format"] == "empty":
+        return "software enumeration: a banner with no package lines"
     return f"software enumeration ({shape['format']}): {shape['packages']} package(s), {shape['lines_not_read']} line(s) not read"

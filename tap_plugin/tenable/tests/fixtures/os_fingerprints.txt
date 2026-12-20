@@ -1,0 +1,22 @@
+# fixture-evidence: documented (plugin 209654's shape from public Nessus CSV exports and Tenable's plugin page; values synthetic); not recorded from an instance
+<plugin_output>
+Following OS Fingerprints were found
+
+Remote operating system : Linux Kernel 5.15 on Ubuntu 22.04 (jammy)
+Confidence level : 100
+Method : LinuxDistribution
+Type : general-purpose
+Fingerprint : unknown
+
+Remote operating system : Linux Kernel 5.15
+Linux Kernel 6.1
+Confidence level : 65
+Method : SinFP
+Type : general-purpose
+Fingerprint : SinFP:
+   P1:B10113:F0x12:W64240:O0204ffff:M1460:
+   P2:B10113:F0x12:W65160:O0204ffff0402080affffffff4445414401030307:M1460:
+
+Following fingerprints could not be used to determine OS :
+ SSH:SSH-2.0-OpenSSH_8.9p1
+</plugin_output>

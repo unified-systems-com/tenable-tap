@@ -39,7 +39,7 @@ COMPLIANCE = "tenable__tenable_compliance_result"
 NEUTRAL = "compliance_core__compliance_finding"
 HOST = "tenable__tenable_observed_host"
 PROGRAM = "tenable__tenable_observed_program"
-REFERENCE_TYPES = frozenset({"tenable__tenable_plugin", "compliance_core__compliance_vulnerability", "computing_core__package", "computing_core__host", "computing_core__ip_address", "computing_core__port"})
+REFERENCE_TYPES = frozenset({"tenable__tenable_plugin", "compliance_core__compliance_vulnerability", "computing_core__package", "computing_core__operating_system", "computing_core__host", "computing_core__ip_address", "computing_core__port"})
 
 #: Refs the collector gives a repository's resolution: stored findings it resolves, and its neutral findings.
 _RESOLUTION_REF = re.compile(r":(?:resolved:[^:]+|neutral|neutral-resolved):(?P<repository>[^:]+):\d+$")

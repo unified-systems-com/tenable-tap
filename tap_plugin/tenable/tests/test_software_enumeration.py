@@ -11,6 +11,7 @@ from tap_plugin.computing_core.models import Package
 from tap_plugin.tenable import parsers
 from tap_plugin.tenable.models import TenableFinding
 from tap_plugin.tenable.parsers import (
+    DistroDecision,
     LinesNotRead,
     PackageObservation,
     software_enumeration,
@@ -58,7 +59,7 @@ class TestTheParser:
         parsed = read(FIXTURE.read_text().partition("\n")[2])
         assert (parsed.state, parsed.version, parsed.lines_not_read) == (
             "parsed",
-            "software_enumeration/2",
+            "software_enumeration/3",
             0,
         )
         assert keys(parsed) == [
@@ -145,13 +146,11 @@ class TestTheParser:
             "zlib-1.2.11-25.el8|(none)\n",
             banner("Red Hat Linux") + banner("Red Hat Linux"),
             banner("Mac OS X") + "Safari 17.0\n",
-            banner("Some Unknown Linux") + "zlib-1.2.11-25.el8|(none)\n",
         ],
         ids=[
             "no banner",
             "two banners",
             "an OS it does not read",
-            "an unknown OS name",
         ],
     )
     def test_output_it_cannot_place_fails_the_finding(self, text):
@@ -311,8 +310,8 @@ class TestTheParser:
             == "software enumeration (rpm): 4 package(s), 0 line(s) not read"
         )
         assert (
-            software_enumeration.match_shape(banner("Mac OS X"))
-            == "no match: an operating system this parser does not read"
+            software_enumeration.match_shape(banner("Mac OS X") + "Safari 17.0\n")
+            == "no match: no line format reads the list"
         )
         assert (
             software_enumeration.match_shape("nothing")
@@ -323,7 +322,11 @@ class TestTheParser:
         found = software_enumeration.parse(
             {"plugin_text": banner("Alpine Linux") + "musl-1.2.4-r2\n"}
         )
-        assert [type(o) for o in found] == [PackageObservation, LinesNotRead]
+        assert [type(o) for o in found] == [
+            PackageObservation,
+            LinesNotRead,
+            DistroDecision,
+        ]
 
 
 @pytest.fixture(autouse=True)
@@ -369,7 +372,7 @@ class TestCollected:
         row = TenableFinding.objects.get()
         assert (row.parse_state, row.parser_version, len(row.package_observations)) == (
             "parsed",
-            "software_enumeration/2",
+            "software_enumeration/3",
             2,
         )
         assert sorted(
@@ -442,7 +445,7 @@ class TestCollected:
         assert (row.parse_state, row.package_observations, row.parser_version) == (
             "parser_failed",
             None,
-            "software_enumeration/2",
+            "software_enumeration/3",
         )
         assert (
             last.counters["package_observations_over_ceiling"] == 1

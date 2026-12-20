@@ -50,6 +50,7 @@ from tap_cares.exceptions import InvalidSecretRegistryKeyError, SecretNotFoundEr
 from tap_cares.secrets.models import SecretRef
 from tap_cares.secrets.registry import resolve_secret, secret_registry
 from tap_plugin.tenable import contract, parsers
+from tap_plugin.tenable.parsers import _os_identity as os_identity
 from tap_plugin.tenable.parsers import software_enumeration
 from tap_plugin.tenable import foreign as foreign_module
 from tap_plugin.tenable import probe as probe_module
@@ -78,6 +79,9 @@ from tap_plugin.tenable.transport import ADMIN, ReadFailed, SecurityCenterClient
 
 #: The shared host's installed-software edge, written from a proven EC2 host (Q279a).
 INSTALLS_PACKAGE = "INSTALLS_PACKAGE__computing_core"
+#: The shared host's operating system and the edge to it, written from a proven EC2 host (tenable-tap#101, Q285 b).
+OPERATING_SYSTEM = "computing_core__operating_system"
+RUNS_OPERATING_SYSTEM = "RUNS_OPERATING_SYSTEM__computing_core"
 
 # Report call-site tokens, minted with scripts/log-site-id.
 _SITE_RUN_STARTED = "e712"
@@ -162,6 +166,19 @@ class _Instance:
     observations_over_ceiling: int = 0
     #: Distribution-package observations whose distribution nothing proved, so stored with no key (tenable-tap#105).
     packages_without_distro: int = 0
+    #: Package lists by where their distribution came from (host_os, banner, none), and those a cross-check disagreed
+    #: with (tenable-tap#101).
+    package_list_sources: Counter[str] = field(default_factory=Counter)
+    package_distro_disagreements: int = 0
+    #: Each observed host's operating system as its authoritative OS reading names it, this run's or stored.
+    host_os: dict[str, dict[str, Any]] = field(default_factory=dict)
+    #: Hosts whose current OS readings named two different operating systems, so none (tenable-tap#101).
+    os_conflicts: int = 0
+    #: Proven hosts whose OS reading names no VERSION_ID, so no operating_system node is written for them.
+    os_version_unread: int = 0
+    #: Operating systems this run named, by key, and whether the grid held each; and the (instance id, key) edges sent.
+    systems: dict[tuple[tuple[str, str], ...], bool] = field(default_factory=dict)
+    runs_os: set[tuple[str, tuple[tuple[str, str], ...]]] = field(default_factory=set)
     #: What the scopes are ended from, once the batches have been written (req-tenable-run-report-1, -2).
     console: Any = None
     in_scope: list[Any] = field(default_factory=list)
@@ -625,6 +642,14 @@ class TenableCollector(CollectorBase):
             counters["package_observations_over_ceiling"] = out.observations_over_ceiling
         if out.packages_without_distro:
             counters["packages_without_distro"] = out.packages_without_distro
+        for source, count in sorted(out.package_list_sources.items()):
+            counters[f"package_lists_distro_from_{source}"] = count
+        if out.package_distro_disagreements:
+            counters["package_distro_disagreements"] = out.package_distro_disagreements
+        if out.os_conflicts:
+            counters["os_identification_conflicts"] = out.os_conflicts
+        if out.os_version_unread:
+            counters["os_version_unread"] = out.os_version_unread
         if out.package_lines_not_read is not None:
             # Recorded whenever a line-counting parser ran, zero included: a line it cannot read is never dropped silently (Q278a).
             counters["package_lines_not_read"] = out.package_lines_not_read
@@ -1011,6 +1036,8 @@ class TenableCollector(CollectorBase):
                     out.edges.append(inventory.edge_to_key(f"{host_ref}:repo", "RECORDED_IN_REPOSITORY__tenable", host_ref, "tenable__tenable_repository", {"instance_key": instance_key, "repository_id": repository.id}))
                     self._observed_at(host_ref, keyed.host_fields, instance_key, out)
         current: list[tuple[str, dict[str, Any], list[dict[str, str]]]] = []
+        # Each host's operating system before any package list is keyed: a list takes its distribution from it (#101).
+        host_os = self._host_os(seen, plugins, hosts, instance_key, out)
         proven: dict[str, set[str]] = {}
         #: Each observed host's packages from a current, parsed full package list (plugin 22869), for INSTALLS_PACKAGE.
         inventories: dict[str, list[dict[str, str]]] = {}
@@ -1020,7 +1047,7 @@ class TenableCollector(CollectorBase):
             ref = f"{tag}:{kind}:{repository.id}:{number}"
             linked: list[dict[str, str]] = []
             if entity_type == results.FINDING:
-                linked = self._parse(fields, plugins.get(fields["plugin_id"]), ref, hosts, instance_key, tag, out, proven)
+                linked = self._parse(fields, plugins.get(fields["plugin_id"]), ref, hosts, instance_key, tag, out, proven, host_os.get(fields["host_key"]))
                 if fields["plugin_id"] in software_enumeration.PLUGIN_IDS and fields["state"] == "current" and fields["parse_state"] == parsers.PARSED:
                     inventories.setdefault(fields["host_key"], []).extend(linked)
             counters[fields["parse_state"]] = counters.get(fields["parse_state"], 0) + 1
@@ -1036,6 +1063,7 @@ class TenableCollector(CollectorBase):
                 current.append((ref, fields, linked))
         self._track_hosts(proven, hosts, instance_key, out, counters)
         self._installs(inventories, instance_key, out)
+        self._runs_os(host_os, instance_key, out)
         if unkeyable:
             counters["entries_not_stored"] = counters.get("entries_not_stored", 0) + unkeyable
         # One list is the repository's list. Several in one read mean identity is changing under this run: nothing is
@@ -1087,7 +1115,16 @@ class TenableCollector(CollectorBase):
         self._resolve_neutral(stored_findings, seen, open_, cves_of, applied, instance_key, tag, repository.id, out, hosts)
 
     def _parse(
-        self, fields: dict[str, Any], plugin: results.PluginSeen | None, ref: str, hosts: dict[str, str], instance_key: str, tag: str, out: _Instance, proven: dict[str, set[str]] | None = None
+        self,
+        fields: dict[str, Any],
+        plugin: results.PluginSeen | None,
+        ref: str,
+        hosts: dict[str, str],
+        instance_key: str,
+        tag: str,
+        out: _Instance,
+        proven: dict[str, set[str]] | None = None,
+        host_os: dict[str, Any] | None = None,
     ) -> list[dict[str, str]]:
         """Parse one finding, link the packages its parser vouches for, and write the program it names.
 
@@ -1100,7 +1137,7 @@ class TenableCollector(CollectorBase):
             # A cut output is a prefix: nothing parsed from it is vouched for, so no package, program or claim (-10).
             parsed = parsers.Parsed(parsers.PARSER_FAILED, None, [], None)
         else:
-            parsed = parsers.parse(fields, plugin.cpe if plugin else None, plugin.family if plugin else None)
+            parsed = parsers.parse(fields, plugin.cpe if plugin else None, plugin.family if plugin else None, host_os)
             stored = parsed.stored()
             if stored is not None and len(json.dumps(stored).encode("utf-8")) > FREE_TEXT_CEILING_BYTES:
                 # Observations too large to store with their evidence would fail the finding's validation and refuse its
@@ -1112,6 +1149,10 @@ class TenableCollector(CollectorBase):
         fields.update(parse_state=parsed.state, parser_version=parsed.version, package_observations=parsed.stored())
         if parsed.lines_not_read is not None:
             out.package_lines_not_read = (out.package_lines_not_read or 0) + parsed.lines_not_read
+        if parsed.state == parsers.PARSED and parsed.distro is not None:
+            out.package_list_sources[parsed.distro.source] += 1
+            if parsed.distro.disagreements:
+                out.package_distro_disagreements += 1
         linked = []
         edged: set[tuple[tuple[str, str], ...]] = set()
         from tap_plugin.computing_core.package_identity import DISTRO_PURL_TYPES
@@ -1291,6 +1332,82 @@ class TenableCollector(CollectorBase):
                 wrote = True
             if wrote and not any(c["edge_type"] == INSTALLS_PACKAGE and c["anchor"]["key"] == host for c in out.claims):
                 out.claims.append({"edge_type": INSTALLS_PACKAGE, "anchor": {"entity_type": store.HOST, "key": host}, "direction": "outbound", "read": "partial"})
+
+    @staticmethod
+    def _host_os(seen: dict[tuple[str, str], dict[str, Any]], plugins: dict[str, Any], hosts: dict[str, str], instance_key: str, out: _Instance) -> dict[str, dict[str, Any]]:
+        """``{observed host_key: {os_id, version_id, source}}``: each host's operating system as its authoritative OS reading
+        names it (tenable-tap#101, ``_os_identity``).
+
+        This read's current 11936 and 209654 results are parsed first, so a package list read later in the same read
+        already knows its host. A host this read gives an authoritative reading keeps it in ``os_id``, ``os_version_id``
+        and ``os_identified_by``; a host whose readings name two different operating systems is counted and has them
+        cleared, never left on contradicted evidence; a host this read gives no authoritative reading keeps what it stores,
+        as the EC2 id does (``observed_instance_ids``).
+        """
+        readings: dict[str, list[Any]] = {}
+        for (entity_type, _key), fields in seen.items():
+            if entity_type != results.FINDING or fields["plugin_id"] not in os_identity.OS_PLUGIN_IDS or fields["state"] != "current":
+                continue
+            if "plugin_text" in fields.get("truncated_fields", ()):
+                continue
+            plugin = plugins.get(fields["plugin_id"])
+            readings.setdefault(fields["host_key"], []).extend(parsers.parse(fields, plugin.cpe if plugin else None, plugin.family if plugin else None).systems)
+        by_ref = {node["entity"].get("ref"): node for node in out.nodes if node["entity"]["entity_type"] == results.HOST}
+        decided: dict[str, dict[str, Any] | None] = {}
+        for host_key, found in sorted(readings.items()):
+            choice = os_identity.choose(found)
+            if choice.conflict:
+                out.os_conflicts += 1
+                decided[host_key] = None
+            elif choice.chosen is not None:
+                decided[host_key] = os_identity.as_host_os(choice.chosen)
+            else:
+                continue
+            node = by_ref[hosts[host_key]]["node"]
+            chosen = decided[host_key]
+            node["os_id"] = chosen["os_id"] if chosen else None
+            node["os_version_id"] = chosen["version_id"] if chosen else None
+            node["os_identified_by"] = chosen["source"] if chosen else None
+        stored = store.observed_os(instance_key, set(hosts) - set(decided))
+        host_os = {**stored, **{host_key: chosen for host_key, chosen in decided.items() if chosen is not None}}
+        out.host_os.update(host_os)
+        return host_os
+
+    @staticmethod
+    def _runs_os(host_os: dict[str, dict[str, Any]], instance_key: str, out: _Instance) -> None:
+        """``RUNS_OPERATING_SYSTEM__computing_core`` from each proven EC2 host to the operating system its reading names
+        (tenable-tap#101, Q285 b).
+
+        As ``INSTALLS_PACKAGE``: only a host linked to its computing_core host by an EC2 instance id gains it, and the claim
+        is always partial, so Tenable never retires an operating system another writer, or an earlier reading, linked
+        (unified-systems-com/tap#907). The node is keyed ``(os_id, version_id, "")``: the reading reports no build, and
+        these are point releases. A reading that names no ``VERSION_ID`` writes nothing and is counted, never keyed with an
+        invented version: computing_core's reserved unknown version needs a release this plugin's core floor cannot load.
+        """
+        if not host_os:
+            return
+        for host_key, instance_id in sorted(TenableCollector._ec2_ids(set(host_os), instance_key, out).items()):
+            reading = host_os[host_key]
+            if not reading.get("version_id"):
+                out.os_version_unread += 1
+                continue
+            key = {"os_id": reading["os_id"], "version_id": reading["version_id"], "build_id": ""}
+            ident = tuple(sorted(key.items()))
+            if ident not in out.systems:
+                out.systems[ident] = store.exists(OPERATING_SYSTEM, key)
+                if not out.systems[ident]:
+                    dims = dict(_model(OPERATING_SYSTEM).DEFAULT_DIMENSIONS)
+                    out.nodes.append(inventory.envelope(f"os:{reading['os_id']}:{reading['version_id']}", OPERATING_SYSTEM, reading["os_id"], dict(key), dims))
+            if (instance_id, ident) in out.runs_os:
+                continue
+            out.runs_os.add((instance_id, ident))
+            host = {store.HOST_TYPE_ENTRY: store.AWS_EC2, "stable_id": instance_id}
+            out.edges.append({
+                "entity": {"ref": f"ec2-host:{instance_id}:runs-os:{len(out.runs_os)}", "entity_type": "edge", "name": RUNS_OPERATING_SYSTEM, "dimensions": {}},
+                "edge": {"from_key": {"entity_type": store.HOST, "key": host}, "to_key": {"entity_type": OPERATING_SYSTEM, "key": key}, "edge_type": RUNS_OPERATING_SYSTEM, "properties": {}},
+            })
+            if not any(c["edge_type"] == RUNS_OPERATING_SYSTEM and c["anchor"]["key"] == host for c in out.claims):
+                out.claims.append({"edge_type": RUNS_OPERATING_SYSTEM, "anchor": {"entity_type": store.HOST, "key": host}, "direction": "outbound", "read": "partial"})
 
     def _resolve_neutral(
         self,
