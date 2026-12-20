@@ -199,6 +199,10 @@ class TestTheParser:
                 None,
             ),
             ("redhat-release-notes-8.9-1.el8.noarch|(none)\n", None),
+            (
+                "redhat-release-8.5-0.8.el8.x86_64|(none)\ncentos-linux-release-8.5-1.2111.el8.noarch|(none)\n",
+                None,
+            ),
         ],
         ids=[
             "rhel 9",
@@ -209,6 +213,7 @@ class TestTheParser:
             "fedora's release package",
             "a variant of oracle's release package",
             "a package only named like red hat's",
+            "centos 8's release package",
         ],
     )
     def test_red_hat_linux_keys_rhel_only_when_the_list_confirms_it(

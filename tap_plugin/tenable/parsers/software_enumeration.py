@@ -90,6 +90,7 @@ _NOT_RHEL_RELEASES = (
     "fedora-release",
     "sl-release",
     "centos-release",
+    "centos-linux-release",
     "centos-stream-release",
     "rocky-release",
     "almalinux-release",
