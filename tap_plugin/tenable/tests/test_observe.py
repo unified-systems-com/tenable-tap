@@ -709,3 +709,20 @@ def test_an_unread_line_or_an_unknown_os_contradicts_the_claim(secrets, home):
     verdicts = {e["id"]: e["verdict"] for e in json.loads((run_dir / "shapes.json").read_text())["ledger"]}
     assert (verdicts["swenum-banner"], verdicts["swenum-os-names"], verdicts["swenum-apk-lines"]) == (observe.CONTRADICTED,) * 3
     assert verdicts["swenum-rpm-lines"] == verdicts["swenum-dpkg-lines"] == observe.NOT_REACHED
+
+
+@pytest.mark.spec("req-tenable-observe-5")
+def test_main_without_secrets_reads_the_root_from_the_environment(secrets, monkeypatch):
+    # The command-line path: no ``secrets=`` argument, so the root comes from core's resolver (tenable-tap#106).
+    monkeypatch.setenv("TAP_SECRETS_ROOT", str(secrets))
+    stdout = io.StringIO()
+    assert observe.main(["--list"], stdout=stdout) == 0
+    assert "sc-one" in stdout.getvalue()
+
+
+@pytest.mark.spec("req-tenable-observe-5")
+def test_main_without_secrets_or_a_root_refuses(monkeypatch):
+    monkeypatch.delenv("TAP_SECRETS_ROOT", raising=False)
+    stdout = io.StringIO()
+    assert observe.main(["--list"], stdout=stdout) == 2
+    assert stdout.getvalue().startswith("refused: TAP_SECRETS_ROOT is not set")

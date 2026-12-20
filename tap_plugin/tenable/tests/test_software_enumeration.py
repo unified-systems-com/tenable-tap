@@ -58,13 +58,14 @@ class TestTheParser:
         parsed = read(FIXTURE.read_text().partition("\n")[2])
         assert (parsed.state, parsed.version, parsed.lines_not_read) == (
             "parsed",
-            "software_enumeration/1",
+            "software_enumeration/2",
             0,
         )
         assert keys(parsed) == [
             ("rpm", "rhel", "zlib", "1.2.11-25.el8", True),
             ("rpm", "rhel", "openssl-libs", "1.1.1k-12.el8_9", True),
             ("rpm", "rhel", "tzdata", "2024a-1.el8", True),
+            ("rpm", "rhel", "redhat-release", "8.9-0.1.el8", True),
         ]
         assert (
             parsed.packages[1].evidence
@@ -161,6 +162,123 @@ class TestTheParser:
             None,
         )
 
+    @pytest.mark.parametrize(
+        ("os_name", "distro"),
+        [
+            ("Amazon Linux", "amzn"),
+            ("Amazon Linux AMI", "amzn"),
+            ("CentOS Linux", "centos"),
+            ("Rocky Linux", "rocky"),
+            ("Alma Linux", "almalinux"),
+            ("VMware PhotonOS", "photon"),
+            ("EulerOS", "euleros"),
+        ],
+    )
+    def test_each_added_rpm_name_keys_its_distribution(self, os_name, distro):
+        parsed = read(
+            banner(os_name)
+            + "bash-5.2.15-1.amzn2023.0.2.x86_64|(none) Thu 01 Feb 2024 10:00:00 AM UTC|Amazon Linux|Amazon Linux\n"
+        )
+        assert parsed.state == "parsed" and parsed.lines_not_read == 0
+        assert keys(parsed) == [("rpm", distro, "bash", "5.2.15-1.amzn2023.0.2", True)]
+
+    @pytest.mark.parametrize(
+        ("release_lines", "distro"),
+        [
+            ("redhat-release-9.4-0.5.el9.x86_64|(none)\n", "rhel"),
+            ("redhat-release-server-7.9-6.el7_9.x86_64|(none)\n", "rhel"),
+            ("", None),
+            ("redhat-release-39-1.fc39.noarch|(none)\n", None),
+            (
+                "redhat-release-server-7.9-6.0.1.el7_9.x86_64|(none)\noraclelinux-release-7.9-1.0.9.el7.x86_64|(none)\n",
+                None,
+            ),
+            ("fedora-release-39-36.noarch|(none)\n", None),
+            (
+                "redhat-release-8.9-0.1.el8.x86_64|(none)\noraclelinux-release-el8-1.0-35.el8.x86_64|(none)\n",
+                None,
+            ),
+            ("redhat-release-notes-8.9-1.el8.noarch|(none)\n", None),
+            (
+                "redhat-release-8.5-0.8.el8.x86_64|(none)\ncentos-linux-release-8.5-1.2111.el8.noarch|(none)\n",
+                None,
+            ),
+        ],
+        ids=[
+            "rhel 9",
+            "rhel 7 variant",
+            "no release package",
+            "a fedora tag",
+            "oracle's release package",
+            "fedora's release package",
+            "a variant of oracle's release package",
+            "a package only named like red hat's",
+            "centos 8's release package",
+        ],
+    )
+    def test_red_hat_linux_keys_rhel_only_when_the_list_confirms_it(
+        self, release_lines, distro
+    ):
+        parsed = read(
+            banner("Red Hat Linux")
+            + "zlib-1.2.11-25.el8.x86_64|(none)\n"
+            + release_lines
+        )
+        assert parsed.state == "parsed" and parsed.lines_not_read == 0
+        assert {p.distro for p in parsed.packages} == {distro}
+        assert all(
+            (p.package_key() is None) == (distro is None) for p in parsed.packages
+        )
+
+    @pytest.mark.parametrize(
+        ("base_files", "distro"),
+        [
+            ("12.4+deb12u7", "debian"),
+            ("13.8", "debian"),
+            ("13ubuntu10.1", None),
+            ("1:2024.4.1", None),
+            (None, None),
+        ],
+    )
+    def test_debian_linux_keys_debian_only_when_base_files_confirms_it(
+        self, base_files, distro
+    ):
+        lines = "ii   acl  2.3.1-3  amd64  access control list\n"
+        if base_files:
+            lines += f"ii   base-files  {base_files}  amd64  Debian base system\n"
+        parsed = read(banner("Debian Linux") + lines)
+        assert parsed.state == "parsed"
+        assert {p.distro for p in parsed.packages} == {distro}
+
+    @pytest.mark.parametrize("os_name", ["Red Hat Linux", "Some Unknown Linux"])
+    def test_the_empty_list_sentence_is_an_observed_empty_result(self, os_name):
+        parsed = read(
+            f"\nThere are no packages installed on the remote {os_name} system.\n"
+        )
+        assert (parsed.state, parsed.packages, parsed.lines_not_read) == (
+            "parsed",
+            [],
+            0,
+        )
+        assert (
+            software_enumeration.match_shape(
+                f"There are no packages installed on the remote {os_name} system."
+            )
+            == "software enumeration: an empty package list"
+        )
+
+    def test_the_empty_sentence_without_its_full_stop_is_not_an_empty_list(self):
+        parsed = read(
+            "There are no packages installed on the remote Red Hat Linux system\n"
+        )
+        assert parsed.state == "parser_failed"
+
+    def test_the_empty_sentence_beside_other_text_is_not_an_empty_list(self):
+        parsed = read(
+            "There are no packages installed on the remote Red Hat Linux system.\nzlib-1.2.11-25.el8|(none)\n"
+        )
+        assert parsed.state == "parser_failed"
+
     def test_text_before_the_banner_is_counted_not_skipped(self):
         parsed = read(
             "unexpected package line\n\n" + banner("Alpine Linux") + "musl-1.2.4-r2\n"
@@ -190,7 +308,7 @@ class TestTheParser:
         body = FIXTURE.read_text().partition("\n")[2]
         assert (
             software_enumeration.match_shape(parsers.unwrap(body))
-            == "software enumeration (rpm): 3 package(s), 0 line(s) not read"
+            == "software enumeration (rpm): 4 package(s), 0 line(s) not read"
         )
         assert (
             software_enumeration.match_shape(banner("Mac OS X"))
@@ -251,7 +369,7 @@ class TestCollected:
         row = TenableFinding.objects.get()
         assert (row.parse_state, row.parser_version, len(row.package_observations)) == (
             "parsed",
-            "software_enumeration/1",
+            "software_enumeration/2",
             2,
         )
         assert sorted(
@@ -262,6 +380,39 @@ class TestCollected:
         ]
         assert live("FOUND_IN_PACKAGE__tenable").count() == 2
         assert last.counters["package_lines_not_read"] == 1
+
+    def test_an_unconfirmed_shared_name_stores_its_packages_unkeyed_and_counts_them(
+        self, monkeypatch
+    ):
+        last = run(
+            monkeypatch,
+            enumeration_console(
+                banner("Red Hat Linux")
+                + "zlib-1.2.11-25.el8.x86_64|(none)\noraclelinux-release-8.9-1.0.4.el8.x86_64|(none)\n"
+            ),
+        )
+        row = TenableFinding.objects.get()
+        assert (row.parse_state, len(row.package_observations)) == ("parsed", 2)
+        assert not Package.objects.exists()
+        assert not live("FOUND_IN_PACKAGE__tenable").exists()
+        assert last.counters["packages_without_distro"] == 2
+
+    def test_output_not_wrapped_in_plugin_output_is_read_the_same(self, monkeypatch):
+        console = enumeration_console("")
+        console.views["cumulative"] = [
+            record(
+                plugin=PLUGIN,
+                port="0",
+                pluginText=banner("Amazon Linux")
+                + "bash-5.2.15-1.amzn2023.0.2.x86_64|(none) Thu 01 Feb 2024 10:00:00 AM UTC|Amazon Linux|Amazon Linux\n",
+            )
+        ]
+        last = run(monkeypatch, console)
+        assert TenableFinding.objects.get().parse_state == "parsed"
+        assert [(p.distro, p.name) for p in Package.objects.all()] == [
+            ("amzn", "bash")
+        ]
+        assert "packages_without_distro" not in last.counters
 
     def test_the_counter_is_recorded_as_zero_when_every_line_was_read(
         self, monkeypatch
@@ -291,7 +442,7 @@ class TestCollected:
         assert (row.parse_state, row.package_observations, row.parser_version) == (
             "parser_failed",
             None,
-            "software_enumeration/1",
+            "software_enumeration/2",
         )
         assert (
             last.counters["package_observations_over_ceiling"] == 1
