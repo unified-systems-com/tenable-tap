@@ -879,9 +879,14 @@ def main(argv: list[str] | None = None, *, stdout: TextIO | None = None, out_roo
     args = parser.parse_args(argv)
     stdout = stdout or sys.stdout
     if secrets is None:
-        from tap import secrets_root
+        from tap.secrets_root import resolve
 
-        secrets = Path(secrets_root())
+        resolved = resolve()
+        if resolved is None:
+            # No default root is assumed: the operator names it (tenable-tap#106).
+            stdout.write("refused: TAP_SECRETS_ROOT is not set; nothing was read or sent\n")
+            return 2
+        secrets = Path(resolved)
     credentials, errors = discover(secrets)
     for error in errors:
         stdout.write(f"unusable: {safe(error)}\n")
