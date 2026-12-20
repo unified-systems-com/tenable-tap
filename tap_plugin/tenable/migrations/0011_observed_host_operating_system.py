@@ -42,11 +42,11 @@ def _fields(model_name):
 
 
 class Migration(migrations.Migration):
-    dependencies = [
+    dependencies = [  # noqa: RUF012 — Django's own migration attribute
         ("tenable", "0010_plugin_cisa_known_exploited"),
     ]
 
-    operations = [
+    operations = [  # noqa: RUF012 — Django's own migration attribute
         *_fields("historicaltenableobservedhost"),
         *_fields("tenableobservedhost"),
         migrations.RunPython(forwards, migrations.RunPython.noop),

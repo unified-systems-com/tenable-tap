@@ -102,6 +102,7 @@ class TestTheReadings:
             reading("Amazon Linux 2") + reading("Ubuntu 22.04"),
             "Remote operating system : Amazon Linux 2\n\nConfidence level : 100\nMethod : uname\n",
             "nothing here",
+            reading("Amazon Linux 2", confidence="101"),
         ],
         ids=[
             "no confidence",
@@ -110,6 +111,7 @@ class TestTheReadings:
             "two readings",
             "a blank line inside",
             "no reading",
+            "a confidence above 100",
         ],
     )
     def test_an_11936_output_it_cannot_read_fails_the_finding(self, text):

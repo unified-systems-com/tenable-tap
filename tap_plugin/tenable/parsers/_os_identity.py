@@ -72,7 +72,10 @@ def read_block(lines: list[str], start: int) -> tuple[list[str], int, str, int]:
     method = METHOD.match(lines[index + 1]) if index + 1 < len(lines) else None
     if method is None or not method.group(1).strip():
         raise ParseError("no method after the confidence")
-    return names, int(confidence.group(1)), method.group(1).strip(), index + 2
+    value = int(confidence.group(1))
+    if value > AUTHORITATIVE_CONFIDENCE:
+        raise ParseError("a confidence above 100")
+    return names, value, method.group(1).strip(), index + 2
 
 
 @dataclass(frozen=True)

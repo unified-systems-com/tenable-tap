@@ -4,12 +4,22 @@ from typing import Any, ClassVar
 
 from django.core.exceptions import ValidationError
 from django.db import models
-
 from tap_grid.event_time import NO_EVENT_TIME
 
 from ..identity import UnkeyableError, host_key
 from ._base import TenableNode
-from ._schemas import ARRAY_OR_NULL, EC2_INSTANCE_ID_OR_NULL, HOST_FACT_STR_OR_NULL, KEY_STR, OBJECT_OR_NULL, OS_RELEASE_ID_OR_NULL, SHA256_HEX, STR, STR_OR_NULL, validated
+from ._schemas import (
+    ARRAY_OR_NULL,
+    EC2_INSTANCE_ID_OR_NULL,
+    HOST_FACT_STR_OR_NULL,
+    KEY_STR,
+    OBJECT_OR_NULL,
+    OS_RELEASE_ID_OR_NULL,
+    SHA256_HEX,
+    STR,
+    STR_OR_NULL,
+    validated,
+)
 
 _REPORTED = ("host_uuid", "agent_uuid", "ip", "ips", "dns_name", "netbios_name", "mac_address", "operating_system")
 
