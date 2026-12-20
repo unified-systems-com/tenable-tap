@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.3.25](https://github.com/unified-systems-com/tenable-tap/compare/v0.3.24...v0.3.25) (2026-12-20)
+
+
+### Bug Fixes
+
+* 22869 reads Amazon Linux, confirms shared banner names; observe CLI secrets root ([db17b59](https://github.com/unified-systems-com/tenable-tap/commit/db17b5985d1366e69b1d2bf35dd2473a9c599f6d))
+* **observe:** resolve the secrets root through tap.secrets_root.resolve ([ed2d750](https://github.com/unified-systems-com/tenable-tap/commit/ed2d7502f14334742548a7d31a4ac39ce6811c99))
+* **parsers:** 22869 confirmation without backtracking regexes; review round 1 ([9d46c63](https://github.com/unified-systems-com/tenable-tap/commit/9d46c631d75a31251b4a2b29ad4e5d3836f24ddb))
+* **parsers:** 22869 reads Amazon Linux and confirms shared banner names ([e01e15a](https://github.com/unified-systems-com/tenable-tap/commit/e01e15adf42ed00fdea609c2922737a0f59bd538))
+* **parsers:** CentOS 8 release package blocks rhel; review round 2 ([7d41ed5](https://github.com/unified-systems-com/tenable-tap/commit/7d41ed5afda4076c4f958848edb5b09ae4c21428))
+
 ## [0.3.24](https://github.com/unified-systems-com/tenable-tap/compare/v0.3.23...v0.3.24) (2026-12-19)
 
 
