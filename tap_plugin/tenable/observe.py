@@ -44,6 +44,7 @@ from tap_plugin.tenable import probe as probe_module
 from tap_plugin.tenable.credential import Credential, SettingsError, discover, settings_from
 from tap_plugin.tenable.identity import HOST_UNIQUENESS_COLUMNS
 from tap_plugin.tenable.parsers import software_enumeration
+from tap_plugin.tenable.parsers import _os_identity as os_identity
 from tap_plugin.tenable.transport import ADMIN, ALLOWLIST, ReadFailed, Reply, SecurityCenterClient
 
 LEDGER_PATH = Path(__file__).resolve().parent / "observe_assumptions.json"
@@ -663,22 +664,58 @@ SOFTWARE_ENUMERATION_ENTRIES = {"swenum-banner": None, "swenum-os-names": None, 
 SOFTWARE_ENUMERATION_OS_ENTRIES = tuple(sorted(set(software_enumeration.OS_ENTRIES.values())))
 SOFTWARE_ENUMERATION_CONFIRM_ENTRIES = tuple(sorted(software_enumeration.CONFIRM_ENTRIES.values()))
 SOFTWARE_ENUMERATION_EMPTY_ENTRY = "swenum-empty-list"
+CONFIRM_RHEL, CONFIRM_DEBIAN = software_enumeration.CONFIRM_ENTRIES["Red Hat Linux"], software_enumeration.CONFIRM_ENTRIES["Debian Linux"]
+
+
+#: The ledger entries the OS identification readings settle (tenable-tap#101).
+OS_IDENTIFICATION_ENTRIES = ("osid-11936-shape", "osid-209654-shape", "osid-names", "osid-authoritative-methods")
+
+
+def _host_of(record: dict[str, Any]) -> tuple[str, ...]:
+    """Which host a record is about, within its repository, for joining one host's results here: never printed."""
+    return tuple(str(record.get(name) or "") for name in ("hostUUID", "uuid", "ip", "dnsName"))
+
+
+def _plugin_page(ctx: Context, repo: Any, plugin_id: str, label: str) -> list[tuple[tuple[str, ...], str]]:
+    """``(host, unwrapped output)`` for the first page of one plugin's current results in one repository."""
+    assert ctx.probe is not None
+    body = analysis.body("vulndetails", "cumulative", start=0, end=PAGE, filters=[repo_filter(repo.id), analysis.flt("pluginID", plugin_id)], version=ctx.probe.version)
+    reply, _ = query(ctx, f"{label} repo {repo.id}", body)
+    return [(_host_of(r), parsers.unwrap(r["pluginText"])) for r in results_of(reply) if isinstance(r.get("pluginText"), str) and r["pluginText"]]
 
 
 def step_software_enumeration(ctx: Context) -> None:
-    """Plugin 22869's output against the parser's documented formats (req-tenable-parsers-11): counts only, never a package or OS name."""
+    """Plugin 22869's output against the parser's documented formats (req-tenable-parsers-11), and each host's OS readings
+    (plugins 11936 and 209654, tenable-tap#101) against theirs and against the banner: counts only, never a package, an OS
+    name or a host."""
     assert ctx.probe is not None
     scoped = scoped_repository_ids(ctx)
     shapes: list[dict[str, Any]] = []
+    #: Per OS plugin: outputs read, outputs that failed to parse; names that mapped to no os-release ID; and the 22869
+    #: hosts with and without an authoritative reading.
+    os_counts = {"11936": [0, 0], "209654": [0, 0]}
+    unmapped = authoritative_hosts = unidentified_hosts = 0
     for repo in ctx.probe.repositories:
         if repo.treatment != "read" or (scoped is not None and repo.id not in scoped):
             continue
-        body = analysis.body("vulndetails", "cumulative", start=0, end=PAGE, filters=[repo_filter(repo.id), analysis.flt("pluginID", software_enumeration.PLUGIN_IDS[0])], version=ctx.probe.version)
-        reply, _ = query(ctx, f"software enumeration repo {repo.id}", body)
-        for record in results_of(reply):
-            text = record.get("pluginText")
-            if isinstance(text, str) and text:
-                shapes.append(software_enumeration.classify(parsers.unwrap(text)))
+        readings: dict[tuple[str, ...], list[Any]] = {}
+        for plugin_id, label in (("11936", "os identification"), ("209654", "os fingerprints")):
+            for host, text in _plugin_page(ctx, repo, plugin_id, label):
+                parsed = parsers.parse({"plugin_id": plugin_id, "plugin_text": text}, None, None)
+                os_counts[plugin_id][0] += 1
+                if parsed.state != parsers.PARSED:
+                    os_counts[plugin_id][1] += 1
+                    continue
+                unmapped += sum(1 for o in parsed.systems if len(o.names) == 1 and o.os_id is None)
+                readings.setdefault(host, []).extend(parsed.systems)
+        for host, text in _plugin_page(ctx, repo, software_enumeration.PLUGIN_IDS[0], "software enumeration"):
+            chosen = os_identity.choose(readings.get(host, [])).chosen
+            authoritative_hosts += chosen is not None
+            unidentified_hosts += chosen is None
+            shape = software_enumeration.classify(text, os_identity.as_host_os(chosen))
+            shape["host_os_id"] = chosen.os_id if chosen is not None else None
+            shapes.append(shape)
+    _mark_os_identification(ctx, os_counts, unmapped, authoritative_hosts, unidentified_hosts)
     if not shapes:
         for name in (*SOFTWARE_ENUMERATION_ENTRIES, *SOFTWARE_ENUMERATION_OS_ENTRIES, *SOFTWARE_ENUMERATION_CONFIRM_ENTRIES, SOFTWARE_ENUMERATION_EMPTY_ENTRY):
             mark(ctx, name, NOT_REACHED, "no 22869 result with output in the first page of any readable repository")
@@ -687,13 +724,13 @@ def step_software_enumeration(ctx: Context) -> None:
     mark(ctx, "swenum-banner", SETTLED if len(bannered) == len(shapes) else CONTRADICTED, f"{len(shapes) - len(bannered)} of {len(shapes)} outputs without exactly one banner")
     known = [s for s in bannered if s["os_known"]]
     if bannered:
-        mark(ctx, "swenum-os-names", SETTLED if len(known) == len(bannered) else CONTRADICTED, f"{len(bannered) - len(known)} of {len(bannered)} banners name an operating system the parser does not read")
+        mark(ctx, "swenum-os-names", SETTLED if len(known) == len(bannered) else CONTRADICTED, f"{len(bannered) - len(known)} of {len(bannered)} banners name an operating system the table does not hold")
     else:
         mark(ctx, "swenum-os-names", NOT_REACHED, "no output carried a banner")
     for name, line_format in SOFTWARE_ENUMERATION_ENTRIES.items():
         if line_format is None:
             continue
-        of_format = [s for s in known if s["format"] == line_format]
+        of_format = [s for s in bannered if s.get("format") == line_format]
         if not of_format:
             mark(ctx, name, NOT_REACHED, f"no {line_format} output")
             continue
@@ -703,22 +740,54 @@ def step_software_enumeration(ctx: Context) -> None:
     _mark_software_enumeration_names(ctx, known, shapes)
 
 
+def _mark_os_identification(ctx: Context, os_counts: dict[str, list[int]], unmapped: int, authoritative: int, unidentified: int) -> None:
+    """The OS readings' shapes, their names and whether the hosts with a package list carry an authoritative one."""
+    for plugin_id, entry in (("11936", "osid-11936-shape"), ("209654", "osid-209654-shape")):
+        read, failed = os_counts[plugin_id]
+        if not read:
+            mark(ctx, entry, NOT_REACHED, f"no {plugin_id} result with output in the first page of any readable repository")
+        else:
+            mark(ctx, entry, SETTLED if failed == 0 else CONTRADICTED, f"{failed} of {read} output(s) did not read")
+    read = sum(r for r, _f in os_counts.values())
+    if read:
+        mark(ctx, "osid-names", SETTLED if unmapped == 0 else CONTRADICTED, f"{unmapped} single name(s) mapped to no os-release ID")
+    else:
+        mark(ctx, "osid-names", NOT_REACHED, "no OS reading was read")
+    if authoritative + unidentified:
+        mark(ctx, "osid-authoritative-methods", SETTLED if unidentified == 0 else CONTRADICTED, f"{unidentified} of {authoritative + unidentified} host(s) with a package list have no authoritative OS reading")
+    else:
+        mark(ctx, "osid-authoritative-methods", NOT_REACHED, "no 22869 result to hold against")
+
+
 def _mark_software_enumeration_names(ctx: Context, known: list[dict[str, Any]], shapes: list[dict[str, Any]]) -> None:
-    """The added banner names, the confirmation rules and the empty-list sentence (tenable-tap#105): counts only."""
+    """The added banner names, the confirmation rules and the empty-list sentence (tenable-tap#105), each held against the
+    host's own authoritative OS reading where it has one (tenable-tap#101): counts only.
+
+    A banner entry settles only when its lines read and every list whose host has an authoritative reading names that
+    host's distribution; with no such host it is not reached, whatever its lines did. A confirmation rule settles only
+    when, for every list whose host has a reading, it confirmed exactly when the host is that distribution.
+    """
     for entry in SOFTWARE_ENUMERATION_OS_ENTRIES:
-        named = [s for s in known if s.get("os_entry") == entry]
+        named = [s for s in known if s.get("os_entry") == entry and not s.get("empty")]
+        unread = sum(s["lines_not_read"] for s in named)
+        compared = [s for s in named if s.get("host_os_id") and s.get("banner_distro")]
+        disagree = sum(1 for s in compared if s["banner_distro"] != s["host_os_id"])
         if not named:
             mark(ctx, entry, NOT_REACHED, "no output with this banner name")
-            continue
-        unread = sum(s["lines_not_read"] for s in named)
-        mark(ctx, entry, SETTLED if unread == 0 else CONTRADICTED, f"{len(named)} output(s), {unread} line(s) not read; the distribution is settled only by comparing one host's os-release ID")
-    for entry in SOFTWARE_ENUMERATION_CONFIRM_ENTRIES:
+        elif unread or disagree:
+            mark(ctx, entry, CONTRADICTED, f"{len(named)} output(s), {unread} line(s) not read, {disagree} of {len(compared)} named another distribution than the host's OS reading")
+        elif not compared:
+            mark(ctx, entry, NOT_REACHED, f"{len(named)} output(s) read, but no host had an authoritative OS reading to hold the name against")
+        else:
+            mark(ctx, entry, SETTLED, f"{len(compared)} output(s) named the host's own distribution")
+    for entry, os_id in ((CONFIRM_RHEL, "rhel"), (CONFIRM_DEBIAN, "debian")):
         named = [s for s in known if s.get("confirm_entry") == entry and s["packages"]]
-        if not named:
-            mark(ctx, entry, NOT_REACHED, "no non-empty output with this banner name")
-            continue
-        unconfirmed = sum(1 for s in named if not s["confirmed"])
-        mark(ctx, entry, SETTLED if unconfirmed == 0 else CONTRADICTED, f"{unconfirmed} of {len(named)} list(s) not confirmed; each is another distribution sharing the name, or a contradiction an operator checks by os-release")
+        compared = [s for s in named if s.get("host_os_id")]
+        wrong = sum(1 for s in compared if s["confirmed"] != (s["host_os_id"] == os_id))
+        if not compared:
+            mark(ctx, entry, NOT_REACHED, f"{len(named)} non-empty output(s) with this banner name, none on a host with an authoritative OS reading")
+        else:
+            mark(ctx, entry, SETTLED if wrong == 0 else CONTRADICTED, f"{wrong} of {len(compared)} list(s) confirmed when the host is another distribution, or not when it is this one")
     empties = sum(1 for s in shapes if s.get("empty"))
     mark(ctx, SOFTWARE_ENUMERATION_EMPTY_ENTRY, SETTLED if empties else NOT_REACHED, f"{empties} empty list(s)")
 

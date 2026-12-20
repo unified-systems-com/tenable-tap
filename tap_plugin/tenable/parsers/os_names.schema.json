@@ -1,0 +1,114 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Tenable OS names",
+  "description": "The operating system names Tenable's OS identification plugins print, mapped to os-release ID and VERSION_ID (tenable-tap#101).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "description",
+    "prefixes",
+    "distributions"
+  ],
+  "properties": {
+    "description": {
+      "type": "string",
+      "minLength": 1,
+      "description": "What the file holds and how it is read."
+    },
+    "prefixes": {
+      "type": "array",
+      "description": "Legacy prefixes stripped from a name before it is matched; at most one is stripped.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "pattern",
+          "source"
+        ],
+        "properties": {
+          "pattern": {
+            "type": "string",
+            "minLength": 1,
+            "description": "A regular expression matched case-insensitively at the start of the name."
+          },
+          "source": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Where the prefix was seen or why it is assumed."
+          }
+        }
+      }
+    },
+    "distributions": {
+      "type": "array",
+      "minItems": 1,
+      "description": "One entry per os-release ID.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "os_id",
+          "ecosystem",
+          "release_tag",
+          "names"
+        ],
+        "properties": {
+          "os_id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9._-]*$",
+            "description": "The os-release ID, which is also a package's distro."
+          },
+          "ecosystem": {
+            "enum": [
+              "rpm",
+              "deb",
+              "apk"
+            ],
+            "description": "The purl type of the distribution's packages."
+          },
+          "release_tag": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[a-z]+$",
+            "description": "The release-tag prefix the distribution's own RPM builds carry (el, amzn, fc), used only as a cross-check; null when none is read."
+          },
+          "names": {
+            "type": "array",
+            "minItems": 1,
+            "description": "Patterns tried in order.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "pattern",
+                "version",
+                "source"
+              ],
+              "properties": {
+                "pattern": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "A regular expression matched case-insensitively at the start of the stripped name."
+                },
+                "version": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "The VERSION_ID template from the pattern's groups (\\\\1); null when the pattern names no version."
+                },
+                "source": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "Where the name form was seen, or that it is inferred."
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -86,8 +86,10 @@ _KEYED = (
 
 def _observed_host() -> TypeLinks:
     """Version 5: ``ec2_instance_id`` and the ``TRACKS_HOST__tenable`` edge rule (tenable-tap#60). A version-4 record
-    carries over unchanged: the new field is unobserved, and the new edge rule only admits an edge none had."""
-    return TypeLinks({**_keys_widened().links, 5: Step(_same)})
+    carries over unchanged: the new field is unobserved, and the new edge rule only admits an edge none had.
+    Version 6: ``os_id``, ``os_version_id`` and ``os_identified_by``, the host's operating system as its authoritative OS
+    reading names it (tenable-tap#101). A version-5 record carries over unchanged: the new fields are unobserved."""
+    return TypeLinks({**_keys_widened().links, 5: Step(_same), 6: Step(_same)})
 
 
 def _plugin() -> TypeLinks:

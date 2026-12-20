@@ -1,0 +1,205 @@
+{
+  "description": "The operating system names Tenable's OS identification plugins (11936 OS Identification, 209654 OS Fingerprints Detected) print, mapped to the os-release ID and VERSION_ID computing_core keys an operating system and a package's distribution by (tenable-tap#101). A name is first stripped of one legacy prefix, then matched, case-insensitively and from its start, against each distribution's patterns in order; the first match gives the os_id and, where the pattern has a version, the VERSION_ID. A name no pattern matches gives nothing, never a guess. Each pattern names its source; each is an observation-ledger claim (osid-names-*) until a field run settles it.",
+  "prefixes": [
+    {
+      "pattern": "Linux Kernel \\S+ on ",
+      "source": "the legacy 11936 form, 'Linux Kernel <version> on <distribution>', seen in public sample output"
+    }
+  ],
+  "distributions": [
+    {
+      "os_id": "amzn",
+      "ecosystem": "rpm",
+      "release_tag": "amzn",
+      "names": [
+        {
+          "pattern": "Amazon Linux AMI (\\d{4}\\.\\d{2})(?!\\d)",
+          "version": "\\1",
+          "source": "the legacy 11936 form, 'Linux Kernel <version> on <distribution>', seen in public sample output ('Amazon Linux AMI 2014.03', credentialed, LinuxDistribution); VERSION_ID spelled as qualys-tap's operating_system.py spells it"
+        },
+        {
+          "pattern": "Amazon Linux (?:release )?(2023)(?!\\d)",
+          "version": "\\1",
+          "source": "inferred from the distribution's own name and os-release spelling; not seen in any public sample; VERSION_ID spelled as qualys-tap's operating_system.py spells it"
+        },
+        {
+          "pattern": "Amazon Linux (?:release )?(2)(?![\\d.])",
+          "version": "\\1",
+          "source": "the normalized credentialed form '<distribution> <version>', from Tenable's 2024 OS field normalization announcement ('Amazon Linux 2'); VERSION_ID spelled as qualys-tap's operating_system.py spells it"
+        },
+        {
+          "pattern": "Amazon Linux\\b",
+          "version": null,
+          "source": "inferred from the distribution's own name and os-release spelling; not seen in any public sample; the version is not read"
+        }
+      ]
+    },
+    {
+      "os_id": "rhel",
+      "ecosystem": "rpm",
+      "release_tag": "el",
+      "names": [
+        {
+          "pattern": "Red Hat Enterprise Linux(?: Server| Workstation| Client| ComputeNode)?(?: release)? (\\d+\\.\\d+)(?![\\d.])",
+          "version": "\\1",
+          "source": "the normalized credentialed form '<distribution> <version>', from Tenable's 2024 OS field normalization announcement ('Red Hat Enterprise Linux Server 6.10') and the legacy release form; VERSION_ID spelled as qualys-tap's operating_system.py spells it"
+        },
+        {
+          "pattern": "Red Hat Enterprise Linux\\b",
+          "version": null,
+          "source": "inferred from the distribution's own name and os-release spelling; not seen in any public sample; a major version alone names no VERSION_ID"
+        }
+      ]
+    },
+    {
+      "os_id": "centos",
+      "ecosystem": "rpm",
+      "release_tag": "el",
+      "names": [
+        {
+          "pattern": "CentOS(?: Linux| Stream)?(?: release)? (\\d+)(?!\\d)",
+          "version": "\\1",
+          "source": "inferred from the distribution's own name and os-release spelling; not seen in any public sample; VERSION_ID spelled as qualys-tap's operating_system.py spells it"
+        }
+      ]
+    },
+    {
+      "os_id": "rocky",
+      "ecosystem": "rpm",
+      "release_tag": "el",
+      "names": [
+        {
+          "pattern": "Rocky Linux(?: release)? (\\d+\\.\\d+)(?![\\d.])",
+          "version": "\\1",
+          "source": "inferred from the distribution's own name and os-release spelling; not seen in any public sample; VERSION_ID spelled as qualys-tap's operating_system.py spells it"
+        },
+        {
+          "pattern": "Rocky Linux\\b",
+          "version": null,
+          "source": "inferred from the distribution's own name and os-release spelling; not seen in any public sample; the version is not read"
+        }
+      ]
+    },
+    {
+      "os_id": "almalinux",
+      "ecosystem": "rpm",
+      "release_tag": "el",
+      "names": [
+        {
+          "pattern": "Alma ?Linux(?: release)? (\\d+\\.\\d+)(?![\\d.])",
+          "version": "\\1",
+          "source": "inferred from the distribution's own name and os-release spelling; not seen in any public sample; VERSION_ID spelled as qualys-tap's operating_system.py spells it"
+        },
+        {
+          "pattern": "Alma ?Linux\\b",
+          "version": null,
+          "source": "inferred from the distribution's own name and os-release spelling; not seen in any public sample; the version is not read"
+        }
+      ]
+    },
+    {
+      "os_id": "ol",
+      "ecosystem": "rpm",
+      "release_tag": "el",
+      "names": [
+        {
+          "pattern": "Oracle Linux(?: Server)?(?: release)? (\\d+\\.\\d+)(?![\\d.])",
+          "version": "\\1",
+          "source": "inferred from the distribution's own name and os-release spelling; not seen in any public sample; VERSION_ID spelled as qualys-tap's operating_system.py spells it"
+        },
+        {
+          "pattern": "Oracle Linux\\b",
+          "version": null,
+          "source": "inferred from the distribution's own name and os-release spelling; not seen in any public sample; the version is not read"
+        }
+      ]
+    },
+    {
+      "os_id": "fedora",
+      "ecosystem": "rpm",
+      "release_tag": "fc",
+      "names": [
+        {
+          "pattern": "Fedora(?: Linux)?(?: release)? (\\d+)(?!\\d)",
+          "version": "\\1",
+          "source": "inferred from the distribution's own name and os-release spelling; not seen in any public sample; VERSION_ID spelled as qualys-tap's operating_system.py spells it"
+        }
+      ]
+    },
+    {
+      "os_id": "sles",
+      "ecosystem": "rpm",
+      "release_tag": null,
+      "names": [
+        {
+          "pattern": "SUSE Linux Enterprise Server (\\d+) SP(\\d+)\\b",
+          "version": "\\1.\\2",
+          "source": "inferred from the distribution's own name and os-release spelling; not seen in any public sample; VERSION_ID spelled as qualys-tap's operating_system.py spells it"
+        },
+        {
+          "pattern": "SUSE Linux Enterprise Server (\\d+\\.\\d+)(?![\\d.])",
+          "version": "\\1",
+          "source": "inferred from the distribution's own name and os-release spelling; not seen in any public sample; VERSION_ID spelled as qualys-tap's operating_system.py spells it"
+        },
+        {
+          "pattern": "SUSE Linux Enterprise Server\\b",
+          "version": null,
+          "source": "inferred from the distribution's own name and os-release spelling; not seen in any public sample; a major version alone may be the GA or an unread service pack"
+        }
+      ]
+    },
+    {
+      "os_id": "opensuse-leap",
+      "ecosystem": "rpm",
+      "release_tag": null,
+      "names": [
+        {
+          "pattern": "openSUSE Leap (\\d+\\.\\d+)(?![\\d.])",
+          "version": "\\1",
+          "source": "inferred from the distribution's own name and os-release spelling; not seen in any public sample; VERSION_ID spelled as qualys-tap's operating_system.py spells it"
+        }
+      ]
+    },
+    {
+      "os_id": "ubuntu",
+      "ecosystem": "deb",
+      "release_tag": null,
+      "names": [
+        {
+          "pattern": "Ubuntu(?: Linux)? (\\d{2}\\.\\d{2})(?!\\d)",
+          "version": "\\1",
+          "source": "the legacy 11936 form, 'Linux Kernel <version> on <distribution>', seen in public sample output ('Linux Kernel 3.0 on Ubuntu 12.04 (precise)'); VERSION_ID spelled as qualys-tap's operating_system.py spells it"
+        }
+      ]
+    },
+    {
+      "os_id": "debian",
+      "ecosystem": "deb",
+      "release_tag": null,
+      "names": [
+        {
+          "pattern": "Debian(?: GNU/Linux| Linux)? (\\d+)(?!\\d)",
+          "version": "\\1",
+          "source": "inferred from the distribution's own name and os-release spelling; not seen in any public sample; VERSION_ID spelled as qualys-tap's operating_system.py spells it"
+        }
+      ]
+    },
+    {
+      "os_id": "alpine",
+      "ecosystem": "apk",
+      "release_tag": null,
+      "names": [
+        {
+          "pattern": "Alpine Linux (\\d+\\.\\d+\\.\\d+)(?![\\d.])",
+          "version": "\\1",
+          "source": "inferred from the distribution's own name and os-release spelling; not seen in any public sample; Alpine's VERSION_ID carries the point release (3.19.1)"
+        },
+        {
+          "pattern": "Alpine Linux\\b",
+          "version": null,
+          "source": "inferred from the distribution's own name and os-release spelling; not seen in any public sample; the version is not read"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+# fixture-evidence: documented (plugin 11936's shape from public sample output: DefectDojo unittests/scans/tenable/nessus, public Nessus CSV exports, and Tenable's plugin page; the name is in the normalized credentialed form Tenable announced in 2024; values synthetic); not recorded from an instance
+<plugin_output>
+
+Remote operating system : Amazon Linux 2023
+Confidence level : 100
+Method : LinuxDistribution
+
+The remote host is running Amazon Linux 2023
+</plugin_output>

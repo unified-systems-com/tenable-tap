@@ -37,6 +37,8 @@ OBSERVATION_PATH = {"type": ["string", "null"], "enum": ["network", "on_board", 
 
 #: An EC2 instance id a parser proved, or null when none is proven (req-tenable-observed-host-2).
 EC2_INSTANCE_ID_OR_NULL = {"type": ["string", "null"], "pattern": EC2_INSTANCE_ID_PATTERN}
+#: An os-release ID as computing_core accepts one (package_identity.DISTRO_PATTERN), or null (tenable-tap#101).
+OS_RELEASE_ID_OR_NULL = {"type": ["string", "null"], "pattern": r"^[a-z0-9][a-z0-9._-]*$"}
 
 SHA256_HEX = {"type": "string", "pattern": "^[0-9a-f]{64}$"}
 

@@ -4,12 +4,22 @@ from typing import Any, ClassVar
 
 from django.core.exceptions import ValidationError
 from django.db import models
-
 from tap_grid.event_time import NO_EVENT_TIME
 
 from ..identity import UnkeyableError, host_key
 from ._base import TenableNode
-from ._schemas import ARRAY_OR_NULL, EC2_INSTANCE_ID_OR_NULL, HOST_FACT_STR_OR_NULL, KEY_STR, OBJECT_OR_NULL, SHA256_HEX, STR, STR_OR_NULL, validated
+from ._schemas import (
+    ARRAY_OR_NULL,
+    EC2_INSTANCE_ID_OR_NULL,
+    HOST_FACT_STR_OR_NULL,
+    KEY_STR,
+    OBJECT_OR_NULL,
+    OS_RELEASE_ID_OR_NULL,
+    SHA256_HEX,
+    STR,
+    STR_OR_NULL,
+    validated,
+)
 
 _REPORTED = ("host_uuid", "agent_uuid", "ip", "ips", "dns_name", "netbios_name", "mac_address", "operating_system")
 
@@ -32,7 +42,8 @@ class TenableObservedHost(TenableNode):
     ENTITY_TYPE: ClassVar[str] = "tenable__tenable_observed_host"
     # 2: no edge joins a run to its console or what it read (owner ruling 2026-11-25); see model_links.
     # 5: ec2_instance_id and TRACKS_HOST__tenable (tenable-tap#60); see model_links.
-    MODEL_VERSION: ClassVar[int] = 5
+    # 6: os_id, os_version_id, os_identified_by (tenable-tap#101); see model_links.
+    MODEL_VERSION: ClassVar[int] = 6
     ENTITY_NAME: ClassVar[str] = "Tenable Observed Host"
     ENTITY_DESCRIPTION: ClassVar[str] = (
         "A host as one Tenable Security Center repository tells it apart: the identifiers it reported "
@@ -67,6 +78,9 @@ class TenableObservedHost(TenableNode):
         **dict.fromkeys(("host_uuid", "agent_uuid", "ip", "dns_name"), HOST_FACT_STR_OR_NULL),
         "host_summary": OBJECT_OR_NULL,
         "ec2_instance_id": EC2_INSTANCE_ID_OR_NULL,
+        "os_id": OS_RELEASE_ID_OR_NULL,
+        "os_version_id": STR_OR_NULL,
+        "os_identified_by": STR_OR_NULL,
     }
     FIELD_VALIDATION_SCHEMA: ClassVar[dict[str, Any]] = validated(FIELD_CRUD_SCHEMA)
     CREATE_REQUIRED: ClassVar[list[str]] = ["instance_key", "host_key", "repository_id", "host_uniqueness"]
@@ -98,6 +112,25 @@ class TenableObservedHost(TenableNode):
         default=None,
         db_index=True,
         help_text="The EC2 instance id a parser proved from plugin 90191 or 90427 output, as reported; null when none is proven (req-tenable-observed-host-2).",
+    )
+
+    os_id = models.TextField(
+        null=True,
+        blank=True,
+        default=None,
+        help_text="The os-release ID the host's authoritative OS reading names (plugin 11936, else 209654); null when none does (tenable-tap#101).",
+    )
+    os_version_id = models.TextField(
+        null=True,
+        blank=True,
+        default=None,
+        help_text="The os-release VERSION_ID that reading names; null when it names none or there is no reading (tenable-tap#101).",
+    )
+    os_identified_by = models.TextField(
+        null=True,
+        blank=True,
+        default=None,
+        help_text="Where the reading came from: plugin id, method and confidence, as '11936 LinuxDistribution 100' (tenable-tap#101).",
     )
 
     class Meta(TenableNode.Meta):

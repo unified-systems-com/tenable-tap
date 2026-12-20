@@ -726,3 +726,59 @@ def test_main_without_secrets_or_a_root_refuses(monkeypatch):
     stdout = io.StringIO()
     assert observe.main(["--list"], stdout=stdout) == 2
     assert stdout.getvalue().startswith("refused: TAP_SECRETS_ROOT is not set")
+
+
+def _os_console(lists, readings):
+    """A console whose 22869 results carry ``lists`` and whose 11936 results carry ``readings``, all about one host."""
+    adapter = instance()
+    original = adapter.routes[("POST", "/rest/analysis")]
+
+    def answering(request):
+        query = request.body["query"]
+        asked = {f["filterName"]: f["value"] for f in query["filters"]}
+        texts = {"22869": lists, "11936": readings, "209654": ()}.get(asked.get("pluginID")) if query["tool"] == "vulndetails" else None
+        if texts is not None:
+            return _page([finding(asked["pluginID"], pluginText=f"<plugin_output>{text}</plugin_output>") for text in texts])
+        return original(request)
+
+    adapter.routes[("POST", "/rest/analysis")] = answering
+    return adapter
+
+
+def _os_reading(name):
+    return f"\nRemote operating system : {name}\nConfidence level : 100\nMethod : LinuxDistribution\n"
+
+
+@pytest.mark.spec("req-tenable-parsers-12")
+def test_a_banner_name_settles_only_against_the_hosts_own_reading(secrets, home):
+    adapter = _os_console(
+        [ENUMERATION_BANNER.format("Amazon Linux") + "  bash-5.2.15-1.amzn2023.0.2.x86_64|(none)\n"],
+        [_os_reading("Amazon Linux 2023")],
+    )
+    report, run_dir = observe_run(secrets, home, adapter)
+    verdicts = {e["id"]: e["verdict"] for e in json.loads((run_dir / "shapes.json").read_text())["ledger"]}
+    for entry in ("swenum-os-amazon", "osid-11936-shape", "osid-names", "osid-authoritative-methods"):
+        assert verdicts[entry] == observe.SETTLED, entry
+    assert verdicts["osid-209654-shape"] == observe.NOT_REACHED
+    for value in ("bash", "Amazon Linux"):
+        assert value not in report
+
+
+@pytest.mark.spec("req-tenable-parsers-12")
+def test_a_confirmation_the_hosts_reading_contradicts_is_contradicted(secrets, home):
+    adapter = _os_console(
+        [ENUMERATION_BANNER.format("Red Hat Linux") + "  redhat-release-8.9-0.1.el8.x86_64|(none)\n"],
+        [_os_reading("Oracle Linux Server 8.9")],
+    )
+    _report, run_dir = observe_run(secrets, home, adapter)
+    verdicts = {e["id"]: e["verdict"] for e in json.loads((run_dir / "shapes.json").read_text())["ledger"]}
+    assert verdicts["swenum-rhel-confirmed"] == observe.CONTRADICTED
+
+
+@pytest.mark.spec("req-tenable-parsers-12")
+def test_without_a_hosts_reading_a_banner_name_is_not_reached(secrets, home):
+    adapter = _os_console([ENUMERATION_BANNER.format("Amazon Linux") + "  bash-5.2.15-1.amzn2023.0.2.x86_64|(none)\n"], [])
+    _report, run_dir = observe_run(secrets, home, adapter)
+    verdicts = {e["id"]: e["verdict"] for e in json.loads((run_dir / "shapes.json").read_text())["ledger"]}
+    assert verdicts["swenum-os-amazon"] == observe.NOT_REACHED
+    assert verdicts["osid-authoritative-methods"] == observe.CONTRADICTED

@@ -153,6 +153,19 @@ def observed_instance_ids(instance_key: str, host_keys: set[str]) -> dict[str, s
     return dict(rows.values_list("host_key", "ec2_instance_id"))
 
 
+def observed_os(instance_key: str, host_keys: set[str]) -> dict[str, dict[str, Any]]:
+    """``{host_key: {os_id, version_id, source}}`` of this console's observed hosts among these keys that store an
+    authoritative OS reading (tenable-tap#101)."""
+    if not host_keys:
+        return {}
+    model: Any = get_model_class("tenable__tenable_observed_host")
+    rows = model.objects.filter(instance_key=instance_key, host_key__in=host_keys, os_id__isnull=False)
+    return {
+        host_key: {"os_id": os_id, "version_id": version_id, "source": source}
+        for host_key, os_id, version_id, source in rows.values_list("host_key", "os_id", "os_version_id", "os_identified_by")
+    }
+
+
 def tracked_hosts(instance_key: str) -> dict[str, str]:
     """``{observed host_key: computing_core host entity id}`` over this console's live ``TRACKS_HOST__tenable`` edges.
 

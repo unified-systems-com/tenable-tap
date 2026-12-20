@@ -29,7 +29,7 @@ from types import ModuleType
 from typing import Any
 
 #: Every per-plugin parser module, by module name.
-REGISTERED = ("service_detection", "deb_packages", "rpm_packages", "aws_instance_metadata", "installed_product", "software_enumeration")
+REGISTERED = ("service_detection", "deb_packages", "rpm_packages", "aws_instance_metadata", "installed_product", "software_enumeration", "os_identification", "os_fingerprints")
 
 #: Plugins known to carry no package information, each with why (documented, not observed).
 NOT_APPLICABLE = {
@@ -107,6 +107,42 @@ class InstanceObservation:
 
 
 @dataclass(frozen=True)
+class OsObservation:
+    """One reading of a host's operating system by Tenable's OS identification plugins (tenable-tap#101, ``os_identity``).
+
+    ``names`` as printed (several mean Tenable could not choose); ``os_id`` and ``version_id`` the os-release ``ID`` and
+    ``VERSION_ID`` the one name maps to, each None when it does not; ``authoritative`` when the reading meets the bar that
+    lets it name the host's distribution.
+    """
+
+    names: tuple[str, ...]
+    confidence: int | None
+    method: str | None
+    os_id: str | None
+    version_id: str | None
+    authoritative: bool
+    plugin_id: str
+    evidence: str
+
+    def source(self) -> str:
+        """Where the reading came from, as stored on the observed host: plugin, method and confidence."""
+        return f"{self.plugin_id} {self.method} {self.confidence}"
+
+
+@dataclass(frozen=True)
+class DistroDecision:
+    """Where a package list's distribution came from (tenable-tap#101): ``host_os``, the ``banner`` fallback, or ``none``.
+
+    ``disagreements`` names each cross-check that did not agree with the host's operating system: ``banner`` (the banner's
+    confirmed distribution is another), ``release_tag`` (no package carries the distribution's release tag) or
+    ``ecosystem`` (the lines are another ecosystem's, so nothing is keyed).
+    """
+
+    source: str
+    disagreements: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
 class LinesNotRead:
     """How many lines of a package list the parser could not read (Q278a): counted on the run, never dropped silently."""
 
@@ -122,6 +158,10 @@ class Parsed:
     instances: list[InstanceObservation] = field(default_factory=list)
     #: Lines a line-counting parser could not read; None when the parser does not count lines (most do not).
     lines_not_read: int | None = None
+    #: The host's operating system as the OS identification parsers read it (tenable-tap#101).
+    systems: list[OsObservation] = field(default_factory=list)
+    #: Where a package list's distribution came from; None for every parser but the package list's.
+    distro: DistroDecision | None = None
 
     def stored(self) -> list[dict[str, Any]] | None:
         """``package_observations`` as stored: a list when a parser ran, ``None`` otherwise."""
@@ -161,15 +201,16 @@ def unwrap(text: str | None) -> str:
     return match.group(1) if match else (text or "")
 
 
-def parse(fields: dict[str, Any], cpe: str | None, family: str | None = None) -> Parsed:
-    """One finding's parse result; never raises. ``family`` is the plugin's family name, None when unread."""
+def parse(fields: dict[str, Any], cpe: str | None, family: str | None = None, host_os: dict[str, Any] | None = None) -> Parsed:
+    """One finding's parse result; never raises. ``family`` is the plugin's family name, None when unread. ``host_os`` is the
+    host's operating system as its authoritative OS reading names it (``os_identity``), None when none does."""
     plugin_id = fields["plugin_id"]
     if plugin_id in NOT_APPLICABLE:
         return Parsed(NOT_APPLICABLE_STATE, None, [], None)
     module = registry().find(plugin_id, family)
     if module is None:
         return Parsed(NO_PARSER, None, [], None)
-    finding = {"plugin_id": plugin_id, "plugin_text": unwrap(fields.get("plugin_text")), "cpe": cpe, "port": fields.get("port"), "protocol": fields.get("protocol"), "family": family}
+    finding = {"plugin_id": plugin_id, "plugin_text": unwrap(fields.get("plugin_text")), "cpe": cpe, "port": fields.get("port"), "protocol": fields.get("protocol"), "family": family, "host_os": host_os}
     try:
         found = module.parse(finding)
     except Exception:  # a parser that does not match, or breaks, fails this finding only (req-tenable-parsers-7)
@@ -178,4 +219,6 @@ def parse(fields: dict[str, Any], cpe: str | None, family: str | None = None) ->
     services = [o for o in found if isinstance(o, ServiceObservation)]
     instances = [o for o in found if isinstance(o, InstanceObservation)]
     counted = [o.count for o in found if isinstance(o, LinesNotRead)]
-    return Parsed(PARSED, packages, services, parser_id(module), instances, sum(counted) if counted else None)
+    systems = [o for o in found if isinstance(o, OsObservation)]
+    decisions = [o for o in found if isinstance(o, DistroDecision)]
+    return Parsed(PARSED, packages, services, parser_id(module), instances, sum(counted) if counted else None, systems, decisions[0] if decisions else None)
