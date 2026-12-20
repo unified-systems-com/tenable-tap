@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.3.26](https://github.com/unified-systems-com/tenable-tap/compare/v0.3.25...v0.3.26) (2026-12-20)
+
+
+### Features
+
+* host OS from plugins 11936 and 209654 keys package lists and the OS node ([788f754](https://github.com/unified-systems-com/tenable-tap/commit/788f7541454f7dfb9def3370119fda763698495b))
+* host OS from plugins 11936/209654 keys 22869 packages and writes the OS node ([ec76054](https://github.com/unified-systems-com/tenable-tap/commit/ec760545bbeb78e9bfac71073acc994e5602b444))
+
+
+### Bug Fixes
+
+* OS reading confidence bounded at 100; Codacy findings; review round 1 ([b6b0fa0](https://github.com/unified-systems-com/tenable-tap/commit/b6b0fa067d54886f4ca8d73cc8a3e2ecea7bf50a))
+* **spec:** drop the stale unknown-banner sentence; review round 2 ([391d35e](https://github.com/unified-systems-com/tenable-tap/commit/391d35e27ae5a141d7ed118af8fb5f429f35fb96))
+
 ## [0.3.25](https://github.com/unified-systems-com/tenable-tap/compare/v0.3.24...v0.3.25) (2026-12-20)
 
 
