@@ -58,7 +58,7 @@ class TestTheParser:
         parsed = read(FIXTURE.read_text().partition("\n")[2])
         assert (parsed.state, parsed.version, parsed.lines_not_read) == (
             "parsed",
-            "software_enumeration/1",
+            "software_enumeration/2",
             0,
         )
         assert keys(parsed) == [
@@ -194,6 +194,11 @@ class TestTheParser:
                 None,
             ),
             ("fedora-release-39-36.noarch|(none)\n", None),
+            (
+                "redhat-release-8.9-0.1.el8.x86_64|(none)\noraclelinux-release-el8-1.0-35.el8.x86_64|(none)\n",
+                None,
+            ),
+            ("redhat-release-notes-8.9-1.el8.noarch|(none)\n", None),
         ],
         ids=[
             "rhel 9",
@@ -202,6 +207,8 @@ class TestTheParser:
             "a fedora tag",
             "oracle's release package",
             "fedora's release package",
+            "a variant of oracle's release package",
+            "a package only named like red hat's",
         ],
     )
     def test_red_hat_linux_keys_rhel_only_when_the_list_confirms_it(
@@ -254,6 +261,12 @@ class TestTheParser:
             )
             == "software enumeration: an empty package list"
         )
+
+    def test_the_empty_sentence_without_its_full_stop_is_not_an_empty_list(self):
+        parsed = read(
+            "There are no packages installed on the remote Red Hat Linux system\n"
+        )
+        assert parsed.state == "parser_failed"
 
     def test_the_empty_sentence_beside_other_text_is_not_an_empty_list(self):
         parsed = read(
@@ -351,7 +364,7 @@ class TestCollected:
         row = TenableFinding.objects.get()
         assert (row.parse_state, row.parser_version, len(row.package_observations)) == (
             "parsed",
-            "software_enumeration/1",
+            "software_enumeration/2",
             2,
         )
         assert sorted(
@@ -424,7 +437,7 @@ class TestCollected:
         assert (row.parse_state, row.package_observations, row.parser_version) == (
             "parser_failed",
             None,
-            "software_enumeration/1",
+            "software_enumeration/2",
         )
         assert (
             last.counters["package_observations_over_ceiling"] == 1

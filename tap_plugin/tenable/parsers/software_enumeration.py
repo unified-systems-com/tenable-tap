@@ -50,7 +50,7 @@ from tap_plugin.tenable.parsers import (
 )
 
 PLUGIN_IDS = ("22869",)
-PARSER_VERSION = "1"
+PARSER_VERSION = "2"
 
 RPM, DPKG, APK = "rpm", "dpkg", "apk"
 
@@ -83,44 +83,59 @@ OS_ENTRIES: dict[str, str] = {
     "EulerOS": "swenum-os-euleros",
 }
 
-#: Release packages of the other distributions the ``Red Hat Linux`` name is printed for, or that rebuild RHEL.
-_NOT_RHEL_RELEASES = frozenset(
+#: Release-package name prefixes of the other distributions the ``Red Hat Linux`` name is printed for, or that rebuild RHEL;
+#: a prefix, so a variant (``oraclelinux-release-el8``) counts too (AI review on #107).
+_NOT_RHEL_RELEASES = (
+    "oraclelinux-release",
+    "fedora-release",
+    "sl-release",
+    "centos-release",
+    "centos-stream-release",
+    "rocky-release",
+    "almalinux-release",
+)
+#: Red Hat's release package: ``redhat-release`` (RHEL 8 and later) or its RHEL 7 variants.
+_RHEL_RELEASES = frozenset(
     {
-        "oraclelinux-release",
-        "fedora-release",
-        "fedora-release-common",
-        "sl-release",
-        "centos-release",
-        "centos-stream-release",
-        "rocky-release",
-        "almalinux-release",
+        "redhat-release",
+        "redhat-release-server",
+        "redhat-release-workstation",
+        "redhat-release-client",
+        "redhat-release-computenode",
     }
 )
-#: An RHEL release tag ends the release: ``el<N>``, optionally ``_<minor>`` parts (``0.5.el9``, ``6.el7_9``). A ``.fc``,
-#: ``.amzn`` or other tag is not RHEL's.
-_EL_TAG = re.compile(r"(?:^|\.)el\d+(?:_\d+)*$")
-#: Debian's own ``base-files`` version: the release number, with a ``+deb<N>u<M>`` point-release suffix on a stable release
-#: (``12.4+deb12u7``). Ubuntu's carries ``ubuntu`` (``13ubuntu10.1``); a derivative that rebuilds it adds its own marker
-#: or an epoch, and is not confirmed.
-_DEBIAN_BASE_FILES = re.compile(r"\d+(?:\.\d+)*(?:\+deb\d+u\d+)?")
+_POINT_RELEASE = re.compile(r"\d+u\d+")
+
+
+def _el_tag(release: str) -> bool:
+    """The release's last dot-separated part is an RHEL tag: ``el<N>``, optionally ``_<minor>`` parts (``0.5.el9``,
+    ``6.el7_9``). A ``.fc``, ``.amzn`` or other tag is not RHEL's. Plain string checks: no backtracking regex."""
+    tag = release.rsplit(".", 1)[-1]
+    return tag.startswith("el") and all(part.isdigit() for part in tag[2:].split("_"))
+
+
+def _debian_base_files(version: str) -> bool:
+    """Debian's own ``base-files`` version: the release number in digits and dots, with a ``+deb<N>u<M>`` point-release
+    suffix on a stable release (``12.4+deb12u7``). Ubuntu's carries ``ubuntu`` (``13ubuntu10.1``); a derivative that
+    rebuilds it adds its own marker or an epoch, and is not confirmed."""
+    number, marked, point = version.partition("+deb")
+    if marked and not _POINT_RELEASE.fullmatch(point):
+        return False
+    return all(part.isdigit() for part in number.split("."))
 
 
 def _rhel_confirmed(packages: list[tuple[str, str]]) -> bool:
-    """The list holds Red Hat's release package (``redhat-release``, or ``redhat-release-<variant>`` on RHEL 7) with an RHEL
+    """The list holds Red Hat's release package (``redhat-release``, or its RHEL 7 variants) with an RHEL
     release tag, and no other RPM distribution's release package. ``rpm -q redhat-release`` is how Red Hat documents
     reading a host's RHEL release; Oracle Linux, Fedora, Scientific Linux and the rebuilds each ship their own."""
-    names = {name for name, _version in packages}
-    if names & _NOT_RHEL_RELEASES:
+    if any(name.startswith(_NOT_RHEL_RELEASES) for name, _version in packages):
         return False
-    return any(
-        (name == "redhat-release" or name.startswith("redhat-release-")) and bool(_EL_TAG.search(version.rsplit("-", 1)[-1]))
-        for name, version in packages
-    )
+    return any(name in _RHEL_RELEASES and _el_tag(version.rsplit("-", 1)[-1]) for name, version in packages)
 
 
 def _debian_confirmed(packages: list[tuple[str, str]]) -> bool:
-    """The list holds ``base-files`` at a Debian version (``_DEBIAN_BASE_FILES``); an Ubuntu or derivative build is not one."""
-    return any(name == "base-files" and bool(_DEBIAN_BASE_FILES.fullmatch(version)) for name, version in packages)
+    """The list holds ``base-files`` at a Debian version (``_debian_base_files``); an Ubuntu or derivative build is not one."""
+    return any(name == "base-files" and _debian_base_files(version) for name, version in packages)
 
 
 #: Banner names printed for more than one distribution: the named distribution is keyed only when the list confirms it.
@@ -133,7 +148,7 @@ ECOSYSTEMS = {RPM: "rpm", DPKG: "deb", APK: "apk"}
 _BANNER = re.compile(
     r"^\s*Here is the list of packages installed on the remote (?P<os>.+?) system\s*:\s*$"
 )
-_EMPTY = re.compile(r"^\s*There are no packages installed on the remote (?P<os>.+?) system\s*\.?\s*$")
+_EMPTY = re.compile(r"^\s*There are no packages installed on the remote (?P<os>.+?) system\.\s*$")
 _RPM_EPOCH = re.compile(r"^(?:\(none\)|\d+)(?:\s.*)?$")
 _DPKG = re.compile(
     r"^(?P<status>[a-zA-Z]{2,3})\s+(?P<name>\S+)\s+(?P<version>\S+)\s+(?P<arch>\S+)(?:\s+.*)?$"
