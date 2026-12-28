@@ -163,6 +163,26 @@ class TestOperands:
         }
         assert inventory.combination_operands(tree) == ([], 2)
 
+    @pytest.mark.parametrize(
+        ("tree", "expected"),
+        [
+            ({"operator": "union", "operand1": {"id": "12"}}, ([("id", "12")], 1)),
+            ({"operator": "difference", "operand2": {"id": "13"}}, ([("id", "13")], 1)),
+            ({"operator": "intersection"}, ([], 2)),
+            ({"operator": "complement"}, ([], 1)),
+            ({"operator": "complement", "operand1": {"id": "12"}}, ([("id", "12")], 0)),
+        ],
+        ids=[
+            "no operand2",
+            "no operand1",
+            "neither",
+            "complement without one",
+            "complement whole",
+        ],
+    )
+    def test_an_operand_the_operator_needs_and_lacks_is_counted(self, tree, expected):
+        assert inventory.combination_operands(tree) == expected
+
     def test_no_tree_names_nothing(self):
         assert inventory.combination_operands(None) == ([], 0)
 
@@ -322,6 +342,18 @@ class TestCombinationAuthority:
         }
         _run_collection(
             monkeypatch, armed_console(*lists, combination("40", missing)), armed=True
+        )
+        assert targets("40") == ["12", "13"]
+
+    def test_a_missing_operand_keeps_the_edge_it_had(self, monkeypatch):
+        lists = [static("12", "U-12"), static("13", "U-13")]
+        both = {"operator": "union", "operand1": {"id": "12"}, "operand2": {"id": "13"}}
+        _run_collection(
+            monkeypatch, armed_console(*lists, combination("40", both)), armed=True
+        )
+        short = {"operator": "union", "operand1": {"id": "12"}}
+        _run_collection(
+            monkeypatch, armed_console(*lists, combination("40", short)), armed=True
         )
         assert targets("40") == ["12", "13"]
 

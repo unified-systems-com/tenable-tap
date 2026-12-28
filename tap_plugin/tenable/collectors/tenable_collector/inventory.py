@@ -329,7 +329,8 @@ def combination_operands(tree: Any) -> tuple[list[tuple[str, str]], int]:
     has that name none (tenable-tap#111).
 
     A node with an ``operator`` is an inner combination whose ``operand1`` and ``operand2`` are walked (``complement``
-    has only the first); any other object is a reference to an asset list by ``id``, else ``uuid``.
+    has only the first); any other object is a reference to an asset list by ``id``, else ``uuid``. An operand the
+    operator needs that is missing or not an object counts as unnamed, so a tree read short never reads as complete.
     """
     names: list[tuple[str, str]] = []
     unnamed = 0
@@ -337,11 +338,15 @@ def combination_operands(tree: Any) -> tuple[list[tuple[str, str]], int]:
     while stack:
         node = stack.pop()
         if "operator" in node:
-            for child in (node.get("operand2"), node.get("operand1")):
+            needed = ("operand1",) if node.get("operator") == "complement" else ("operand2", "operand1")
+            for key in needed:
+                child = node.get(key)
                 if isinstance(child, dict):
                     stack.append(child)
-                elif child is not None:
+                else:
                     unnamed += 1
+            if node.get("operator") == "complement" and isinstance(node.get("operand2"), dict):
+                stack.append(node["operand2"])
             continue
         ident, uuid = as_returned(node.get("id")), as_returned(node.get("uuid"))
         if ident:
