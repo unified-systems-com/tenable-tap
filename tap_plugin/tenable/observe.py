@@ -233,23 +233,27 @@ NOT_RECORDED = "<not recorded>"
 
 
 def _recordable(operation: str, data: Any) -> Any:
-    """``data`` as it may be written by --record-bodies: an asset list read keeps only the typeFields members the
-    collector stores, the others named but their values replaced, so the record shows the shape and holds no LDAP
-    material. Every other read is unchanged."""
+    """``data`` as it may be written by --record-bodies. In an asset list read, every ``typeFields`` object at any depth
+    keeps only the members the collector stores, the others named but their values replaced, so the record shows the
+    shape and holds no LDAP material whatever envelope the read arrives in. Every other read is unchanged."""
     if operation != "asset_list":
         return data
-    if isinstance(data, dict):
-        # Security Center's envelope holds the read under ``response``; a list read's halves are ``usable`` and ``manageable``.
-        return {k: _recordable(operation, v) if k in ("response", "usable", "manageable") else v for k, v in data.items()}
-    if not isinstance(data, list):
-        return data
-    out = []
-    for item in data:
-        fields = item.get("typeFields") if isinstance(item, dict) else None
-        if isinstance(fields, dict):
-            kept = {k: (v if k in ASSET_LIST_STORED_MEMBERS else NOT_RECORDED) for k, v in fields.items()}
-            item = {**item, "typeFields": kept}
-        out.append(item)
+    return _scrub_type_fields(data)
+
+
+def _scrub_type_fields(value: Any) -> Any:
+    if isinstance(value, list):
+        return [_scrub_type_fields(item) for item in value]
+    if not isinstance(value, dict):
+        return value
+    out = {}
+    for key, member in value.items():
+        if key == "typeFields" and isinstance(member, dict):
+            out[key] = {k: (v if k in ASSET_LIST_STORED_MEMBERS else NOT_RECORDED) for k, v in member.items()}
+        elif key == "typeFields" and member is not None:
+            out[key] = NOT_RECORDED
+        else:
+            out[key] = _scrub_type_fields(member)
     return out
 
 

@@ -818,3 +818,18 @@ def test_a_recorded_asset_list_body_keeps_no_ldap_material(secrets, home):
     assert "sentinel-password" not in written and "sentinel-base" not in written
     (body,) = [p for p in run_dir.iterdir() if p.name.endswith("-asset-lists.json")]
     assert "192.0.2.0/24" in body.read_text() and observe.NOT_RECORDED in body.read_text()
+
+
+@pytest.mark.spec("req-tenable-asset-lists-3")
+@pytest.mark.parametrize(
+    "body",
+    [
+        [{"id": "3", "typeFields": {"ldap": {"password": "sentinel-password"}}}],
+        {"elsewhere": {"nested": [{"id": "3", "typeFields": {"ldap": {"password": "sentinel-password"}}}]}},
+        {"usable": [{"id": "3", "typeFields": "sentinel-password"}]},
+    ],
+    ids=["a bare list", "an unexpected envelope", "typeFields not an object"],
+)
+def test_any_type_fields_in_a_recorded_asset_list_body_is_scrubbed(body):
+    recorded = json.dumps(observe._recordable("asset_list", {"response": body}))
+    assert "sentinel-password" not in recorded and observe.NOT_RECORDED in recorded
