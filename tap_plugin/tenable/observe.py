@@ -639,9 +639,42 @@ def step_scans(ctx: Context) -> None:
     mark(ctx, "individual-view", SETTLED if reply2 is not None else CONTRADICTED, "" if failure is None else safe(str(failure).split(": ", 1)[-1]))
 
 
+#: Which typeFields member each asset-list type's definition is documented under (tenable-tap#111).
+ASSET_LIST_MEMBERS = {"static": "definedIPs", "dnsname": "definedDNSNames", "dynamic": "rules", "combination": "combinations"}
+
+
+def _mark_asset_list_type_fields(ctx: Context, reply: Reply | None) -> None:
+    """Settle ``assetlist-typefields`` from the list read: per documented type, how many lists carried their member under
+    ``typeFields``, counts and type names only, never a value or a list name."""
+    response = reply.response if reply is not None else None
+    if isinstance(response, dict) and any(k in response for k in ("usable", "manageable")):
+        unique = {str(r.get("id")): r for r in [*(response.get("manageable") or []), *(response.get("usable") or [])] if isinstance(r, dict)}
+        records: list[dict[str, Any]] | None = list(unique.values())
+    else:
+        records = [r for r in response if isinstance(r, dict)] if isinstance(response, list) else None
+    if records is None:
+        mark(ctx, "assetlist-typefields", NOT_REACHED, "the asset list read was not read or was not a list")
+        return
+    seen: dict[str, list[int]] = {}
+    for record in records:
+        member = ASSET_LIST_MEMBERS.get(str(record.get("type")))
+        if member is None:
+            continue
+        type_fields = record.get("typeFields")
+        counts = seen.setdefault(str(record["type"]), [0, 0])
+        counts[0] += 1
+        counts[1] += isinstance(type_fields, dict) and type_fields.get(member) not in (None, "")
+    if not seen:
+        mark(ctx, "assetlist-typefields", NOT_REACHED, "no static, DNS-name, dynamic or combination list was returned")
+        return
+    note = ", ".join(f"{kind} {carried}/{total}" for kind, (total, carried) in sorted(seen.items()))
+    mark(ctx, "assetlist-typefields", SETTLED if all(carried == total for total, carried in seen.values()) else CONTRADICTED, f"lists carrying their member under typeFields: {note}")
+
+
 def step_inventory(ctx: Context) -> None:
-    for step, operation in (("accept-risk rules", "accept_risk_rule_list"), ("recast-risk rules", "recast_risk_rule_list"), ("asset lists", "asset_list")):
+    for step, operation in (("accept-risk rules", "accept_risk_rule_list"), ("recast-risk rules", "recast_risk_rule_list")):
         fetch(ctx, step, operation)
+    _mark_asset_list_type_fields(ctx, fetch(ctx, "asset lists", "asset_list"))
     main_scanners = fetch(ctx, "scanners (main credential)", "scanner_list")
     fetch(ctx, "passive scanners (main credential)", "passive_scanner_list")
     fetch(ctx, "zones (main credential)", "zone_list")

@@ -37,6 +37,7 @@ INTERNAL = {
     "COVERS_PLUGIN__tenable": ("tenable__tenable_recast_risk_rule", "tenable__tenable_plugin"),
     "COVERS_REPOSITORY__tenable": ("tenable__tenable_accept_risk_rule", "tenable__tenable_repository"),
     "COVERS_ASSET_LIST__tenable": ("tenable__tenable_accept_risk_rule", "tenable__tenable_asset_list"),
+    "COMBINES_ASSET_LIST__tenable": ("tenable__tenable_asset_list", "tenable__tenable_asset_list"),
 }
 
 #: Edges into another plugin's vocabulary: slug -> (sources, the one target).
@@ -79,6 +80,8 @@ class TestInternalEdges:
 
     def test_reversed_endpoints_refused(self, slug):
         source, target = INTERNAL[slug]
+        if source == target:
+            pytest.skip("both ends are the same type, so no reversed pair exists")
         with pytest.raises(InvalidEdgeError):
             create_edge(_node(target), _node(source), slug)
 

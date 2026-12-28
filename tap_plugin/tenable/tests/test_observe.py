@@ -782,3 +782,28 @@ def test_without_a_hosts_reading_a_banner_name_is_not_reached(secrets, home):
     verdicts = {e["id"]: e["verdict"] for e in json.loads((run_dir / "shapes.json").read_text())["ledger"]}
     assert verdicts["swenum-os-amazon"] == observe.NOT_REACHED
     assert verdicts["osid-authoritative-methods"] == observe.CONTRADICTED
+
+
+@pytest.mark.spec("req-tenable-asset-lists-4")
+@pytest.mark.parametrize(
+    ("lists", "verdict", "note"),
+    [
+        (
+            [
+                {"id": "1", "type": "static", "typeFields": {"definedIPs": "10.0.0.1,2001:db8::1"}},
+                {"id": "2", "type": "combination", "typeFields": {"combinations": {"operator": "union"}}},
+                {"id": "3", "type": "ldapquery", "typeFields": {"definedLDAPQuery": {}}},
+            ],
+            observe.SETTLED,
+            "combination 1/1, static 1/1",
+        ),
+        ([{"id": "1", "type": "static", "definedIPs": "10.0.0.1"}], observe.CONTRADICTED, "static 0/1"),
+        ([{"id": "3", "type": "ldapquery"}], observe.NOT_REACHED, "no static"),
+    ],
+    ids=["carried", "top level only", "no documented type"],
+)
+def test_the_asset_list_read_says_whether_type_fields_carry_the_definition(secrets, home, lists, verdict, note):
+    _report, run_dir = observe_run(secrets, home, instance({("GET", "/rest/asset"): [ok({"usable": lists})]}))
+    (entry,) = [e for e in json.loads((run_dir / "shapes.json").read_text())["ledger"] if e["id"] == "assetlist-typefields"]
+    assert entry["verdict"] == verdict and note in entry["note"]
+    assert "10.0.0.1" not in (run_dir / "shapes.json").read_text()

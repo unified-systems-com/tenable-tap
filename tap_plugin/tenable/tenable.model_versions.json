@@ -107,6 +107,27 @@
         "version": 1
       }
     ],
+    "COMBINES_ASSET_LIST__tenable": [
+      {
+        "definition": {
+          "endpoint_rules": {
+            "sources": [
+              "tenable__tenable_asset_list"
+            ],
+            "targets": [
+              "tenable__tenable_asset_list"
+            ]
+          },
+          "event_time": null,
+          "identity": {
+            "discriminators": []
+          },
+          "property_rules": null
+        },
+        "fingerprint": "9cdf56c16a6ccbbdff51582501c2fdc3a7ad67f729748bcc3c4bb7a0d263982a",
+        "version": 1
+      }
+    ],
     "COVERS_ASSET_LIST__tenable": [
       {
         "definition": {
@@ -3531,6 +3552,431 @@
         },
         "fingerprint": "712991695f50b29a2772ae02a2579c3622c8189b5637401fa6fbfbee197d8f49",
         "version": 4
+      },
+      {
+        "definition": {
+          "constraints": [],
+          "edge_rules": {
+            "inbound": [
+              {
+                "edges": [
+                  {
+                    "type": "COMBINES_ASSET_LIST__tenable"
+                  }
+                ],
+                "nodes": [
+                  {
+                    "type": "tenable__tenable_asset_list"
+                  }
+                ]
+              },
+              {
+                "edges": [
+                  {
+                    "type": "COVERS_ASSET_LIST__tenable"
+                  }
+                ],
+                "nodes": [
+                  {
+                    "type": "tenable__tenable_accept_risk_rule"
+                  },
+                  {
+                    "type": "tenable__tenable_recast_risk_rule"
+                  }
+                ]
+              }
+            ],
+            "outbound": [
+              {
+                "edges": [
+                  {
+                    "type": "COMBINES_ASSET_LIST__tenable"
+                  }
+                ],
+                "nodes": [
+                  {
+                    "type": "tenable__tenable_asset_list"
+                  }
+                ]
+              }
+            ]
+          },
+          "event_time": {
+            "end": null,
+            "kind": "created",
+            "reader": "tap_plugin.tenable.event_time:from_tenable_epoch",
+            "shape": "interval",
+            "start": "created_time"
+          },
+          "fields": {
+            "asset_id": {
+              "null": false,
+              "type": "TextField"
+            },
+            "asset_type": {
+              "null": true,
+              "type": "TextField"
+            },
+            "asset_uuid": {
+              "null": true,
+              "type": "TextField"
+            },
+            "combinations": {
+              "null": true,
+              "type": "JSONField"
+            },
+            "created_time": {
+              "null": true,
+              "type": "TextField"
+            },
+            "defined_dns_name_list": {
+              "null": true,
+              "type": "JSONField"
+            },
+            "defined_dns_names": {
+              "null": true,
+              "type": "TextField"
+            },
+            "defined_ips": {
+              "null": true,
+              "type": "TextField"
+            },
+            "defined_ranges": {
+              "null": true,
+              "type": "JSONField"
+            },
+            "description": {
+              "null": true,
+              "type": "TextField"
+            },
+            "id": {
+              "null": false,
+              "primary_key": true,
+              "type": "BigAutoField"
+            },
+            "instance_key": {
+              "max_length": 1024,
+              "null": false,
+              "type": "CharField"
+            },
+            "modified_time": {
+              "null": true,
+              "type": "TextField"
+            },
+            "name": {
+              "null": true,
+              "type": "TextField"
+            },
+            "rules": {
+              "null": true,
+              "type": "JSONField"
+            },
+            "state": {
+              "max_length": 16,
+              "null": true,
+              "type": "CharField"
+            },
+            "tags": {
+              "null": true,
+              "type": "TextField"
+            },
+            "truncated_fields": {
+              "null": true,
+              "type": "JSONField"
+            }
+          },
+          "key": [
+            "instance_key",
+            "asset_id"
+          ],
+          "service_schema": {
+            "create_required": [
+              "asset_id",
+              "instance_key"
+            ],
+            "fields": {
+              "asset_id": {
+                "maxLength": 194,
+                "minLength": 1,
+                "type": "string"
+              },
+              "asset_type": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "asset_uuid": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "combinations": {
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "created_time": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "defined_dns_name_list": {
+                "items": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "defined_dns_names": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "defined_ips": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "defined_ranges": {
+                "items": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "description": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "instance_key": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "modified_time": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "rules": {
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "state": {
+                "enum": [
+                  "current",
+                  "withdrawn",
+                  null
+                ],
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "tags": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "truncated_fields": {
+                "type": [
+                  "array",
+                  "null"
+                ]
+              }
+            },
+            "validation": {
+              "asset_id": {
+                "schema": {
+                  "maxLength": 194,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "validation": "jsonschema"
+              },
+              "asset_type": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "asset_uuid": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "combinations": {
+                "schema": {
+                  "type": [
+                    "object",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "created_time": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "defined_dns_name_list": {
+                "schema": {
+                  "items": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "defined_dns_names": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "defined_ips": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "defined_ranges": {
+                "schema": {
+                  "items": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "description": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "instance_key": {
+                "schema": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "validation": "jsonschema"
+              },
+              "modified_time": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "name": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "rules": {
+                "schema": {
+                  "type": [
+                    "object",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "state": {
+                "schema": {
+                  "enum": [
+                    "current",
+                    "withdrawn",
+                    null
+                  ],
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "tags": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "truncated_fields": {
+                "schema": {
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              }
+            }
+          }
+        },
+        "fingerprint": "8bdf33f5cdee28c14792019691f3b97e09587bd9624fa39ec807459e81eddaed",
+        "version": 5
       }
     ],
     "tenable__tenable_compliance_result": [
@@ -13291,6 +13737,462 @@
         },
         "fingerprint": "705252c0edd1035f7e161a8257fcfee22584b3d97b1035bf662ba2bbd9facdfa",
         "version": 5
+      },
+      {
+        "definition": {
+          "constraints": [],
+          "edge_rules": {
+            "inbound": [
+              {
+                "edges": [
+                  {
+                    "type": "ABOUT_HOST__tenable"
+                  }
+                ],
+                "nodes": [
+                  {
+                    "type": "tenable__tenable_finding"
+                  },
+                  {
+                    "type": "tenable__tenable_compliance_result"
+                  }
+                ]
+              }
+            ],
+            "outbound": [
+              {
+                "edges": [
+                  {
+                    "type": "HOSTS_PROGRAM__tenable"
+                  }
+                ],
+                "nodes": [
+                  {
+                    "type": "tenable__tenable_observed_program"
+                  }
+                ]
+              },
+              {
+                "edges": [
+                  {
+                    "type": "OBSERVED_AT_ADDRESS__tenable"
+                  }
+                ],
+                "nodes": [
+                  {
+                    "type": "computing_core__ip_address"
+                  }
+                ]
+              },
+              {
+                "edges": [
+                  {
+                    "type": "RECORDED_IN_REPOSITORY__tenable"
+                  }
+                ],
+                "nodes": [
+                  {
+                    "type": "tenable__tenable_repository"
+                  }
+                ]
+              },
+              {
+                "edges": [
+                  {
+                    "type": "REPORTS_INTERFACE__tenable"
+                  }
+                ],
+                "nodes": [
+                  {
+                    "type": "computing_core__network_interface"
+                  }
+                ]
+              },
+              {
+                "edges": [
+                  {
+                    "type": "TRACKS_HOST__tenable"
+                  }
+                ],
+                "nodes": [
+                  {
+                    "type": "computing_core__host"
+                  }
+                ]
+              }
+            ]
+          },
+          "event_time": {
+            "shape": "none"
+          },
+          "fields": {
+            "agent_uuid": {
+              "null": true,
+              "type": "TextField"
+            },
+            "dns_name": {
+              "null": true,
+              "type": "TextField"
+            },
+            "ec2_instance_id": {
+              "null": true,
+              "type": "TextField"
+            },
+            "host_key": {
+              "max_length": 64,
+              "null": false,
+              "type": "CharField"
+            },
+            "host_summary": {
+              "null": true,
+              "type": "JSONField"
+            },
+            "host_uniqueness": {
+              "null": false,
+              "type": "TextField"
+            },
+            "host_uuid": {
+              "null": true,
+              "type": "TextField"
+            },
+            "id": {
+              "null": false,
+              "primary_key": true,
+              "type": "BigAutoField"
+            },
+            "instance_key": {
+              "max_length": 1024,
+              "null": false,
+              "type": "CharField"
+            },
+            "ip": {
+              "null": true,
+              "type": "TextField"
+            },
+            "ips": {
+              "null": true,
+              "type": "TextField"
+            },
+            "mac_address": {
+              "null": true,
+              "type": "TextField"
+            },
+            "netbios_name": {
+              "null": true,
+              "type": "TextField"
+            },
+            "operating_system": {
+              "null": true,
+              "type": "TextField"
+            },
+            "os_id": {
+              "null": true,
+              "type": "TextField"
+            },
+            "os_identified_by": {
+              "null": true,
+              "type": "TextField"
+            },
+            "os_version_id": {
+              "null": true,
+              "type": "TextField"
+            },
+            "repository_id": {
+              "null": false,
+              "type": "TextField"
+            },
+            "truncated_fields": {
+              "null": true,
+              "type": "JSONField"
+            }
+          },
+          "key": [
+            "instance_key",
+            "host_key"
+          ],
+          "service_schema": {
+            "create_required": [
+              "host_key",
+              "host_uniqueness",
+              "instance_key",
+              "repository_id"
+            ],
+            "fields": {
+              "agent_uuid": {
+                "maxLength": 660,
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "dns_name": {
+                "maxLength": 660,
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "ec2_instance_id": {
+                "pattern": "^i-[0-9a-f]{8}(?:[0-9a-f]{9})?$",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "host_key": {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              "host_summary": {
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "host_uniqueness": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "host_uuid": {
+                "maxLength": 660,
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "instance_key": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "ip": {
+                "maxLength": 660,
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "ips": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "mac_address": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "netbios_name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "operating_system": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "os_id": {
+                "pattern": "^[a-z0-9][a-z0-9._-]*$",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "os_identified_by": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "os_version_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "repository_id": {
+                "maxLength": 194,
+                "minLength": 1,
+                "type": "string"
+              },
+              "truncated_fields": {
+                "type": [
+                  "array",
+                  "null"
+                ]
+              }
+            },
+            "validation": {
+              "agent_uuid": {
+                "schema": {
+                  "maxLength": 660,
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "dns_name": {
+                "schema": {
+                  "maxLength": 660,
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "ec2_instance_id": {
+                "schema": {
+                  "pattern": "^i-[0-9a-f]{8}(?:[0-9a-f]{9})?$",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "host_key": {
+                "schema": {
+                  "pattern": "^[0-9a-f]{64}$",
+                  "type": "string"
+                },
+                "validation": "jsonschema"
+              },
+              "host_summary": {
+                "schema": {
+                  "type": [
+                    "object",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "host_uniqueness": {
+                "schema": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "validation": "jsonschema"
+              },
+              "host_uuid": {
+                "schema": {
+                  "maxLength": 660,
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "instance_key": {
+                "schema": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "validation": "jsonschema"
+              },
+              "ip": {
+                "schema": {
+                  "maxLength": 660,
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "ips": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "mac_address": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "netbios_name": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "operating_system": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "os_id": {
+                "schema": {
+                  "pattern": "^[a-z0-9][a-z0-9._-]*$",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "os_identified_by": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "os_version_id": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "repository_id": {
+                "schema": {
+                  "maxLength": 194,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "validation": "jsonschema"
+              },
+              "truncated_fields": {
+                "schema": {
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              }
+            }
+          }
+        },
+        "fingerprint": "efe9c6fe5944aa89eb348eddce5db6e83bda251615f757032b5b1114ea9bc3ad",
+        "version": 6
       }
     ],
     "tenable__tenable_observed_program": [
@@ -17643,6 +18545,940 @@
         },
         "fingerprint": "b71a9ceee2892721e1af27bcdaf46873854978610fcbddcd08b599f559c463fb",
         "version": 4
+      },
+      {
+        "definition": {
+          "constraints": [],
+          "edge_rules": {
+            "inbound": [
+              {
+                "edges": [
+                  {
+                    "type": "ABOUT_PLUGIN__tenable"
+                  }
+                ],
+                "nodes": [
+                  {
+                    "type": "tenable__tenable_finding"
+                  },
+                  {
+                    "type": "tenable__tenable_compliance_result"
+                  }
+                ]
+              },
+              {
+                "edges": [
+                  {
+                    "type": "COVERS_PLUGIN__tenable"
+                  }
+                ],
+                "nodes": [
+                  {
+                    "type": "tenable__tenable_accept_risk_rule"
+                  },
+                  {
+                    "type": "tenable__tenable_recast_risk_rule"
+                  }
+                ]
+              }
+            ],
+            "outbound": [
+              {
+                "edges": [
+                  {
+                    "type": "ABOUT_VULNERABILITY__tenable"
+                  }
+                ],
+                "nodes": [
+                  {
+                    "type": "compliance_core__compliance_vulnerability"
+                  }
+                ]
+              },
+              {
+                "edges": [
+                  {
+                    "type": "IN_PLUGIN_FAMILY__tenable"
+                  }
+                ],
+                "nodes": [
+                  {
+                    "type": "tenable__tenable_plugin_family"
+                  }
+                ]
+              }
+            ]
+          },
+          "event_time": {
+            "field": "plugin_pub_date",
+            "kind": "published",
+            "reader": "tap_plugin.tenable.event_time:from_tenable_epoch",
+            "shape": "moment"
+          },
+          "fields": {
+            "agent": {
+              "null": true,
+              "type": "TextField"
+            },
+            "base_score": {
+              "null": true,
+              "type": "TextField"
+            },
+            "check_type": {
+              "null": true,
+              "type": "TextField"
+            },
+            "cisa_known_exploited": {
+              "max_length": 5,
+              "null": true,
+              "type": "CharField"
+            },
+            "cpe": {
+              "null": true,
+              "type": "TextField"
+            },
+            "cve": {
+              "null": true,
+              "type": "TextField"
+            },
+            "cvss_v3_base_score": {
+              "null": true,
+              "type": "TextField"
+            },
+            "cvss_v3_temporal_score": {
+              "null": true,
+              "type": "TextField"
+            },
+            "cvss_v3_vector": {
+              "null": true,
+              "type": "TextField"
+            },
+            "cvss_v4_base_score": {
+              "null": true,
+              "type": "TextField"
+            },
+            "cvss_v4_vector": {
+              "null": true,
+              "type": "TextField"
+            },
+            "cvss_vector": {
+              "null": true,
+              "type": "TextField"
+            },
+            "dependencies": {
+              "null": true,
+              "type": "TextField"
+            },
+            "description": {
+              "null": true,
+              "type": "TextField"
+            },
+            "epss_score": {
+              "null": true,
+              "type": "TextField"
+            },
+            "exploit_available": {
+              "null": true,
+              "type": "TextField"
+            },
+            "exploit_ease": {
+              "null": true,
+              "type": "TextField"
+            },
+            "exploit_frameworks": {
+              "null": true,
+              "type": "TextField"
+            },
+            "id": {
+              "null": false,
+              "primary_key": true,
+              "type": "BigAutoField"
+            },
+            "instance_key": {
+              "max_length": 1024,
+              "null": false,
+              "type": "CharField"
+            },
+            "modified_time": {
+              "null": true,
+              "type": "TextField"
+            },
+            "name": {
+              "null": true,
+              "type": "TextField"
+            },
+            "patch_pub_date": {
+              "null": true,
+              "type": "TextField"
+            },
+            "plugin_id": {
+              "null": false,
+              "type": "TextField"
+            },
+            "plugin_mod_date": {
+              "null": true,
+              "type": "TextField"
+            },
+            "plugin_pub_date": {
+              "null": true,
+              "type": "TextField"
+            },
+            "plugin_type": {
+              "null": true,
+              "type": "TextField"
+            },
+            "read_detail": {
+              "null": true,
+              "type": "TextField"
+            },
+            "read_state": {
+              "max_length": 16,
+              "null": true,
+              "type": "CharField"
+            },
+            "required_ports": {
+              "null": true,
+              "type": "TextField"
+            },
+            "required_udp_ports": {
+              "null": true,
+              "type": "TextField"
+            },
+            "risk_factor": {
+              "null": true,
+              "type": "TextField"
+            },
+            "see_also": {
+              "null": true,
+              "type": "TextField"
+            },
+            "seol_date": {
+              "null": true,
+              "type": "TextField"
+            },
+            "solution": {
+              "null": true,
+              "type": "TextField"
+            },
+            "stig_severity": {
+              "null": true,
+              "type": "TextField"
+            },
+            "synopsis": {
+              "null": true,
+              "type": "TextField"
+            },
+            "temporal_score": {
+              "null": true,
+              "type": "TextField"
+            },
+            "truncated_fields": {
+              "null": true,
+              "type": "JSONField"
+            },
+            "version": {
+              "null": true,
+              "type": "TextField"
+            },
+            "vpr_context": {
+              "null": true,
+              "type": "TextField"
+            },
+            "vpr_score": {
+              "null": true,
+              "type": "TextField"
+            },
+            "vuln_pub_date": {
+              "null": true,
+              "type": "TextField"
+            },
+            "xrefs": {
+              "null": true,
+              "type": "TextField"
+            }
+          },
+          "key": [
+            "instance_key",
+            "plugin_id"
+          ],
+          "service_schema": {
+            "create_required": [
+              "instance_key",
+              "plugin_id"
+            ],
+            "fields": {
+              "agent": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "base_score": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "check_type": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "cisa_known_exploited": {
+                "enum": [
+                  "true",
+                  "false",
+                  null
+                ],
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "cpe": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "cve": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "cvss_v3_base_score": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "cvss_v3_temporal_score": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "cvss_v3_vector": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "cvss_v4_base_score": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "cvss_v4_vector": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "cvss_vector": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "dependencies": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "description": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "epss_score": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "exploit_available": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "exploit_ease": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "exploit_frameworks": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "instance_key": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "modified_time": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "patch_pub_date": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "plugin_id": {
+                "maxLength": 194,
+                "minLength": 1,
+                "type": "string"
+              },
+              "plugin_mod_date": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "plugin_pub_date": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "plugin_type": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "read_detail": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "read_state": {
+                "enum": [
+                  "read",
+                  "read_failed",
+                  "ceiling_exceeded",
+                  "invalid_reply",
+                  "not_read",
+                  null
+                ],
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "required_ports": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "required_udp_ports": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "risk_factor": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "see_also": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "seol_date": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "solution": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "stig_severity": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "synopsis": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "temporal_score": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "truncated_fields": {
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "version": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "vpr_context": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "vpr_score": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "vuln_pub_date": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "xrefs": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "validation": {
+              "agent": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "base_score": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "check_type": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "cisa_known_exploited": {
+                "schema": {
+                  "enum": [
+                    "true",
+                    "false",
+                    null
+                  ],
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "cpe": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "cve": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "cvss_v3_base_score": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "cvss_v3_temporal_score": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "cvss_v3_vector": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "cvss_v4_base_score": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "cvss_v4_vector": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "cvss_vector": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "dependencies": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "description": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "epss_score": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "exploit_available": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "exploit_ease": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "exploit_frameworks": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "instance_key": {
+                "schema": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "validation": "jsonschema"
+              },
+              "modified_time": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "name": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "patch_pub_date": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "plugin_id": {
+                "schema": {
+                  "maxLength": 194,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "validation": "jsonschema"
+              },
+              "plugin_mod_date": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "plugin_pub_date": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "plugin_type": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "read_detail": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "read_state": {
+                "schema": {
+                  "enum": [
+                    "read",
+                    "read_failed",
+                    "ceiling_exceeded",
+                    "invalid_reply",
+                    "not_read",
+                    null
+                  ],
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "required_ports": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "required_udp_ports": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "risk_factor": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "see_also": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "seol_date": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "solution": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "stig_severity": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "synopsis": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "temporal_score": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "truncated_fields": {
+                "schema": {
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "version": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "vpr_context": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "vpr_score": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "vuln_pub_date": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "xrefs": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              }
+            }
+          }
+        },
+        "fingerprint": "f3052f642d6a3ba3a9e5778172b0ab293923b2e1546961cba4cde8469d7321e4",
+        "version": 5
       }
     ],
     "tenable__tenable_plugin_family": [

@@ -1,0 +1,9 @@
+{
+  "slug": "COMBINES_ASSET_LIST__tenable",
+  "name": "Combines Asset List",
+  "description": "A combination asset list is built from the asset list this edge points at: the list is an operand somewhere in its union, intersection, difference or complement tree. The tree, with its operators, is the combination list's combinations field; the edge makes each operand traversable. A reference, not containment: an operand list exists on its own and may feed several combinations.",
+  "sources": ["tenable__tenable_asset_list"],
+  "targets": ["tenable__tenable_asset_list"],
+  "identity": {"discriminators": []},
+  "default_dimensions": {"tenable.area": "risk"}
+}

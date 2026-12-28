@@ -222,8 +222,9 @@ ALLOWLIST: tuple[Operation, ...] = (
         "/rest/asset",
         frozenset({MAIN}),
         fields=_fields(
-            "id", "uuid", "name", "description", "type", "definedIPs", "definedDNSNames", "rules", "combinations", "tags",
-            "createdTime", "modifiedTime",
+            # typeFields holds the definition (tenable-tap#111); only its definedIPs, definedDNSNames, rules and
+            # combinations are stored, so an LDAP-query list's query and server reference are read and not kept.
+            "id", "uuid", "name", "description", "type", "typeFields", "tags", "createdTime", "modifiedTime",
         ),
     ),
     Operation(
