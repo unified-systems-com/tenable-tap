@@ -226,6 +226,33 @@ def _out_dir(credential: Credential, root: Path | None) -> Path:
     return out
 
 
+#: The typeFields members the collector stores; every other member of an asset list's typeFields (an LDAP-query
+#: list's query, and any server or credential reference it carries) is replaced before a body is recorded (tenable-tap#111).
+ASSET_LIST_STORED_MEMBERS = frozenset({"definedIPs", "definedDNSNames", "rules", "combinations"})
+NOT_RECORDED = "<not recorded>"
+
+
+def _recordable(operation: str, data: Any) -> Any:
+    """``data`` as it may be written by --record-bodies: an asset list read keeps only the typeFields members the
+    collector stores, the others named but their values replaced, so the record shows the shape and holds no LDAP
+    material. Every other read is unchanged."""
+    if operation != "asset_list":
+        return data
+    if isinstance(data, dict):
+        # Security Center's envelope holds the read under ``response``; a list read's halves are ``usable`` and ``manageable``.
+        return {k: _recordable(operation, v) if k in ("response", "usable", "manageable") else v for k, v in data.items()}
+    if not isinstance(data, list):
+        return data
+    out = []
+    for item in data:
+        fields = item.get("typeFields") if isinstance(item, dict) else None
+        if isinstance(fields, dict):
+            kept = {k: (v if k in ASSET_LIST_STORED_MEMBERS else NOT_RECORDED) for k, v in fields.items()}
+            item = {**item, "typeFields": kept}
+        out.append(item)
+    return out
+
+
 def _save(ctx: Context, step: str, reply: Reply | None, failure: ReadFailed | None) -> None:
     """Record one response's shape, and with --record-bodies its redacted body."""
     ctx.counter += 1
@@ -240,7 +267,7 @@ def _save(ctx: Context, step: str, reply: Reply | None, failure: ReadFailed | No
     if ctx.record_bodies and reply is not None:
         # The parsed body, written back out, not the raw bytes: JSON can spell a key with escapes
         # (\u0061ccess...) that a byte replacement misses and a later parse rebuilds.
-        body, count = ctx.credential.redact(json.dumps(reply.data, indent=1, ensure_ascii=False))
+        body, count = ctx.credential.redact(json.dumps(_recordable(reply.operation, reply.data), indent=1, ensure_ascii=False))
         ctx.redactions += count
         write_private(ctx.out_dir / f"{ctx.counter:03d}-{re.sub(r'[^a-z0-9]+', '-', step.lower())}.json", body)
 

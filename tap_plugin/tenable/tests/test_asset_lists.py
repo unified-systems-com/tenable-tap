@@ -8,8 +8,10 @@ from the field report on tenable-tap#111. The values are synthetic.
 import json
 
 import pytest
+from tap_grid.services import create_node
 
 from tap_plugin.tenable.collectors.tenable_collector import inventory
+from tap_plugin.tenable.identity import FREE_TEXT_CEILING_BYTES
 from tap_plugin.tenable.model_links import _asset_list_5
 from tap_plugin.tenable.models import TenableAssetList
 from tap_plugin.tenable.tests.fakes import LAST, ok, sealed
@@ -338,3 +340,24 @@ class TestVersionFive:
             _asset_list_5({"rules": "10.0.0.1"})
         with pytest.raises(RecordRefused):
             _asset_list_5({"combinations": "[1, 2]"})
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("rules", {"operator": "all", "children": ["x" * FREE_TEXT_CEILING_BYTES]}),
+        (
+            "combinations",
+            {"operator": "union", "operand1": {"id": "x" * FREE_TEXT_CEILING_BYTES}},
+        ),
+        ("defined_ranges", ["x" * FREE_TEXT_CEILING_BYTES]),
+        ("defined_dns_name_list", ["x" * FREE_TEXT_CEILING_BYTES]),
+    ],
+)
+def test_the_new_json_columns_have_the_free_text_ceiling(field, value):
+    payload = {"instance_key": "sc-one", "asset_id": "12"}
+    assert create_node("tenable__tenable_asset_list", payload).success
+    assert not create_node(
+        "tenable__tenable_asset_list", {**payload, "asset_id": "13", field: value}
+    ).success

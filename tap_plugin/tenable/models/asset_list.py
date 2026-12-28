@@ -71,7 +71,7 @@ class TenableAssetList(TenableNode):
         "description": STR_OR_NULL,
         "asset_type": STR_OR_NULL,
         **dict.fromkeys(_DEFINITION, STR_OR_NULL),
-        **dict.fromkeys(_ENTRIES, _ENTRY_LIST),
+        **{name: dict(_ENTRY_LIST) for name in _ENTRIES},
         "rules": OBJECT_OR_NULL,
         "combinations": OBJECT_OR_NULL,
         "tags": STR_OR_NULL,

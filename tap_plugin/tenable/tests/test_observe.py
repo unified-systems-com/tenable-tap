@@ -807,3 +807,14 @@ def test_the_asset_list_read_says_whether_type_fields_carry_the_definition(secre
     (entry,) = [e for e in json.loads((run_dir / "shapes.json").read_text())["ledger"] if e["id"] == "assetlist-typefields"]
     assert entry["verdict"] == verdict and note in entry["note"]
     assert "10.0.0.1" not in (run_dir / "shapes.json").read_text()
+
+
+@pytest.mark.spec("req-tenable-asset-lists-3")
+def test_a_recorded_asset_list_body_keeps_no_ldap_material(secrets, home):
+    ldap = {"id": "3", "type": "ldapquery", "typeFields": {"definedLDAPQuery": {"searchBase": "DC=sentinel-base"}, "ldap": {"id": "2", "password": "sentinel-password"}}}
+    static = {"id": "1", "type": "static", "typeFields": {"definedIPs": "192.0.2.0/24"}}
+    _, run_dir = observe_run(secrets, home, instance({("GET", "/rest/asset"): [ok({"usable": [ldap, static], "manageable": [ldap]})]}), "--record-bodies")
+    written = "".join(p.read_text() for p in run_dir.iterdir() if p.is_file())
+    assert "sentinel-password" not in written and "sentinel-base" not in written
+    (body,) = [p for p in run_dir.iterdir() if p.name.endswith("-asset-lists.json")]
+    assert "192.0.2.0/24" in body.read_text() and observe.NOT_RECORDED in body.read_text()
