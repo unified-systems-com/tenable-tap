@@ -827,8 +827,9 @@ def test_a_recorded_asset_list_body_keeps_no_ldap_material(secrets, home):
         [{"id": "3", "typeFields": {"ldap": {"password": "sentinel-password"}}}],
         {"elsewhere": {"nested": [{"id": "3", "typeFields": {"ldap": {"password": "sentinel-password"}}}]}},
         {"usable": [{"id": "3", "typeFields": "sentinel-password"}]},
+        [{"id": "3", "typeFields": {"rules": {"typeFields": {"ldap": {"password": "sentinel-password"}}}}}],
     ],
-    ids=["a bare list", "an unexpected envelope", "typeFields not an object"],
+    ids=["a bare list", "an unexpected envelope", "typeFields not an object", "nested inside a kept member"],
 )
 def test_any_type_fields_in_a_recorded_asset_list_body_is_scrubbed(body):
     recorded = json.dumps(observe._recordable("asset_list", {"response": body}))

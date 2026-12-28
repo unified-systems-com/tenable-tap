@@ -361,3 +361,45 @@ def test_the_new_json_columns_have_the_free_text_ceiling(field, value):
     assert not create_node(
         "tenable__tenable_asset_list", {**payload, "asset_id": "13", field: value}
     ).success
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.spec("req-tenable-asset-lists-5")
+@pytest.mark.usefixtures("secrets", "isolate_collector_registry")
+@pytest.mark.parametrize(
+    "later",
+    [
+        {"id": "40", "name": "no tree", "type": "combination", "typeFields": {}},
+        {
+            "id": "40",
+            "name": "tree not an object",
+            "type": "combination",
+            "typeFields": {"combinations": "12"},
+        },
+        {"id": "40", "name": "no type, no tree"},
+    ],
+    ids=["missing", "not an object", "no type"],
+)
+def test_a_combination_read_without_its_tree_keeps_its_edges(monkeypatch, later):
+    lists = [static("12", "U-12"), static("13", "U-13")]
+    both = {"operator": "union", "operand1": {"id": "12"}, "operand2": {"id": "13"}}
+    _run_collection(
+        monkeypatch, armed_console(*lists, combination("40", both)), armed=True
+    )
+    _run_collection(monkeypatch, armed_console(*lists, later), armed=True)
+    assert targets("40") == ["12", "13"]
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.spec("req-tenable-asset-lists-5")
+@pytest.mark.usefixtures("secrets", "isolate_collector_registry")
+def test_a_list_that_became_static_loses_its_operand_edges(monkeypatch):
+    lists = [static("12", "U-12"), static("13", "U-13")]
+    both = {"operator": "union", "operand1": {"id": "12"}, "operand2": {"id": "13"}}
+    _run_collection(
+        monkeypatch, armed_console(*lists, combination("40", both)), armed=True
+    )
+    _run_collection(
+        monkeypatch, armed_console(*lists, static("40", "C-40")), armed=True
+    )
+    assert targets("40") == []

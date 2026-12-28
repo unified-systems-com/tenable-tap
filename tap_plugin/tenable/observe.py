@@ -249,7 +249,7 @@ def _scrub_type_fields(value: Any) -> Any:
     out = {}
     for key, member in value.items():
         if key == "typeFields" and isinstance(member, dict):
-            out[key] = {k: (v if k in ASSET_LIST_STORED_MEMBERS else NOT_RECORDED) for k, v in member.items()}
+            out[key] = {k: (_scrub_type_fields(v) if k in ASSET_LIST_STORED_MEMBERS else NOT_RECORDED) for k, v in member.items()}
         elif key == "typeFields" and member is not None:
             out[key] = NOT_RECORDED
         else:

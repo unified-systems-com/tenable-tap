@@ -1487,8 +1487,8 @@ def _operands_of_combinations(staged: inventory.Staged, out: _Instance, counters
     the tree names twice is one edge. The tree itself, with its operators, is the node's ``combinations``.
 
     Every list read claims its edges, so a tree that changes loses the operands it dropped. The claim is ``partial``
-    when one of the list's operands went unresolved, or in a drifted run, so an edge is never retired on what this
-    read could not see.
+    when one of the list's operands went unresolved, when a combination list (or one of no stated type) brought no
+    tree object, or in a drifted run, so an edge is never retired on what this read could not see.
     """
     payload = {n["entity"]["ref"]: n["node"] for n in staged.nodes}
     by_id = {key["asset_id"]: ref for _type, key, ref in staged.observed}
@@ -1505,7 +1505,11 @@ def _operands_of_combinations(staged: inventory.Staged, out: _Instance, counters
                 linked.add(to_ref)
                 out.edges.append(inventory.edge_between(f"{from_ref}:operand{len(linked)}", COMBINES_ASSET_LIST, from_ref, to_ref))
         unresolved += missed
-        read = "partial" if (missed or out.drifted) else "complete"
+        # A list that is, or may be, a combination but brought no tree object was not seen whole: claiming it complete
+        # would retire every operand it had (AI review on #112, round 3). A list of another known type has no operands.
+        tree = payload[from_ref].get("combinations")
+        unseen = not isinstance(tree, dict) and payload[from_ref].get("asset_type") in (None, "combination")
+        read = "partial" if (missed or unseen or out.drifted) else "complete"
         out.claims.append({"edge_type": COMBINES_ASSET_LIST, "anchor": {"entity_type": entity_type, "key": key}, "direction": "outbound", "read": read})
     if unresolved:
         counters["asset_list_operands_unresolved"] = counters.get("asset_list_operands_unresolved", 0) + unresolved
