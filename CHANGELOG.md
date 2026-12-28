@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.3.27](https://github.com/unified-systems-com/tenable-tap/compare/v0.3.26...v0.3.27) (2026-12-28)
+
+
+### Bug Fixes
+
+* count a missing combination operand as unresolved ([45db2b0](https://github.com/unified-systems-com/tenable-tap/commit/45db2b0d92a99fcdda86070ba69b17548de20551))
+* keep combination edges when the tree was not read; scrub nested typeFields ([29677b6](https://github.com/unified-systems-com/tenable-tap/commit/29677b69ef8cd3485fd2223b7d2c370a53095af6))
+* keep LDAP material out of recorded bodies; schema default per key ([36523ec](https://github.com/unified-systems-com/tenable-tap/commit/36523ec36a9ae287ae576f6ea3f68c78c9ce0f48))
+* read asset list definitions from typeFields; combination operands as edges ([3474227](https://github.com/unified-systems-com/tenable-tap/commit/3474227fec21a438c55349dbd088b2760fb7001d))
+* read asset list definitions from typeFields; combination operands as edges ([2f309b3](https://github.com/unified-systems-com/tenable-tap/commit/2f309b313b2c9d48b6f4a258285587c69624efa9))
+* scrub typeFields at any depth of a recorded asset list body ([fc59b20](https://github.com/unified-systems-com/tenable-tap/commit/fc59b2035cf2164bc23878ed849f7aec766a9c48))
+
 ## [0.3.26](https://github.com/unified-systems-com/tenable-tap/compare/v0.3.25...v0.3.26) (2026-12-20)
 
 
