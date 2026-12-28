@@ -1,50 +1,235 @@
 {
   "description": "The open assumptions the tenable spec rests on, each with the acceptance criterion that depends on it (req-tenable-observe-10). The observation command marks each one settled, contradicted or not reached for the instance it read. A settled entry still needs the operator's review before any requirement that depends on it moves to Implemented.",
   "assumptions": [
-    {"id": "paging-offsets", "acid": "req-tenable-response-contract-7", "claim": "An analysis page asked for [0, N) returns at most N records, with offsets sent both at the request root (documentation) and inside query (pyTenable)."},
-    {"id": "wasvuln-filter", "acid": "req-tenable-transport-7", "claim": "On Security Center 6.2 and later, wasVuln=excludeWas is accepted as a filter."},
-    {"id": "ip-filter-cidr", "acid": "req-tenable-scope-10", "claim": "The ip filter takes a CIDR block and returns exactly the records whose ip lies in it (checked with one observed address as a host-length block, against every result an unfiltered page holds for it)."},
-    {"id": "ip-filter-range", "acid": "req-tenable-scope-10", "claim": "The ip filter takes a low-high range and returns exactly the records whose ip lies in it (checked with one observed address as a one-address range, against every result an unfiltered page holds for it)."},
-    {"id": "ip-filter-list", "acid": "req-tenable-scope-10", "claim": "The ip filter takes a comma-separated list mixing a CIDR block and a low-high range and returns exactly the records whose ip lies in either (checked with two observed addresses: every record on one of them, every result the unfiltered page holds for them back, and totalRecords equal to the sum of each address's own total)."},
-    {"id": "ip-filter-not", "acid": "req-tenable-scope-10", "claim": "The ip filter takes the != operator with that list and returns exactly the records whose ip lies outside both (checked with two observed addresses: none returned on either, totalRecords equal to the unfiltered total less both addresses' totals, and, when one page holds every record, every other result back)."},
-    {"id": "lastseen-format", "acid": "req-tenable-response-contract-7", "claim": "The lastSeen filter takes the documented <minDaysBack>:<maxDaysBack> form."},
-    {"id": "valid-filter-names", "acid": "req-tenable-scope", "claim": "A query with an unknown filter is refused with a message listing the valid filter names, which include repositoryIDs, pluginID, port, protocol, severity, familyID, exploitAvailable, cveID, asset, recastRiskStatus and lastSeen."},
-    {"id": "host-uniqueness", "acid": "req-tenable-findings-11", "claim": "Every vulndetails record carries hostUniqueness (or uniqueness before 5.14), naming only fields from the known set."},
-    {"id": "host-uniqueness-per-format", "acid": "req-tenable-findings-12", "claim": "Each repository's records carry one hostUniqueness list, stable within the repository."},
-    {"id": "agent-uuid-field", "acid": "req-tenable-findings-11", "claim": "Agent repositories name uuid (the agent UUID) in hostUniqueness, and not agentUUID."},
-    {"id": "last-mitigated", "acid": "req-tenable-findings", "claim": "Records carry lastMitigated (documented only as a filter name)."},
-    {"id": "vuln-uuid", "acid": "req-tenable-findings", "claim": "Records carry vulnUUID and vulnUniqueness (guaranteed from 6.7)."},
-    {"id": "cve-on-finding", "acid": "req-tenable-plugin-5", "claim": "Records carry the plugin's cve string."},
-    {"id": "plugin-output-wrapper", "acid": "req-tenable-parsers", "claim": "pluginText is wrapped in <plugin_output> tags."},
-    {"id": "check-type", "acid": "req-tenable-findings", "claim": "The plugin read returns checkType values that tell remote checks from local ones."},
-    {"id": "compliance-elements", "acid": "req-tenable-compliance-results-2", "claim": "Compliance results carry cm: elements in pluginText."},
-    {"id": "accepted-default", "acid": "req-tenable-transport-9", "claim": "A query with no acceptRiskStatus filter excludes accepted results through the API, as it does in the query UI."},
-    {"id": "repository-lifetimes", "acid": "req-tenable-repository-3", "claim": "The repository list returns the four vulnerability lifetimes under the pinned fields."},
-    {"id": "feed-shape", "acid": "req-tenable-probe-5", "claim": "The feed read returns active and passive entries with an updateTime."},
-    {"id": "host-summary-fields", "acid": "req-tenable-observed-host-4", "claim": "The sumip tool returns the last authenticated and unauthenticated scan times and the OS CPE."},
-    {"id": "individual-view", "acid": "req-tenable-scan-result-5", "claim": "The individual view of a finished scan result returns its records."},
-    {"id": "scan-detail-scanners", "acid": "req-tenable-scan-result-4", "claim": "A scan result's detail record (progress) names the scanners that ran it."},
-    {"id": "scanner-org-view", "acid": "req-tenable-scanners-zones-4", "claim": "An organisation user's scanner list is narrowed to agent-capable scanners with few fields."},
-    {"id": "host-uuid-stability", "acid": "req-tenable-findings-8", "claim": "One plugin, port and IP does not appear both with and without a hostUUID."},
-    {"id": "director-detection", "acid": "req-tenable-probe-7", "claim": "A Director-managed or Enclave Security deployment can be told apart from a plain Security Center by the probe's reads."},
-    {"id": "hosts-paging", "acid": "req-tenable-response-contract-7", "claim": "The /hosts paging flag (not read in v0)."},
-    {"id": "swenum-banner", "acid": "req-tenable-parsers-11", "claim": "Plugin 22869 (Software Enumeration (SSH)) output opens with exactly one banner, 'Here is the list of packages installed on the remote <OS> system :', then one package per line (documented from public fixtures, not observed)."},
-    {"id": "swenum-os-names", "acid": "req-tenable-parsers-11", "claim": "The banner names one of Red Hat Linux, Ubuntu Linux, Debian Linux, Alpine Linux, Amazon Linux, Amazon Linux AMI, CentOS Linux, Rocky Linux, Alma Linux, VMware PhotonOS or EulerOS for the hosts the parser reads; any other name is parser_failed, never guessed."},
-    {"id": "swenum-rpm-lines", "acid": "req-tenable-parsers-11", "claim": "An RPM package line is pipe-separated: name-version-release with or without an architecture suffix, then the epoch ((none) or an integer) alone or followed by the install date after a space; gpg-pubkey entries are signing keys."},
-    {"id": "swenum-dpkg-lines", "acid": "req-tenable-parsers-11", "claim": "A dpkg package line follows dpkg -l: status, name (name:<arch> for multi-arch), version with any epoch, architecture, description; only ii is installed; the dpkg -l header lines may appear."},
-    {"id": "swenum-apk-lines", "acid": "req-tenable-parsers-11", "claim": "An apk package line is one token, name-version-r<N>."},
-    {"id": "swenum-os-amazon", "acid": "req-tenable-parsers-11", "claim": "'Amazon Linux' (older plugin text: 'Amazon Linux AMI') is printed for Amazon Linux 1, 2 and 2023 hosts, which share one knowledge-base key, and is followed by RPM lines; the distribution is amzn, held against each such host's own authoritative OS reading (plugin 11936, else 209654), and not reached where no host has one (plugin 1.34 public text and 1.23; a field run on 0.3.24 showed the name with RPM lines, tenable-tap#105)."},
-    {"id": "swenum-os-centos", "acid": "req-tenable-parsers-11", "claim": "'CentOS Linux' is printed for CentOS hosts and is followed by RPM lines; the distribution is centos, held against each such host's own authoritative OS reading (plugin 11936, else 209654), and not reached where no host has one (plugin 1.34 public text)."},
-    {"id": "swenum-os-rocky", "acid": "req-tenable-parsers-11", "claim": "'Rocky Linux' is printed for Rocky Linux hosts and is followed by RPM lines; the distribution is rocky, held against each such host's own authoritative OS reading (plugin 11936, else 209654), and not reached where no host has one (plugin 1.34 public text)."},
-    {"id": "swenum-os-alma", "acid": "req-tenable-parsers-11", "claim": "'Alma Linux' (with a space) is printed for AlmaLinux hosts and is followed by RPM lines; the distribution is almalinux, held against each such host's own authoritative OS reading (plugin 11936, else 209654), and not reached where no host has one (plugin 1.34 public text)."},
-    {"id": "swenum-os-photon", "acid": "req-tenable-parsers-11", "claim": "'VMware PhotonOS' is printed for Photon OS hosts and is followed by RPM lines; the distribution is photon, held against each such host's own authoritative OS reading (plugin 11936, else 209654), and not reached where no host has one (plugin 1.34 public text)."},
-    {"id": "swenum-os-euleros", "acid": "req-tenable-parsers-11", "claim": "'EulerOS' is printed for EulerOS hosts and is followed by RPM lines; the distribution is euleros, held against each such host's own authoritative OS reading (plugin 11936, else 209654), and not reached where no host has one (plugin 1.34 public text)."},
-    {"id": "swenum-rhel-confirmed", "acid": "req-tenable-parsers-11", "claim": "'Red Hat Linux' is also printed for Oracle Linux, Fedora and Scientific Linux hosts (plugin 1.34 public text). An RHEL host's list holds redhat-release (or its RHEL 7 server, workstation, client or computenode variant) with a release ending el<N>[_<minor>], and no package named with an oraclelinux-, fedora-, sl-, centos-, centos-linux-, centos-stream-, rocky- or almalinux-release prefix; a list that does not is stored unkeyed."},
-    {"id": "swenum-debian-confirmed", "acid": "req-tenable-parsers-11", "claim": "'Debian Linux' is also printed for Ubuntu and other Debian derivatives (plugin 1.34 public text). A Debian host's list holds base-files at a version of digits and dots with an optional +deb<N>u<M> suffix; Ubuntu's carries 'ubuntu', and a list without Debian's base-files is stored unkeyed."},
-    {"id": "osid-11936-shape", "acid": "req-tenable-parsers-12", "claim": "Plugin 11936 (OS Identification) output carries one reading: 'Remote operating system : <name>', further names one per line, 'Confidence level : <0-100>' (also 'Confidence Level'), then 'Method : <method>' (public sample output and Tenable's plugin page; not observed)."},
-    {"id": "osid-209654-shape", "acid": "req-tenable-parsers-12", "claim": "Plugin 209654 (OS Fingerprints Detected) output carries a 'Following OS Fingerprints were found' heading and one block per candidate in 11936's reading shape, plus Type and Fingerprint lines, then optionally the fingerprints that could not be used (public sample output and Tenable's plugin page; not observed)."},
-    {"id": "osid-names", "acid": "req-tenable-parsers-12", "claim": "Every single OS name an authoritative reading prints maps to an os-release ID by os_names.json: the legacy 'Linux Kernel <version> on <distribution>' form (public samples) and the normalized '<distribution> <version>' form Tenable announced in 2024; most distributions' exact strings are inferred, not seen."},
-    {"id": "osid-authoritative-methods", "acid": "req-tenable-parsers-12", "claim": "A host with a 22869 package list also carries an 11936 (or 209654) reading of exactly one name at confidence 100 by LinuxDistribution or uname, the methods that read the host itself; the spelling LinuxDistribution is from public samples, uname from Tenable's documentation."},
-    {"id": "swenum-empty-list", "acid": "req-tenable-parsers-11", "claim": "An empty package list prints 'There are no packages installed on the remote <OS> system.' in place of the banner (plugin 1.34 public text); it is an observed-empty result."}
+    {
+      "id": "paging-offsets",
+      "acid": "req-tenable-response-contract-7",
+      "claim": "An analysis page asked for [0, N) returns at most N records, with offsets sent both at the request root (documentation) and inside query (pyTenable)."
+    },
+    {
+      "id": "wasvuln-filter",
+      "acid": "req-tenable-transport-7",
+      "claim": "On Security Center 6.2 and later, wasVuln=excludeWas is accepted as a filter."
+    },
+    {
+      "id": "ip-filter-cidr",
+      "acid": "req-tenable-scope-10",
+      "claim": "The ip filter takes a CIDR block and returns exactly the records whose ip lies in it (checked with one observed address as a host-length block, against every result an unfiltered page holds for it)."
+    },
+    {
+      "id": "ip-filter-range",
+      "acid": "req-tenable-scope-10",
+      "claim": "The ip filter takes a low-high range and returns exactly the records whose ip lies in it (checked with one observed address as a one-address range, against every result an unfiltered page holds for it)."
+    },
+    {
+      "id": "ip-filter-list",
+      "acid": "req-tenable-scope-10",
+      "claim": "The ip filter takes a comma-separated list mixing a CIDR block and a low-high range and returns exactly the records whose ip lies in either (checked with two observed addresses: every record on one of them, every result the unfiltered page holds for them back, and totalRecords equal to the sum of each address's own total)."
+    },
+    {
+      "id": "ip-filter-not",
+      "acid": "req-tenable-scope-10",
+      "claim": "The ip filter takes the != operator with that list and returns exactly the records whose ip lies outside both (checked with two observed addresses: none returned on either, totalRecords equal to the unfiltered total less both addresses' totals, and, when one page holds every record, every other result back)."
+    },
+    {
+      "id": "lastseen-format",
+      "acid": "req-tenable-response-contract-7",
+      "claim": "The lastSeen filter takes the documented <minDaysBack>:<maxDaysBack> form."
+    },
+    {
+      "id": "valid-filter-names",
+      "acid": "req-tenable-scope",
+      "claim": "A query with an unknown filter is refused with a message listing the valid filter names, which include repositoryIDs, pluginID, port, protocol, severity, familyID, exploitAvailable, cveID, asset, recastRiskStatus and lastSeen."
+    },
+    {
+      "id": "host-uniqueness",
+      "acid": "req-tenable-findings-11",
+      "claim": "Every vulndetails record carries hostUniqueness (or uniqueness before 5.14), naming only fields from the known set."
+    },
+    {
+      "id": "host-uniqueness-per-format",
+      "acid": "req-tenable-findings-12",
+      "claim": "Each repository's records carry one hostUniqueness list, stable within the repository."
+    },
+    {
+      "id": "agent-uuid-field",
+      "acid": "req-tenable-findings-11",
+      "claim": "Agent repositories name uuid (the agent UUID) in hostUniqueness, and not agentUUID."
+    },
+    {
+      "id": "last-mitigated",
+      "acid": "req-tenable-findings",
+      "claim": "Records carry lastMitigated (documented only as a filter name)."
+    },
+    {
+      "id": "vuln-uuid",
+      "acid": "req-tenable-findings",
+      "claim": "Records carry vulnUUID and vulnUniqueness (guaranteed from 6.7)."
+    },
+    {
+      "id": "cve-on-finding",
+      "acid": "req-tenable-plugin-5",
+      "claim": "Records carry the plugin's cve string."
+    },
+    {
+      "id": "plugin-output-wrapper",
+      "acid": "req-tenable-parsers",
+      "claim": "pluginText is wrapped in <plugin_output> tags."
+    },
+    {
+      "id": "check-type",
+      "acid": "req-tenable-findings",
+      "claim": "The plugin read returns checkType values that tell remote checks from local ones."
+    },
+    {
+      "id": "compliance-elements",
+      "acid": "req-tenable-compliance-results-2",
+      "claim": "Compliance results carry cm: elements in pluginText."
+    },
+    {
+      "id": "accepted-default",
+      "acid": "req-tenable-transport-9",
+      "claim": "A query with no acceptRiskStatus filter excludes accepted results through the API, as it does in the query UI."
+    },
+    {
+      "id": "repository-lifetimes",
+      "acid": "req-tenable-repository-3",
+      "claim": "The repository list returns the four vulnerability lifetimes under the pinned fields."
+    },
+    {
+      "id": "feed-shape",
+      "acid": "req-tenable-probe-5",
+      "claim": "The feed read returns active and passive entries with an updateTime."
+    },
+    {
+      "id": "host-summary-fields",
+      "acid": "req-tenable-observed-host-4",
+      "claim": "The sumip tool returns the last authenticated and unauthenticated scan times and the OS CPE."
+    },
+    {
+      "id": "individual-view",
+      "acid": "req-tenable-scan-result-5",
+      "claim": "The individual view of a finished scan result returns its records."
+    },
+    {
+      "id": "scan-detail-scanners",
+      "acid": "req-tenable-scan-result-4",
+      "claim": "A scan result's detail record (progress) names the scanners that ran it."
+    },
+    {
+      "id": "scanner-org-view",
+      "acid": "req-tenable-scanners-zones-4",
+      "claim": "An organisation user's scanner list is narrowed to agent-capable scanners with few fields."
+    },
+    {
+      "id": "host-uuid-stability",
+      "acid": "req-tenable-findings-8",
+      "claim": "One plugin, port and IP does not appear both with and without a hostUUID."
+    },
+    {
+      "id": "director-detection",
+      "acid": "req-tenable-probe-7",
+      "claim": "A Director-managed or Enclave Security deployment can be told apart from a plain Security Center by the probe's reads."
+    },
+    {
+      "id": "hosts-paging",
+      "acid": "req-tenable-response-contract-7",
+      "claim": "The /hosts paging flag (not read in v0)."
+    },
+    {
+      "id": "swenum-banner",
+      "acid": "req-tenable-parsers-11",
+      "claim": "Plugin 22869 (Software Enumeration (SSH)) output opens with exactly one banner, 'Here is the list of packages installed on the remote <OS> system :', then one package per line (documented from public fixtures, not observed)."
+    },
+    {
+      "id": "swenum-os-names",
+      "acid": "req-tenable-parsers-11",
+      "claim": "The banner names one of Red Hat Linux, Ubuntu Linux, Debian Linux, Alpine Linux, Amazon Linux, Amazon Linux AMI, CentOS Linux, Rocky Linux, Alma Linux, VMware PhotonOS or EulerOS for the hosts the parser reads; any other name is parser_failed, never guessed."
+    },
+    {
+      "id": "swenum-rpm-lines",
+      "acid": "req-tenable-parsers-11",
+      "claim": "An RPM package line is pipe-separated: name-version-release with or without an architecture suffix, then the epoch ((none) or an integer) alone or followed by the install date after a space; gpg-pubkey entries are signing keys."
+    },
+    {
+      "id": "swenum-dpkg-lines",
+      "acid": "req-tenable-parsers-11",
+      "claim": "A dpkg package line follows dpkg -l: status, name (name:<arch> for multi-arch), version with any epoch, architecture, description; only ii is installed; the dpkg -l header lines may appear."
+    },
+    {
+      "id": "swenum-apk-lines",
+      "acid": "req-tenable-parsers-11",
+      "claim": "An apk package line is one token, name-version-r<N>."
+    },
+    {
+      "id": "swenum-os-amazon",
+      "acid": "req-tenable-parsers-11",
+      "claim": "'Amazon Linux' (older plugin text: 'Amazon Linux AMI') is printed for Amazon Linux 1, 2 and 2023 hosts, which share one knowledge-base key, and is followed by RPM lines; the distribution is amzn, held against each such host's own authoritative OS reading (plugin 11936, else 209654), and not reached where no host has one (plugin 1.34 public text and 1.23; a field run on 0.3.24 showed the name with RPM lines, tenable-tap#105)."
+    },
+    {
+      "id": "swenum-os-centos",
+      "acid": "req-tenable-parsers-11",
+      "claim": "'CentOS Linux' is printed for CentOS hosts and is followed by RPM lines; the distribution is centos, held against each such host's own authoritative OS reading (plugin 11936, else 209654), and not reached where no host has one (plugin 1.34 public text)."
+    },
+    {
+      "id": "swenum-os-rocky",
+      "acid": "req-tenable-parsers-11",
+      "claim": "'Rocky Linux' is printed for Rocky Linux hosts and is followed by RPM lines; the distribution is rocky, held against each such host's own authoritative OS reading (plugin 11936, else 209654), and not reached where no host has one (plugin 1.34 public text)."
+    },
+    {
+      "id": "swenum-os-alma",
+      "acid": "req-tenable-parsers-11",
+      "claim": "'Alma Linux' (with a space) is printed for AlmaLinux hosts and is followed by RPM lines; the distribution is almalinux, held against each such host's own authoritative OS reading (plugin 11936, else 209654), and not reached where no host has one (plugin 1.34 public text)."
+    },
+    {
+      "id": "swenum-os-photon",
+      "acid": "req-tenable-parsers-11",
+      "claim": "'VMware PhotonOS' is printed for Photon OS hosts and is followed by RPM lines; the distribution is photon, held against each such host's own authoritative OS reading (plugin 11936, else 209654), and not reached where no host has one (plugin 1.34 public text)."
+    },
+    {
+      "id": "swenum-os-euleros",
+      "acid": "req-tenable-parsers-11",
+      "claim": "'EulerOS' is printed for EulerOS hosts and is followed by RPM lines; the distribution is euleros, held against each such host's own authoritative OS reading (plugin 11936, else 209654), and not reached where no host has one (plugin 1.34 public text)."
+    },
+    {
+      "id": "swenum-rhel-confirmed",
+      "acid": "req-tenable-parsers-11",
+      "claim": "'Red Hat Linux' is also printed for Oracle Linux, Fedora and Scientific Linux hosts (plugin 1.34 public text). An RHEL host's list holds redhat-release (or its RHEL 7 server, workstation, client or computenode variant) with a release ending el<N>[_<minor>], and no package named with an oraclelinux-, fedora-, sl-, centos-, centos-linux-, centos-stream-, rocky- or almalinux-release prefix; a list that does not is stored unkeyed."
+    },
+    {
+      "id": "swenum-debian-confirmed",
+      "acid": "req-tenable-parsers-11",
+      "claim": "'Debian Linux' is also printed for Ubuntu and other Debian derivatives (plugin 1.34 public text). A Debian host's list holds base-files at a version of digits and dots with an optional +deb<N>u<M> suffix; Ubuntu's carries 'ubuntu', and a list without Debian's base-files is stored unkeyed."
+    },
+    {
+      "id": "osid-11936-shape",
+      "acid": "req-tenable-parsers-12",
+      "claim": "Plugin 11936 (OS Identification) output carries one reading: 'Remote operating system : <name>', further names one per line, 'Confidence level : <0-100>' (also 'Confidence Level'), then 'Method : <method>' (public sample output and Tenable's plugin page; not observed)."
+    },
+    {
+      "id": "osid-209654-shape",
+      "acid": "req-tenable-parsers-12",
+      "claim": "Plugin 209654 (OS Fingerprints Detected) output carries a 'Following OS Fingerprints were found' heading and one block per candidate in 11936's reading shape, plus Type and Fingerprint lines, then optionally the fingerprints that could not be used (public sample output and Tenable's plugin page; not observed)."
+    },
+    {
+      "id": "osid-names",
+      "acid": "req-tenable-parsers-12",
+      "claim": "Every single OS name an authoritative reading prints maps to an os-release ID by os_names.json: the legacy 'Linux Kernel <version> on <distribution>' form (public samples) and the normalized '<distribution> <version>' form Tenable announced in 2024; most distributions' exact strings are inferred, not seen."
+    },
+    {
+      "id": "osid-authoritative-methods",
+      "acid": "req-tenable-parsers-12",
+      "claim": "A host with a 22869 package list also carries an 11936 (or 209654) reading of exactly one name at confidence 100 by LinuxDistribution or uname, the methods that read the host itself; the spelling LinuxDistribution is from public samples, uname from Tenable's documentation."
+    },
+    {
+      "id": "swenum-empty-list",
+      "acid": "req-tenable-parsers-11",
+      "claim": "An empty package list prints 'There are no packages installed on the remote <OS> system.' in place of the banner (plugin 1.34 public text); it is an observed-empty result."
+    },
+    {
+      "id": "assetlist-typefields",
+      "acid": "req-tenable-asset-lists-4",
+      "claim": "The asset list read (GET /rest/asset with typeFields in its pinned fields) returns each list's definition under typeFields: definedIPs for a static list, definedDNSNames for a DNS-name list, rules for a dynamic list and combinations for a combination list. Tenable's API page lists typeFields among the list read's fields but shows no list response carrying it, and shows no rules or DNS-name response at all."
+    }
   ]
 }

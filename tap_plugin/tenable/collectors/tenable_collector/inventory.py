@@ -13,6 +13,7 @@ carries this run's ``instance_key``, so no edge can join two consoles (req-tenab
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
@@ -89,6 +90,10 @@ class Entry:
     edges: list[dict[str, Any]]
     constants: dict[str, str] = field(default_factory=dict)
     window: bool = False
+    #: Model field -> Security Center text field stored as the list of its entries (``entries_of``).
+    lists: dict[str, str] = field(default_factory=dict)
+    #: Model field -> Security Center field stored as the JSON value returned, not as text.
+    data: dict[str, str] = field(default_factory=dict)
 
     @property
     def key_field(self) -> str:
@@ -116,6 +121,8 @@ def entries() -> tuple[Entry, ...]:
             edges=e["edges"],
             constants=e.get("constants", {}),
             window=e.get("window", False),
+            lists=e.get("lists", {}),
+            data=e.get("data", {}),
         )
         for e in data["entries"]
     )
@@ -194,7 +201,24 @@ def fields_of(entry: Entry, record: dict[str, Any], instance_key: str) -> dict[s
     out: dict[str, Any] = {"instance_key": instance_key, **entry.constants}
     for ours, theirs in entry.fields.items():
         out[ours] = as_returned(lookup(record, theirs))
+    for ours, theirs in entry.lists.items():
+        out[ours] = entries_of(lookup(record, theirs))
+    for ours, theirs in entry.data.items():
+        value = lookup(record, theirs)
+        out[ours] = value if isinstance(value, (dict, list)) else None
     return out
+
+
+def entries_of(value: Any) -> list[str] | None:
+    """A list-valued text field's entries, each as returned: split on commas and whitespace, empties dropped.
+
+    Security Center's ``definedIPs`` holds addresses, a-b ranges and CIDR blocks, IPv4 and IPv6, none of which holds a
+    comma or a space, so the split cuts no entry. Nothing is normalised. Null when the field is absent or not text;
+    an empty list when it is observed empty (tenable-tap#111).
+    """
+    if not isinstance(value, str):
+        return None
+    return [part for part in re.split(r"[\s,]+", value) if part]
 
 
 def _display(entry: Entry, fields: dict[str, Any]) -> str:
@@ -298,3 +322,37 @@ def withdrawn_node(entry: Entry, row_fields: dict[str, Any], ref: str, dimension
     """A node a complete read no longer returned, rewritten with its stored fields and ``state: withdrawn``."""
     fields = {**row_fields, "state": WITHDRAWN}
     return envelope(ref, entry.entity_type, _display(entry, fields), fields, dimensions)
+
+
+def combination_operands(tree: Any) -> tuple[list[tuple[str, str]], int]:
+    """The asset lists a combination tree names, as ``("id" | "uuid", value)`` in tree order, and how many operands it
+    has that name none (tenable-tap#111).
+
+    A node with an ``operator`` is an inner combination whose ``operand1`` and ``operand2`` are walked (``complement``
+    has only the first); any other object is a reference to an asset list by ``id``, else ``uuid``. An operand the
+    operator needs that is missing or not an object counts as unnamed, so a tree read short never reads as complete.
+    """
+    names: list[tuple[str, str]] = []
+    unnamed = 0
+    stack = [tree] if isinstance(tree, dict) else []
+    while stack:
+        node = stack.pop()
+        if "operator" in node:
+            needed = ("operand1",) if node.get("operator") == "complement" else ("operand2", "operand1")
+            for key in needed:
+                child = node.get(key)
+                if isinstance(child, dict):
+                    stack.append(child)
+                else:
+                    unnamed += 1
+            if node.get("operator") == "complement" and isinstance(node.get("operand2"), dict):
+                stack.append(node["operand2"])
+            continue
+        ident, uuid = as_returned(node.get("id")), as_returned(node.get("uuid"))
+        if ident:
+            names.append(("id", ident))
+        elif uuid:
+            names.append(("uuid", uuid))
+        else:
+            unnamed += 1
+    return names, unnamed

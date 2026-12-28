@@ -244,7 +244,7 @@ class TestFreeTextCeiling:
             ("tenable__tenable_plugin", "description"),
             ("tenable__tenable_plugin", "cve"),
             ("tenable__tenable_observed_program", "evidence"),
-            ("tenable__tenable_asset_list", "rules"),
+            ("tenable__tenable_asset_list", "defined_ips"),
             ("tenable__tenable_scan_result", "error_details"),
             ("tenable__tenable_scan_zone", "ip_list"),
             ("tenable__tenable_accept_risk_rule", "host_value"),

@@ -82,6 +82,8 @@ INSTALLS_PACKAGE = "INSTALLS_PACKAGE__computing_core"
 #: The shared host's operating system and the edge to it, written from a proven EC2 host (tenable-tap#101, Q285 b).
 OPERATING_SYSTEM = "computing_core__operating_system"
 RUNS_OPERATING_SYSTEM = "RUNS_OPERATING_SYSTEM__computing_core"
+#: A combination asset list to each asset list its tree names (tenable-tap#111).
+COMBINES_ASSET_LIST = "COMBINES_ASSET_LIST__tenable"
 
 # Report call-site tokens, minted with scripts/log-site-id.
 _SITE_RUN_STARTED = "e712"
@@ -743,6 +745,8 @@ class TenableCollector(CollectorBase):
                     out.nodes.append(inventory.withdrawn_node(entry, row, f"{tag}:{entry.id}:w{number}", dims))
         if entry.id == "scan_results":
             self._scanners_of_results(staged, instance_key, center_ref, tag, out, not_read, counters)
+        if entry.id == "asset_lists":
+            _operands_of_combinations(staged, out, counters)
 
     def _scanners_of_results(self, staged: inventory.Staged, instance_key: str, center_ref: str, tag: str, out: _Instance, not_read: list[dict[str, str]], counters: dict[str, int]) -> None:
         """Link each scan result to every scanner its detail record names (req-tenable-scan-result-4).
@@ -1473,6 +1477,42 @@ class TenableCollector(CollectorBase):
         document: dict[str, Any] = {"_reserved": {}, "batches": [container]}
         # GRIFT format 1: the header states the spine and every type's version on this grid (req-grift-header-versions).
         return {"metadata": build_header(document), **document}
+
+
+def _operands_of_combinations(staged: inventory.Staged, out: _Instance, counters: dict[str, int]) -> None:
+    """Link each combination asset list to every asset list its tree names, at any depth (tenable-tap#111).
+
+    An operand is joined by id, else uuid, only to a list this same read returned; one the read did not return (not
+    visible to the credential, or gone) and one that names no list get no edge and are counted, never guessed. A list
+    the tree names twice is one edge. The tree itself, with its operators, is the node's ``combinations``.
+
+    Every list read claims its edges, so a tree that changes loses the operands it dropped. The claim is ``partial``
+    when one of the list's operands went unresolved, when a combination list (or one of no stated type) brought no
+    tree object, or in a drifted run, so an edge is never retired on what this read could not see.
+    """
+    payload = {n["entity"]["ref"]: n["node"] for n in staged.nodes}
+    by_id = {key["asset_id"]: ref for _type, key, ref in staged.observed}
+    by_uuid = {node["asset_uuid"]: ref for ref, node in payload.items() if node.get("asset_uuid")}
+    unresolved = 0
+    for entity_type, key, from_ref in staged.observed:
+        names, missed = inventory.combination_operands(payload[from_ref].get("combinations"))
+        linked: set[str] = set()
+        for kind, value in names:
+            to_ref = (by_id if kind == "id" else by_uuid).get(value)
+            if to_ref is None:
+                missed += 1
+            elif to_ref not in linked:
+                linked.add(to_ref)
+                out.edges.append(inventory.edge_between(f"{from_ref}:operand{len(linked)}", COMBINES_ASSET_LIST, from_ref, to_ref))
+        unresolved += missed
+        # A list that is, or may be, a combination but brought no tree object was not seen whole: claiming it complete
+        # would retire every operand it had (AI review on #112, round 3). A list of another known type has no operands.
+        tree = payload[from_ref].get("combinations")
+        unseen = not isinstance(tree, dict) and payload[from_ref].get("asset_type") in (None, "combination")
+        read = "partial" if (missed or unseen or out.drifted) else "complete"
+        out.claims.append({"edge_type": COMBINES_ASSET_LIST, "anchor": {"entity_type": entity_type, "key": key}, "direction": "outbound", "read": read})
+    if unresolved:
+        counters["asset_list_operands_unresolved"] = counters.get("asset_list_operands_unresolved", 0) + unresolved
 
 
 def _inventory_types() -> frozenset[str]:

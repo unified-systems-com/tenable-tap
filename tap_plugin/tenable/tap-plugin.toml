@@ -64,6 +64,7 @@ OBSERVED_ON_PORT__tenable = "edges/OBSERVED_ON_PORT__tenable.edge.json"
 COVERS_PLUGIN__tenable = "edges/COVERS_PLUGIN__tenable.edge.json"
 COVERS_REPOSITORY__tenable = "edges/COVERS_REPOSITORY__tenable.edge.json"
 COVERS_ASSET_LIST__tenable = "edges/COVERS_ASSET_LIST__tenable.edge.json"
+COMBINES_ASSET_LIST__tenable = "edges/COMBINES_ASSET_LIST__tenable.edge.json"
 
 [grift]
 # Declares tenable.area, tenable.instance and tenable.scan_result, the keys tenable stamps on its own types: dimensions

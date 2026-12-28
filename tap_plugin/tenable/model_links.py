@@ -21,9 +21,10 @@ unchanged: a column only widened, and the new field is unobserved.
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
-from tap_grid.version_links import Step, TypeLinks
+from tap_grid.version_links import RecordRefused, Step, TypeLinks
 
 _RUN_EDGES = (
     "no released tenable wrote RUN_OF_SECURITY_CENTER__tenable or LAST_SEEN_IN_RUN__tenable (only the unreleased "
@@ -68,7 +69,8 @@ def _keys_widened() -> TypeLinks:
     return TypeLinks({2: Step(_same, tightens_edges=_RUN_EDGES), 3: _widened(), 4: _widened()})
 
 
-#: The types whose key columns hold a Security Center id, port or protocol as returned.
+#: The types whose key columns hold a Security Center id, port or protocol as returned (asset_list too: its chain,
+#: below, extends this one).
 _KEYED = (
     "scanner",
     "scan_zone",
@@ -81,7 +83,6 @@ _KEYED = (
     "compliance_result",
     "accept_risk_rule",
     "recast_risk_rule",
-    "asset_list",
 )
 
 def _observed_host() -> TypeLinks:
@@ -90,6 +91,36 @@ def _observed_host() -> TypeLinks:
     Version 6: ``os_id``, ``os_version_id`` and ``os_identified_by``, the host's operating system as its authoritative OS
     reading names it (tenable-tap#101). A version-5 record carries over unchanged: the new fields are unobserved."""
     return TypeLinks({**_keys_widened().links, 5: Step(_same), 6: Step(_same)})
+
+
+def _asset_list_5(record: dict[str, Any]) -> dict[str, Any]:
+    """asset_list 4 -> 5: ``rules`` and ``combinations`` were the returned value as JSON text and are now that value.
+
+    ``defined_ranges`` and ``defined_dns_name_list`` are new and stay unobserved until the next read. Version 4 read
+    these fields from the top level of the list response, where Security Center leaves them empty (tenable-tap#111), so
+    a stored value is expected to be null; a text value that is not a JSON object is refused rather than guessed at.
+    """
+    out = dict(record)
+    for name in ("rules", "combinations"):
+        value = out.get(name)
+        if isinstance(value, str):
+            try:
+                value = json.loads(value)
+            except ValueError:
+                raise RecordRefused(f"{name} is not JSON text") from None
+            if not isinstance(value, dict):
+                raise RecordRefused(f"{name} is JSON text but not an object")
+            out[name] = value
+    return out
+
+
+#: Why a version-4 asset list may be refused on its way to 5.
+_ASSET_LIST_TREES = "a rules or combinations value that is not a JSON object's text cannot become the tree the column now holds"
+
+
+def _asset_list() -> TypeLinks:
+    """Version 5: the definition from ``typeFields``, its trees as JSON data and its entries as lists (tenable-tap#111)."""
+    return TypeLinks({**_keys_widened().links, 5: Step(_asset_list_5, may_refuse=_ASSET_LIST_TREES)})
 
 
 def _plugin() -> TypeLinks:
@@ -111,4 +142,5 @@ LINKS: dict[str, TypeLinks] = {
     "tenable__tenable_observed_host": _observed_host(),
     "tenable__tenable_scan_run": TypeLinks({2: Step(_scan_run_2, drops=_SCAN_RUN_STATUS, tightens_edges=_RUN_EDGES), 3: _widened()}),
     "tenable__tenable_plugin": _plugin(),
+    "tenable__tenable_asset_list": _asset_list(),
 }

@@ -282,7 +282,7 @@
     },
     {
       "id": "asset_lists",
-      "description": "Asset list definitions; membership is not read (req-tenable-asset-lists).",
+      "description": "Asset list definitions from each list's typeFields; membership is not read (req-tenable-asset-lists, tenable-tap#111).",
       "operation": "asset_list",
       "entity_type": "tenable__tenable_asset_list",
       "read_by": "main",
@@ -293,13 +293,19 @@
         "name": "name",
         "description": "description",
         "asset_type": "type",
-        "defined_ips": "definedIPs",
-        "defined_dns_names": "definedDNSNames",
-        "rules": "rules",
-        "combinations": "combinations",
+        "defined_ips": "typeFields.definedIPs",
+        "defined_dns_names": "typeFields.definedDNSNames",
         "tags": "tags",
         "created_time": "createdTime",
         "modified_time": "modifiedTime"
+      },
+      "lists": {
+        "defined_ranges": "typeFields.definedIPs",
+        "defined_dns_name_list": "typeFields.definedDNSNames"
+      },
+      "data": {
+        "rules": "typeFields.rules",
+        "combinations": "typeFields.combinations"
       },
       "withdrawable": true,
       "edges": []

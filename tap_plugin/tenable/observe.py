@@ -226,6 +226,37 @@ def _out_dir(credential: Credential, root: Path | None) -> Path:
     return out
 
 
+#: The typeFields members the collector stores; every other member of an asset list's typeFields (an LDAP-query
+#: list's query, and any server or credential reference it carries) is replaced before a body is recorded (tenable-tap#111).
+ASSET_LIST_STORED_MEMBERS = frozenset({"definedIPs", "definedDNSNames", "rules", "combinations"})
+NOT_RECORDED = "<not recorded>"
+
+
+def _recordable(operation: str, data: Any) -> Any:
+    """``data`` as it may be written by --record-bodies. In an asset list read, every ``typeFields`` object at any depth
+    keeps only the members the collector stores, the others named but their values replaced, so the record shows the
+    shape and holds no LDAP material whatever envelope the read arrives in. Every other read is unchanged."""
+    if operation != "asset_list":
+        return data
+    return _scrub_type_fields(data)
+
+
+def _scrub_type_fields(value: Any) -> Any:
+    if isinstance(value, list):
+        return [_scrub_type_fields(item) for item in value]
+    if not isinstance(value, dict):
+        return value
+    out = {}
+    for key, member in value.items():
+        if key == "typeFields" and isinstance(member, dict):
+            out[key] = {k: (_scrub_type_fields(v) if k in ASSET_LIST_STORED_MEMBERS else NOT_RECORDED) for k, v in member.items()}
+        elif key == "typeFields" and member is not None:
+            out[key] = NOT_RECORDED
+        else:
+            out[key] = _scrub_type_fields(member)
+    return out
+
+
 def _save(ctx: Context, step: str, reply: Reply | None, failure: ReadFailed | None) -> None:
     """Record one response's shape, and with --record-bodies its redacted body."""
     ctx.counter += 1
@@ -240,7 +271,7 @@ def _save(ctx: Context, step: str, reply: Reply | None, failure: ReadFailed | No
     if ctx.record_bodies and reply is not None:
         # The parsed body, written back out, not the raw bytes: JSON can spell a key with escapes
         # (\u0061ccess...) that a byte replacement misses and a later parse rebuilds.
-        body, count = ctx.credential.redact(json.dumps(reply.data, indent=1, ensure_ascii=False))
+        body, count = ctx.credential.redact(json.dumps(_recordable(reply.operation, reply.data), indent=1, ensure_ascii=False))
         ctx.redactions += count
         write_private(ctx.out_dir / f"{ctx.counter:03d}-{re.sub(r'[^a-z0-9]+', '-', step.lower())}.json", body)
 
@@ -639,9 +670,42 @@ def step_scans(ctx: Context) -> None:
     mark(ctx, "individual-view", SETTLED if reply2 is not None else CONTRADICTED, "" if failure is None else safe(str(failure).split(": ", 1)[-1]))
 
 
+#: Which typeFields member each asset-list type's definition is documented under (tenable-tap#111).
+ASSET_LIST_MEMBERS = {"static": "definedIPs", "dnsname": "definedDNSNames", "dynamic": "rules", "combination": "combinations"}
+
+
+def _mark_asset_list_type_fields(ctx: Context, reply: Reply | None) -> None:
+    """Settle ``assetlist-typefields`` from the list read: per documented type, how many lists carried their member under
+    ``typeFields``, counts and type names only, never a value or a list name."""
+    response = reply.response if reply is not None else None
+    if isinstance(response, dict) and any(k in response for k in ("usable", "manageable")):
+        unique = {str(r.get("id")): r for r in [*(response.get("manageable") or []), *(response.get("usable") or [])] if isinstance(r, dict)}
+        records: list[dict[str, Any]] | None = list(unique.values())
+    else:
+        records = [r for r in response if isinstance(r, dict)] if isinstance(response, list) else None
+    if records is None:
+        mark(ctx, "assetlist-typefields", NOT_REACHED, "the asset list read was not read or was not a list")
+        return
+    seen: dict[str, list[int]] = {}
+    for record in records:
+        member = ASSET_LIST_MEMBERS.get(str(record.get("type")))
+        if member is None:
+            continue
+        type_fields = record.get("typeFields")
+        counts = seen.setdefault(str(record["type"]), [0, 0])
+        counts[0] += 1
+        counts[1] += isinstance(type_fields, dict) and type_fields.get(member) not in (None, "")
+    if not seen:
+        mark(ctx, "assetlist-typefields", NOT_REACHED, "no static, DNS-name, dynamic or combination list was returned")
+        return
+    note = ", ".join(f"{kind} {carried}/{total}" for kind, (total, carried) in sorted(seen.items()))
+    mark(ctx, "assetlist-typefields", SETTLED if all(carried == total for total, carried in seen.values()) else CONTRADICTED, f"lists carrying their member under typeFields: {note}")
+
+
 def step_inventory(ctx: Context) -> None:
-    for step, operation in (("accept-risk rules", "accept_risk_rule_list"), ("recast-risk rules", "recast_risk_rule_list"), ("asset lists", "asset_list")):
+    for step, operation in (("accept-risk rules", "accept_risk_rule_list"), ("recast-risk rules", "recast_risk_rule_list")):
         fetch(ctx, step, operation)
+    _mark_asset_list_type_fields(ctx, fetch(ctx, "asset lists", "asset_list"))
     main_scanners = fetch(ctx, "scanners (main credential)", "scanner_list")
     fetch(ctx, "passive scanners (main credential)", "passive_scanner_list")
     fetch(ctx, "zones (main credential)", "zone_list")
