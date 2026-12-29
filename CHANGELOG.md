@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.3.30](https://github.com/unified-systems-com/tenable-tap/compare/v0.3.29...v0.3.30) (2026-12-29)
+
+
+### Bug Fixes
+
+* hold a host fact only while a current result states it, and read scan settings below their heading ([e84a8f2](https://github.com/unified-systems-com/tenable-tap/commit/e84a8f2fe094fbd20ace8495b1b6c94b3fa070f7))
+* read a credentialed yes only in its own form, and only the restart package list ([6a5293c](https://github.com/unified-systems-com/tenable-tap/commit/6a5293c1b6f791fdab7d02cc1f7116c6ca4eb2fe))
+* read only lists their heading says are enabled, and require the Python package count ([3ec33e7](https://github.com/unified-systems-com/tenable-tap/commit/3ec33e7df96bdd0abefb0e5f24b5029fbb40a21f))
+* read plugin vprContext as returned and keep a plugin past a bad optional member ([d4f4272](https://github.com/unified-systems-com/tenable-tap/commit/d4f42722cf4d17dcab42ea2f9cb781bb5f7d2820))
+* read Ubuntu Pro, enabled repositories and Python packages ([e4a6ee2](https://github.com/unified-systems-com/tenable-tap/commit/e4a6ee2ff907141b616af6a52efd9614c81e6c69))
+* read Ubuntu Pro, enabled repositories and Python packages ([dd26b32](https://github.com/unified-systems-com/tenable-tap/commit/dd26b32f1799fd7257d0d9988930401ad957d833))
+* record image id, credentialed scan, local checks and reboot state on the observed host ([aef6f8b](https://github.com/unified-systems-com/tenable-tap/commit/aef6f8bd42efdcb6950f8dd89a4e955e3b74651f))
+* record image id, credentialed scan, local checks and reboot state on the observed host ([5831ea5](https://github.com/unified-systems-com/tenable-tap/commit/5831ea50847b09fe57b0c9702f2ab4dd52b81de7))
+* refuse hedged or free-text host facts, and drop facts of a replaced machine ([894489d](https://github.com/unified-systems-com/tenable-tap/commit/894489d7dd464b600379f885c33528a8ab53e678))
+
 ## [0.3.29](https://github.com/unified-systems-com/tenable-tap/compare/v0.3.28...v0.3.29) (2026-12-29)
 
 
