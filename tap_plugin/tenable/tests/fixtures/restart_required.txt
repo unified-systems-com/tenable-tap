@@ -1,0 +1,9 @@
+# fixture-evidence: documented (plugin 163103's shape as a description of stored results gives it: a sentence that the restart flag is set, then the packages that need it; the line layout is assumed and every value is synthetic); not recorded from an instance
+<plugin_output>
+The remote host has the reboot-required flag set, so a restart is required.
+
+The following packages require a restart:
+
+  linux-image-6.8.0-1000-example
+  libc6
+</plugin_output>

@@ -36,15 +36,18 @@ REGISTERED = (
     "aws_instance_metadata",
     "installed_product",
     "installed_inventory",
+    "scan_information",
+    "local_checks",
+    "restart_required",
+    "last_boot",
     "software_enumeration",
     "os_identification",
     "os_fingerprints",
 )
 
-#: Plugins known to carry no package information, each with why (documented, not observed).
-NOT_APPLICABLE = {
-    "19506": "Nessus Scan Information: the scan's own settings and timing",
-}
+#: Plugins known to carry no package information, each with why (documented, not observed). 19506, Nessus Scan
+#: Information, left this list for ``scan_information`` (tenable-tap#120).
+NOT_APPLICABLE: dict[str, str] = {}
 
 PARSED, NO_PARSER, PARSER_FAILED, NOT_APPLICABLE_STATE = "parsed", "no_parser", "parser_failed", "not_applicable"
 _PURL_TYPE = re.compile(r"^[a-z][a-z0-9.+-]{0,31}$")
@@ -130,12 +133,28 @@ class ServiceObservation:
     evidence: str
 
 
+
+
+@dataclass(frozen=True)
+class HostFactObservation:
+    """One fact the output states about the scanned host, by its observed host field name (tenable-tap#120).
+
+    It carries no evidence line: the lines these facts come from can name an account, a scan or a policy, and none of
+    that is copied. The finding keeps the raw text, as it keeps every output.
+    """
+
+    name: str
+    value: Any
+
+
 @dataclass(frozen=True)
 class InstanceObservation:
-    """The cloud instance the output says the host is (req-tenable-observed-host-2): today an EC2 instance id only."""
+    """The cloud instance the output says the host is (req-tenable-observed-host-2): its EC2 instance id, and its image id
+    when the same output names one that agrees (tenable-tap#120), else None."""
 
     instance_id: str
     evidence: str
+    image_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -196,6 +215,8 @@ class Parsed:
     distro: DistroDecision | None = None
     #: Why a ``parser_failed`` finding failed, when the parser names a cause the run counts (``HostCommandsFailed.CAUSE``).
     cause: str | None = None
+    #: Facts the output states about the scanned host, for its observed host (tenable-tap#120).
+    facts: list[HostFactObservation] = field(default_factory=list)
 
     def stored(self) -> list[dict[str, Any]] | None:
         """``package_observations`` as stored: a list when a parser ran, ``None`` otherwise.
@@ -265,4 +286,15 @@ def parse(fields: dict[str, Any], cpe: str | None, family: str | None = None, ho
     counted = [o.count for o in found if isinstance(o, LinesNotRead)]
     systems = [o for o in found if isinstance(o, OsObservation)]
     decisions = [o for o in found if isinstance(o, DistroDecision)]
-    return Parsed(PARSED, packages, services, parser_id(module), instances, sum(counted) if counted else None, systems, decisions[0] if decisions else None)
+    facts = [o for o in found if isinstance(o, HostFactObservation)]
+    return Parsed(
+        PARSED,
+        packages,
+        services,
+        parser_id(module),
+        instances,
+        sum(counted) if counted else None,
+        systems,
+        decisions[0] if decisions else None,
+        facts=facts,
+    )

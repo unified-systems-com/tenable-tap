@@ -1052,6 +1052,8 @@ class TenableCollector(CollectorBase):
         # Each host's operating system before any package list is keyed: a list takes its distribution from it (#101).
         host_os = self._host_os(seen, plugins, hosts, instance_key, out)
         proven: dict[str, set[str]] = {}
+        #: Each observed host's facts from its current results, by field, as the JSON of each value seen (tenable-tap#120).
+        host_facts: dict[str, dict[str, set[str]]] = {}
         #: Each observed host's packages from a current, parsed full package list (plugin 22869), for INSTALLS_PACKAGE.
         inventories: dict[str, list[dict[str, str]]] = {}
         for number, ((entity_type, _key), fields) in enumerate(seen.items()):
@@ -1060,7 +1062,9 @@ class TenableCollector(CollectorBase):
             ref = f"{tag}:{kind}:{repository.id}:{number}"
             linked: list[dict[str, str]] = []
             if entity_type == results.FINDING:
-                linked = self._parse(fields, plugins.get(fields["plugin_id"]), ref, hosts, instance_key, tag, out, proven, host_os.get(fields["host_key"]))
+                linked = self._parse(
+                    fields, plugins.get(fields["plugin_id"]), ref, hosts, instance_key, tag, out, proven, host_os.get(fields["host_key"]), host_facts
+                )
                 if fields["plugin_id"] in software_enumeration.PLUGIN_IDS and fields["state"] == "current" and fields["parse_state"] == parsers.PARSED:
                     inventories.setdefault(fields["host_key"], []).extend(linked)
             counters[fields["parse_state"]] = counters.get(fields["parse_state"], 0) + 1
@@ -1075,6 +1079,7 @@ class TenableCollector(CollectorBase):
             if entity_type == results.FINDING and fields["state"] == "current":
                 current.append((ref, fields, linked))
         self._track_hosts(proven, hosts, instance_key, out, counters)
+        self._host_facts(host_facts, hosts, out, counters)
         self._installs(inventories, instance_key, out)
         self._runs_os(host_os, instance_key, out)
         if unkeyable:
@@ -1138,6 +1143,7 @@ class TenableCollector(CollectorBase):
         out: _Instance,
         proven: dict[str, set[str]] | None = None,
         host_os: dict[str, Any] | None = None,
+        host_facts: dict[str, dict[str, set[str]]] | None = None,
     ) -> list[dict[str, str]]:
         """Parse one finding, link the packages its parser vouches for, and write the program it names.
 
@@ -1198,6 +1204,16 @@ class TenableCollector(CollectorBase):
         if parsed.instances and fields["state"] == "current" and proven is not None:
             # A current instance-metadata result proves the host's EC2 instance id; a mitigated one proves nothing now.
             proven.setdefault(fields["host_key"], set()).update(o.instance_id for o in parsed.instances)
+        if fields["state"] == "current" and host_facts is not None:
+            # Facts about the host come from current results only; the image id only beside a proven instance id (#120).
+            facts = host_facts.setdefault(fields["host_key"], {})
+            # A fact the output does not print (None) states nothing, so it neither sets nor contradicts one.
+            for fact in parsed.facts:
+                if fact.value is not None:
+                    facts.setdefault(fact.name, set()).add(json.dumps(fact.value))
+            for observation in parsed.instances:
+                if observation.image_id is not None:
+                    facts.setdefault("ec2_image_id", set()).add(json.dumps(observation.image_id))
         if parsed.services and fields["state"] == "current":
             service = parsed.services[0]
             program_key = {"instance_key": instance_key, "host_key": fields["host_key"], "transport": fields["protocol"], "port_number": fields["port"]}
@@ -1317,6 +1333,30 @@ class TenableCollector(CollectorBase):
             out.edges.append(inventory.edge_to_key(f"{host_ref}:tracks", "TRACKS_HOST__tenable", host_ref, store.HOST, {store.HOST_TYPE_ENTRY: store.AWS_EC2, "stable_id": instance_id}))
             anchor = {"entity_type": results.HOST, "key": {"instance_key": instance_key, "host_key": host_key}}
             out.claims.append({"edge_type": "TRACKS_HOST__tenable", "anchor": anchor, "direction": "outbound", "read": "partial" if out.drifted else "complete"})
+
+    @staticmethod
+    def _host_facts(host_facts: dict[str, dict[str, set[str]]], hosts: dict[str, str], out: _Instance, counters: dict[str, int]) -> None:
+        """Write each fact a host's current results state onto its observed host (tenable-tap#120).
+
+        A fact one value states is set. A fact two of its results state differently is contradicted (a fact a result does not print states nothing): it is cleared and
+        counted, never chosen between. A host whose results state nothing about a fact this run sends nothing for it, so
+        its last value stays, as the instance id's does. The image id is cleared with an instance id the run found
+        contradicted, because it names that instance.
+        """
+        by_ref = {node["entity"].get("ref"): node for node in out.nodes if node["entity"]["entity_type"] == results.HOST}
+        conflicts = 0
+        for host_key, facts in sorted(host_facts.items()):
+            node = by_ref[hosts[host_key]]["node"]
+            for name, values in sorted(facts.items()):
+                if len(values) == 1:
+                    node[name] = json.loads(next(iter(values)))
+                else:
+                    node[name] = None
+                    conflicts += 1
+            if host_key in out.host_instance and out.host_instance[host_key] is None:
+                node["ec2_image_id"] = None
+        if conflicts:
+            counters["host_fact_conflicts"] = counters.get("host_fact_conflicts", 0) + conflicts
 
     @staticmethod
     def _installs(inventories: dict[str, list[dict[str, str]]], instance_key: str, out: _Instance) -> None:

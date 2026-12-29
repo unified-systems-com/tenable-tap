@@ -14,7 +14,7 @@ import tap_plugin.tenable.models  # noqa: F401
 from tap_grid.services import create_node
 from tap_plugin.computing_core.models import Host
 from tap_plugin.tenable.collectors.tenable_collector import store
-from tap_plugin.tenable.models import TenableObservedHost
+from tap_plugin.tenable.models import TenableFinding, TenableObservedHost
 from tap_plugin.tenable.tests.test_collector_findings import Console, live, no_sockets, record, run, secrets  # noqa: F401 — fixtures
 from tap_plugin.tenable.tests.test_collector_parsing import _with_plugin_routes
 from tap_plugin.tenable.tests.test_collector_run import _run_collection, isolate_collector_registry  # noqa: F401 — fixture
@@ -82,7 +82,10 @@ class TestInstanceProof:
     @pytest.mark.spec("req-tenable-parsers-7")
     def test_no_proof_writes_no_id_no_host_and_no_edge(self, secrets, monkeypatch):
         last = run(monkeypatch, ec2_console("<plugin_output>Failed to retrieve IMDSv2 token.</plugin_output>"))
-        assert TenableObservedHost.objects.get().ec2_instance_id is None and last.counters["parser_failed"] == 1
+        # The console's default 19506 result is read by scan_information since tenable-tap#120 and fails too, so the
+        # instance-metadata finding's own state is what this asserts.
+        assert TenableObservedHost.objects.get().ec2_instance_id is None and last.counters["parser_failed"] >= 1
+        assert TenableFinding.objects.get(plugin_id="90191").parse_state == "parser_failed"
         assert not ec2_hosts() and not live("TRACKS_HOST__tenable").exists()
 
     @pytest.mark.spec("req-tenable-observed-host-2")

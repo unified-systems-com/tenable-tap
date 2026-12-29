@@ -10,6 +10,8 @@ from ..identity import UnkeyableError, host_key
 from ._base import TenableNode
 from ._schemas import (
     ARRAY_OR_NULL,
+    BOOL_OR_NULL,
+    EC2_IMAGE_ID_OR_NULL,
     EC2_INSTANCE_ID_OR_NULL,
     HOST_FACT_STR_OR_NULL,
     KEY_STR,
@@ -34,7 +36,9 @@ class TenableObservedHost(TenableNode):
     network, an interface's MAC) live on shared `computing_core` nodes this host points at. When a parser
     proves the host's EC2 instance id from plugin 90191 or 90427 output, it is kept in ``ec2_instance_id``
     and the host links to the `computing_core` host keyed ``(aws-ec2, <id>)`` by ``TRACKS_HOST__tenable``
-    (req-tenable-observed-host-2, tenable-tap#60).
+    (req-tenable-observed-host-2, tenable-tap#60). What the host's current results state about it is kept beside: its
+    EC2 image id, whether the scan was credentialed, whether local checks were available, and its reboot state; a fact
+    its results state two ways is cleared, never chosen (req-tenable-observed-host-5, tenable-tap#120).
 
     Spec: specs/spec-tenable-v0.md (req-tenable-observed-host).
     """
@@ -43,7 +47,8 @@ class TenableObservedHost(TenableNode):
     # 2: no edge joins a run to its console or what it read (owner ruling 2026-11-25); see model_links.
     # 5: ec2_instance_id and TRACKS_HOST__tenable (tenable-tap#60); see model_links.
     # 6: os_id, os_version_id, os_identified_by (tenable-tap#101); see model_links.
-    MODEL_VERSION: ClassVar[int] = 6
+    # 7: the host facts its current results state (tenable-tap#120); see model_links.
+    MODEL_VERSION: ClassVar[int] = 7
     ENTITY_NAME: ClassVar[str] = "Tenable Observed Host"
     ENTITY_DESCRIPTION: ClassVar[str] = (
         "A host as one Tenable Security Center repository tells it apart: the identifiers it reported "
@@ -81,6 +86,14 @@ class TenableObservedHost(TenableNode):
         "os_id": OS_RELEASE_ID_OR_NULL,
         "os_version_id": STR_OR_NULL,
         "os_identified_by": STR_OR_NULL,
+        "ec2_image_id": EC2_IMAGE_ID_OR_NULL,
+        "scan_credentialed": BOOL_OR_NULL,
+        "scan_type": STR_OR_NULL,
+        "plugin_feed_version": STR_OR_NULL,
+        "local_checks_available": BOOL_OR_NULL,
+        "reboot_required": BOOL_OR_NULL,
+        "reboot_packages": {"type": ["array", "null"], "items": {"type": "string"}},
+        "last_boot_text": STR_OR_NULL,
     }
     FIELD_VALIDATION_SCHEMA: ClassVar[dict[str, Any]] = validated(FIELD_CRUD_SCHEMA)
     CREATE_REQUIRED: ClassVar[list[str]] = ["instance_key", "host_key", "repository_id", "host_uniqueness"]
@@ -131,6 +144,44 @@ class TenableObservedHost(TenableNode):
         blank=True,
         default=None,
         help_text="Where the reading came from: plugin id, method and confidence, as '11936 LinuxDistribution 100' (tenable-tap#101).",
+    )
+
+    ec2_image_id = models.TextField(
+        null=True,
+        blank=True,
+        default=None,
+        help_text="The EC2 image id the instance-metadata output names beside a proven instance id; null when none agrees (tenable-tap#120).",
+    )
+    scan_credentialed = models.BooleanField(
+        null=True,
+        blank=True,
+        default=None,
+        help_text="Whether plugin 19506 says the scan ran credentialed checks (yes or no only; the account is never kept); null when unread (tenable-tap#120).",
+    )
+    scan_type = models.TextField(null=True, blank=True, default=None, help_text="The scan type plugin 19506 prints, as printed (tenable-tap#120).")
+    plugin_feed_version = models.TextField(
+        null=True, blank=True, default=None, help_text="The plugin feed version plugin 19506 prints, as printed (tenable-tap#120)."
+    )
+    local_checks_available = models.BooleanField(
+        null=True,
+        blank=True,
+        default=None,
+        help_text="True when plugin 117887 or 152742 prints 'Protocol : LOCAL'; null when unread (tenable-tap#120).",
+    )
+    reboot_required = models.BooleanField(
+        null=True, blank=True, default=None, help_text="True when plugin 163103 says the host's restart flag is set; null when unread (tenable-tap#120)."
+    )
+    reboot_packages = models.JSONField(
+        null=True,
+        blank=True,
+        default=None,
+        help_text="The packages plugin 163103 lists as needing the restart, as printed; null when it lists none or is unread (tenable-tap#120).",
+    )
+    last_boot_text = models.TextField(
+        null=True,
+        blank=True,
+        default=None,
+        help_text="The host's most recent boot line from plugin 56468, as printed; never a datetime, since it prints no year (tenable-tap#120).",
     )
 
     class Meta(TenableNode.Meta):

@@ -1,0 +1,69 @@
+"""Nessus Scan Information (plugin 19506): whether the scan ran with credentials, its scan type and the plugin feed (tenable-tap#120).
+
+The output is a heading, ``Information about this scan :``, then one ``<Label> : <value>`` line per setting, in the shape
+of Tenable's public sample output. Three are read:
+
+- ``Credentialed checks`` becomes ``scan_credentialed``: True when the value starts with ``yes``, False when it is
+  ``no``. The account a ``yes`` names (``yes, as '<account>' via ssh``) is never read or copied;
+- ``Scan type`` becomes ``scan_type``, as printed;
+- ``Plugin feed version`` becomes ``plugin_feed_version``, as printed.
+
+The scan name, the policy name and every other line are left unread. A host whose result says it was not credentialed is
+the one whose missing findings cannot be trusted, which is why the first fact is kept.
+
+Fail closed: no heading, no ``Credentialed checks`` line, more than one, or a value that is neither ``yes`` nor ``no``
+fails the parse; nothing is guessed. ``Scan type`` and ``Plugin feed version`` are None when their line is absent or
+empty, and two lines of either fail.
+"""
+
+from __future__ import annotations
+
+import re
+from typing import Any
+
+from tap_plugin.tenable.parsers import HostFactObservation, ParseError
+
+PLUGIN_IDS = ("19506",)
+PARSER_VERSION = "1"
+
+_HEADING = re.compile(r"^[ \t]*Information about this scan[ \t]*:[ \t]*$", re.MULTILINE)
+_CREDENTIALED = re.compile(
+    r"^[ \t]*Credentialed checks[ \t]*:[ \t]*(.*?)[ \t]*$", re.MULTILINE | re.IGNORECASE
+)
+_SCAN_TYPE = re.compile(
+    r"^[ \t]*Scan type[ \t]*:[ \t]*(.*?)[ \t]*$", re.MULTILINE | re.IGNORECASE
+)
+_FEED = re.compile(
+    r"^[ \t]*Plugin feed version[ \t]*:[ \t]*(.*?)[ \t]*$", re.MULTILINE | re.IGNORECASE
+)
+_YES = re.compile(r"^yes\b", re.IGNORECASE)
+
+
+def _at_most_one(pattern: re.Pattern[str], text: str, what: str) -> str | None:
+    found = pattern.findall(text)
+    if len(found) > 1:
+        raise ParseError(f"more than one {what} line")
+    return (found[0] or None) if found else None
+
+
+def parse(finding: dict[str, Any]) -> list[HostFactObservation]:
+    text = finding["plugin_text"]
+    if _HEADING.search(text) is None:
+        raise ParseError("no scan information heading")
+    credentialed = _CREDENTIALED.findall(text)
+    if len(credentialed) != 1:
+        raise ParseError("not exactly one credentialed checks line")
+    value = credentialed[0]
+    if _YES.match(value):
+        scan_credentialed = True
+    elif value.lower() == "no":
+        scan_credentialed = False
+    else:
+        raise ParseError("the credentialed checks value is neither yes nor no")
+    return [
+        HostFactObservation("scan_credentialed", scan_credentialed),
+        HostFactObservation("scan_type", _at_most_one(_SCAN_TYPE, text, "scan type")),
+        HostFactObservation(
+            "plugin_feed_version", _at_most_one(_FEED, text, "plugin feed version")
+        ),
+    ]

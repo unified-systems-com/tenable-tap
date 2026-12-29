@@ -40,6 +40,7 @@ COUNTER_NAMES = (
     "foreign_values_too_long",
     "facts_refused",
     "ec2_instance_conflicts",
+    "host_fact_conflicts",
     "scope_group_members_unlinked",
     "cve_disagreements",
     "possibly_truncated",

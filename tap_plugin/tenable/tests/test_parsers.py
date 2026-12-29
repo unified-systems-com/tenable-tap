@@ -71,13 +71,15 @@ def test_every_parser_is_pure_and_has_a_marked_fixture(name):
 
 @pytest.mark.spec("req-tenable-parsers-2")
 @pytest.mark.spec("req-tenable-parsers-3")
-def test_the_four_states():
+def test_the_four_states(monkeypatch):
+    # No plugin is listed as not applicable since 19506 gained a parser (tenable-tap#120); the state stays, so a listed id is set here.
+    monkeypatch.setitem(parsers.NOT_APPLICABLE, "10001", "a plugin listed as carrying no package information")
     _, body = fixture("service_detection")
     assert parsers.parse(finding("22964", body), None).state == "parsed"
     no_parser = parsers.parse(finding("99999", "anything"), None)
     assert (no_parser.state, no_parser.stored(), no_parser.version) == ("no_parser", None, None)
     assert parsers.parse(finding("22964", "<plugin_output>unrelated</plugin_output>"), None).state == "parser_failed"
-    assert parsers.parse(finding("19506", "Nessus version : 10.8.0"), None).state == "not_applicable"
+    assert parsers.parse(finding("10001", "Nessus version : 10.8.0"), None).state == "not_applicable"
 
 
 @pytest.mark.spec("req-tenable-parsers-7")
@@ -224,9 +226,11 @@ def test_the_instance_metadata_parser_proves_the_instance_id():
     _, body = fixture("aws_instance_metadata")
     parsed = parsers.parse(finding("90191", body, port="0", protocol="TCP"), None)
     assert parsed.state == "parsed"
-    assert parsed.instances == [InstanceObservation(instance_id="i-0123456789abcdef0", evidence="- instanceId: i-0123456789abcdef0")]
+    assert parsed.instances == [
+        InstanceObservation(instance_id="i-0123456789abcdef0", evidence="- instanceId: i-0123456789abcdef0", image_id="ami-0123456789abcdef0")
+    ]
     assert parsed.packages == [] and parsed.services == []
-    assert parsed.version == "aws_instance_metadata/4"
+    assert parsed.version == "aws_instance_metadata/5"
 
 
 @pytest.mark.spec("req-tenable-observed-host-2")
