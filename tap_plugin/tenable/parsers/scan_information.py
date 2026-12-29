@@ -11,9 +11,10 @@ of Tenable's public sample output. Three are read:
 The scan name, the policy name and every other line are left unread. A host whose result says it was not credentialed is
 the one whose missing findings cannot be trusted, which is why the first fact is kept.
 
-Fail closed: no heading, no ``Credentialed checks`` line, more than one, or a value that is neither ``yes`` nor ``no``
-fails the parse; nothing is guessed. ``Scan type`` and ``Plugin feed version`` are None when their line is absent or
-empty; two lines of either, or a value of another form, fail rather than copy free text (AI review on #130).
+Fail closed: every label is read only below the heading. No heading, no ``Credentialed checks`` line below it, more than
+one, or a value that is neither ``yes`` nor ``no`` fails the parse; nothing is guessed. ``Scan type`` and ``Plugin feed
+version`` are None when their line is absent or empty; two lines of either, or a value of another form, fail rather than
+copy free text (AI review on #130).
 """
 
 from __future__ import annotations
@@ -54,9 +55,11 @@ def _at_most_one(
 
 
 def parse(finding: dict[str, Any]) -> list[HostFactObservation]:
-    text = finding["plugin_text"]
-    if _HEADING.search(text) is None:
+    heading = _HEADING.search(finding["plugin_text"])
+    if heading is None:
         raise ParseError("no scan information heading")
+    # Only what follows the heading is the scan's settings: a label above it is no part of them (AI review on #130).
+    text = finding["plugin_text"][heading.end() :]
     credentialed = _CREDENTIALED.findall(text)
     if len(credentialed) != 1:
         raise ParseError("not exactly one credentialed checks line")

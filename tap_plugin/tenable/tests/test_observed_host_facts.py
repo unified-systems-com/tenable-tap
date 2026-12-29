@@ -343,6 +343,14 @@ class TestFailClosedOnFreeText:
         text = "A restart is required.\n\nThe following packages require a restart:\n  libc6:amd64\n"
         assert facts("163103", text)["reboot_packages"] == ["libc6:amd64"]
 
+    def test_a_credentialed_line_above_the_heading_is_no_part_of_it(self):
+        with pytest.raises(ParseError, match="not exactly one credentialed"):
+            scan_information.parse(
+                {
+                    "plugin_text": "Credentialed checks : yes\nInformation about this scan :\n"
+                }
+            )
+
     @pytest.mark.parametrize(
         ("line", "why"),
         [
@@ -420,7 +428,7 @@ class TestTheMachineChanges:
             name: value for name, value in stated.items() if name != "last_boot_text"
         } == dict.fromkeys((n for n in EVERY_FACT if n != "last_boot_text"), None)
 
-    def test_the_same_instance_keeps_what_this_run_does_not_state(self, monkeypatch):
+    def test_a_complete_read_clears_what_it_no_longer_states(self, monkeypatch):
         run(monkeypatch, console())
         others = [
             (plugin_id, None) for plugin_id in FACT_PLUGINS if plugin_id != "90191"
@@ -432,4 +440,40 @@ class TestTheMachineChanges:
                 ("90191", metadata(f"instanceId: {INSTANCE}", f"imageId: {IMAGE}")),
             ),
         )
-        assert host_facts() == EVERY_FACT
+        assert host_facts() == {**dict.fromkeys(EVERY_FACT), "ec2_image_id": IMAGE}
+
+    def test_a_read_that_cannot_conclude_by_absence_keeps_what_it_does_not_state(
+        self, monkeypatch
+    ):
+        run(monkeypatch, console())
+        others = [
+            (plugin_id, None)
+            for plugin_id in FACT_PLUGINS
+            if plugin_id not in ("90191", "19506")
+        ]
+        partial = console(
+            *others,
+            ("90191", metadata(f"instanceId: {INSTANCE}", f"imageId: {IMAGE}")),
+            ("19506", "Information about this scan :\nCredentialed checks : no\n"),
+        )
+        partial.invalid = {"patched"}
+        last = run(monkeypatch, partial)
+        # The read is partial, and it did write: the fact it states changed, and the ones it does not state stayed.
+        assert last.scopes[("repository", "1")]["status"] == "partial"
+        assert host_facts() == {**EVERY_FACT, "scan_credentialed": False}
+
+    def test_a_restart_flag_that_resolved_after_a_reboot_is_no_longer_stated(
+        self, monkeypatch
+    ):
+        run(monkeypatch, console())
+        rebooted = console(("163103", None))
+        rebooted.views["patched"] = [
+            record(plugin="163103", port="2", pluginText=body("restart_required"))
+        ]
+        run(monkeypatch, rebooted)
+        stated = host_facts()
+        assert (stated["reboot_required"], stated["reboot_packages"]) == (None, None)
+        assert (
+            stated["scan_credentialed"] is True
+            and stated["last_boot_text"] == EVERY_FACT["last_boot_text"]
+        )

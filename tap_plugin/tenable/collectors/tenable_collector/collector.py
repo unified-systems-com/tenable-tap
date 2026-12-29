@@ -1090,7 +1090,6 @@ class TenableCollector(CollectorBase):
             if entity_type == results.FINDING and fields["state"] == "current":
                 current.append((ref, fields, linked))
         self._track_hosts(proven, hosts, instance_key, out, counters)
-        self._host_facts(host_facts, hosts, instance_key, out, counters)
         self._installs(inventories, instance_key, out)
         self._runs_os(host_os, instance_key, out)
         if unkeyable:
@@ -1111,6 +1110,10 @@ class TenableCollector(CollectorBase):
         cves_of = {pid: list(p.cves) for pid, p in plugins.items()}
         open_ = neutral.exposures(current, cves_of)
         resolving = cumulative.complete and patched.complete and not unkeyable and not applied.incremental and not view_changed and not uniqueness_changed and not disagreement
+        # Facts hold while a current result states them: a read that can conclude by absence clears what it no longer
+        # states for the hosts it saw; one that cannot keeps their last values (AI review on #130, round 2).
+        seen_hosts = {fields["host_key"] for fields in seen.values()}
+        self._host_facts(host_facts, hosts, instance_key, out, counters, seen_hosts=seen_hosts, complete=resolving and not out.drifted)
         if not resolving:
             if cumulative.complete and patched.complete:
                 why = (
@@ -1346,12 +1349,26 @@ class TenableCollector(CollectorBase):
             out.claims.append({"edge_type": "TRACKS_HOST__tenable", "anchor": anchor, "direction": "outbound", "read": "partial" if out.drifted else "complete"})
 
     @staticmethod
-    def _host_facts(host_facts: dict[str, dict[str, set[str]]], hosts: dict[str, str], instance_key: str, out: _Instance, counters: dict[str, int]) -> None:
+    def _host_facts(
+        host_facts: dict[str, dict[str, set[str]]],
+        hosts: dict[str, str],
+        instance_key: str,
+        out: _Instance,
+        counters: dict[str, int],
+        *,
+        seen_hosts: set[str],
+        complete: bool,
+    ) -> None:
         """Write each fact a host's current results state onto its observed host (tenable-tap#120).
 
         A fact one value states is set. A fact two of its results state differently is contradicted: it is cleared and
-        counted, never chosen between. A fact a result does not print states nothing. A host whose results state
-        nothing about a fact this run sends nothing for it, so its last value stays, as the instance id's does.
+        counted, never chosen between. A fact a result does not print states nothing.
+
+        A fact holds while a current result states it (AI review on #130, round 2). When this run reads the repository
+        completely, so that absence resolves a finding (``complete``), every fact it does not state for a host it saw is
+        cleared to null: 163103 resolved after a reboot means the host no longer says a reboot is required. Null, never
+        false: nothing is inferred. When the run cannot conclude by absence (incremental, partial or drifted), a fact it
+        does not state keeps its last value, as the instance id's does. A host the run did not see keeps everything.
 
         Two exceptions, both because a fact belongs to the machine it was read from (AI review on #130). The image id
         names its instance, so whenever this run decides a host's instance, proven or contradicted, the image id comes
@@ -1364,9 +1381,13 @@ class TenableCollector(CollectorBase):
         decided = {host_key for host_key in host_facts if host_key in out.host_instance}
         stored = store.observed_instance_ids(instance_key, decided)
         conflicts = 0
-        for host_key in sorted(host_facts):
+        for host_key in sorted(set(host_facts) | (seen_hosts if complete else set())):
             node = by_ref[hosts[host_key]]["node"]
             facts = host_facts.get(host_key, {})
+            if complete:
+                for name in HOST_FACT_FIELDS:
+                    if name not in facts:
+                        node[name] = None
             for name, values in sorted(facts.items()):
                 if len(values) == 1:
                     node[name] = json.loads(next(iter(values)))
