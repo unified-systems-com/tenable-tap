@@ -756,6 +756,8 @@ class TenableCollector(CollectorBase):
         staged = inventory.stage(entry, records, instance_key=instance_key, center_ref=center_ref, dimensions=dims, tag=tag)
         if staged.unkeyed:
             counters["entries_not_stored"] = counters.get("entries_not_stored", 0) + staged.unkeyed
+        if staged.off_type:
+            counters["asset_list_members_off_type"] = counters.get("asset_list_members_off_type", 0) + staged.off_type
         out.nodes.extend(staged.nodes)
         out.edges.extend(staged.edges)
         out.cut.update(staged.cut)

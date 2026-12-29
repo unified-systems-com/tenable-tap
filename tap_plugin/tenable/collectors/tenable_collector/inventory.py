@@ -92,8 +92,9 @@ class Entry:
     window: bool = False
     #: Model field -> Security Center text field stored as the list of its entries (``entries_of``).
     lists: dict[str, str] = field(default_factory=dict)
-    #: Model field -> Security Center field stored as the JSON value returned, not as text.
-    data: dict[str, str] = field(default_factory=dict)
+    #: Model field -> Security Center field stored as the JSON value returned, not as text; as ``{from, when}``, stored
+    #: only on a record whose members hold the stated values (tenable-tap#113).
+    data: dict[str, str | dict[str, Any]] = field(default_factory=dict)
 
     @property
     def key_field(self) -> str:
@@ -197,15 +198,23 @@ def node_key(entry: Entry, instance_key: str, ident: str) -> dict[str, str]:
     return {"instance_key": instance_key, **entry.constants, entry.key_field: ident}
 
 
-def fields_of(entry: Entry, record: dict[str, Any], instance_key: str) -> dict[str, Any]:
+def fields_of(entry: Entry, record: dict[str, Any], instance_key: str, off_type: list[str] | None = None) -> dict[str, Any]:
+    """One record's model fields. A gated data member present on a record its gate does not admit is stored as null
+    and its field name appended to ``off_type``, so the mismatch is counted, never stored (tenable-tap#113)."""
     out: dict[str, Any] = {"instance_key": instance_key, **entry.constants}
     for ours, theirs in entry.fields.items():
         out[ours] = as_returned(lookup(record, theirs))
     for ours, theirs in entry.lists.items():
         out[ours] = entries_of(lookup(record, theirs))
-    for ours, theirs in entry.data.items():
-        value = lookup(record, theirs)
-        out[ours] = value if isinstance(value, (dict, list)) else None
+    for ours, source in entry.data.items():
+        path, when = (source, {}) if isinstance(source, str) else (source["from"], source["when"])
+        value = lookup(record, path)
+        value = value if isinstance(value, (dict, list)) else None
+        if value is not None and any(as_returned(lookup(record, name)) != wanted for name, wanted in when.items()):
+            if off_type is not None:
+                off_type.append(ours)
+            value = None
+        out[ours] = value
     return out
 
 
@@ -269,6 +278,8 @@ class Staged:
     ids: set[str] = field(default_factory=set)
     withdrawn: int = 0
     unkeyed: int = 0
+    #: Gated data members a record carried that its gate does not admit, so not stored (tenable-tap#113).
+    off_type: int = 0
     #: (entity type, field, stored value, full length) of every key value cut to fit its column.
     cut: list[tuple[str, str, str, int]] = field(default_factory=list)
 
@@ -277,7 +288,8 @@ def stage(entry: Entry, records: list[dict[str, Any]], *, instance_key: str, cen
     """The nodes and edges one complete-or-partial read's records become. Withdrawal is decided by the caller."""
     out = Staged()
     for index, record in enumerate(records):
-        fields = fields_of(entry, record, instance_key)
+        off_type: list[str] = []
+        fields = fields_of(entry, record, instance_key, off_type)
         ident = fields[entry.key_field]
         if not ident or not str(ident).isdigit():
             out.unkeyed += 1
@@ -289,6 +301,7 @@ def stage(entry: Entry, records: list[dict[str, Any]], *, instance_key: str, cen
             out.cut.append((entry.entity_type, entry.key_field, ident, full))
         if entry.withdrawable:
             fields["state"] = CURRENT
+        out.off_type += len(off_type)
         ref = f"{tag}:{entry.id}:{index}"
         out.nodes.append(envelope(ref, entry.entity_type, _display(entry, fields), fields, dimensions))
         out.observed.append((entry.entity_type, node_key(entry, instance_key, ident), ref))
