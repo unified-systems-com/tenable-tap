@@ -127,8 +127,11 @@ class TestPythonPackages:
         [
             ("Nothing labelled.\n", "no name item"),
             ("  Version : 1.0\n  Name : a\n  Path : /p\n", "before the first name"),
-            ("  Name : a\n  Version : 1.0\n", "exactly one path"),
-            ("  Name : a\n  Version : \n  Path : /p\n", "exactly one version"),
+            ("1 Python package:\n  Name : a\n  Version : 1.0\n", "exactly one path"),
+            (
+                "1 Python package:\n  Name : a\n  Version : \n  Path : /p\n",
+                "exactly one version",
+            ),
             (
                 "Nessus detected 3 Python packages:\n  Name : a\n  Version : 1\n  Path : /p\n",
                 "count line does not match",
@@ -180,3 +183,50 @@ def test_a_run_keeps_the_facts_on_the_host_and_the_packages_on_the_finding(monke
         ("pypi", "urllib3", "/opt/example-app/venv/lib/python3.12/site-packages"),
     ]
     assert not live("FOUND_IN_PACKAGE__tenable").exists()
+
+
+class TestOnlyTheListItSays:
+    """AI review on #133: a list's heading says what it lists, and the count is the completeness check."""
+
+    @pytest.mark.parametrize(
+        "heading",
+        [
+            "Disabled repositories:",
+            "Available repositories:",
+            "Repositories not enabled:",
+            "Repositories:",
+        ],
+    )
+    def test_a_repository_heading_not_of_enabled_repositories_fails(self, heading):
+        with pytest.raises(ParseError, match="not of enabled repositories"):
+            enabled_repositories.parse({"plugin_text": f"{heading}\n  example\n"})
+
+    @pytest.mark.parametrize(
+        "heading",
+        [
+            "Disabled services:",
+            "Available services:",
+            "Services not enabled:",
+            "Services:",
+        ],
+    )
+    def test_a_services_heading_not_of_enabled_services_fails(self, heading):
+        with pytest.raises(ParseError, match="not of enabled services"):
+            ubuntu_pro.parse(
+                {"plugin_text": f"The host is attached.\n\n{heading}\n  livepatch\n"}
+            )
+
+    @pytest.mark.parametrize(
+        ("text", "why"),
+        [
+            ("  Name : a\n  Version : 1\n  Path : /p\n", "no count line"),
+            (
+                "  Name : a\n  Version : 1\n  Path : /p\n1 Python package\n",
+                "after a package",
+            ),
+        ],
+        ids=["no count line", "count line after a block"],
+    )
+    def test_the_python_package_count_is_required_before_the_blocks(self, text, why):
+        with pytest.raises(ParseError, match=why):
+            python_packages.parse({"plugin_text": text})

@@ -10,8 +10,9 @@ The output says whether the host is attached to an Ubuntu Pro subscription, and 
 Nothing else is read. One field of the output carries an account-like number, and it is never read or copied; the facts
 carry no evidence line.
 
-Fail closed: no line that says attached or not attached, lines that say both, or a service line that is not one service
-name fails the parse.
+Fail closed: no line that says attached or not attached, lines that say both, a services heading that does not say its
+services are enabled (or says disabled, available or not enabled), or a service line that is not one service name fails
+the parse.
 """
 
 from __future__ import annotations
@@ -28,6 +29,9 @@ _NOT_ATTACHED = re.compile(r"\b(?:is )?not attached\b", re.IGNORECASE)
 _ATTACHED = re.compile(r"\bis attached\b", re.IGNORECASE)
 _SERVICES = re.compile(r"\bservices?\b.*:[ \t]*$", re.IGNORECASE)
 _SERVICE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
+#: A services heading must say its services are enabled; disabled or available services are another list (AI review on #133).
+_ENABLED = re.compile(r"\benabled\b", re.IGNORECASE)
+_OTHER_LIST = re.compile(r"\b(?:disabled|available|not enabled)\b", re.IGNORECASE)
 
 
 def parse(finding: dict[str, Any]) -> list[HostFactObservation]:
@@ -41,6 +45,8 @@ def parse(finding: dict[str, Any]) -> list[HostFactObservation]:
     services = None
     for number, line in enumerate(lines):
         if _SERVICES.search(line):
+            if _OTHER_LIST.search(line) or not _ENABLED.search(line):
+                raise ParseError("a services heading that is not of enabled services")
             services = []
             for following in lines[number + 1 :]:
                 token = following.strip()

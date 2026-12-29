@@ -8,9 +8,9 @@ an application's own environment.
 The observations are unkeyed, so they link no ``computing_core`` package yet: a ``pypi`` key needs the package name
 normalized as every other writer normalizes it, which is agreed in tenable-tap#132 before anything is linked.
 
-Fail closed: an item this parser reads before the first ``name``, a block without exactly one ``name``, ``version`` and
-``path`` with values, a count line that does not match the number of blocks, more than one count line, or output with no
-block fails the parse. Other labelled items are left unread.
+Fail closed: no count line before the first block, an item this parser reads before the first ``name``, a block without
+exactly one ``name``, ``version`` and ``path`` with values, a count line that does not match the number of blocks, more
+than one count line, or output with no block fails the parse. Other labelled items are left unread.
 """
 
 from __future__ import annotations
@@ -40,6 +40,8 @@ def parse(finding: dict[str, Any]) -> list[PackageObservation]:
             if count is not None:
                 if counted is not None:
                     raise ParseError("more than one count line")
+                if blocks:
+                    raise ParseError("the count line comes after a package")
                 counted = int(count.group(1))
             continue
         label = label_of(item)
@@ -52,7 +54,10 @@ def parse(finding: dict[str, Any]) -> list[PackageObservation]:
         blocks[-1].append((label, item.group("value"), line.strip()))
     if not blocks:
         raise ParseError("no name item")
-    if counted is not None and counted != len(blocks):
+    # The count is the completeness check, so it is required (AI review on #133).
+    if counted is None:
+        raise ParseError("no count line")
+    if counted != len(blocks):
         raise ParseError("the count line does not match the number of packages")
     out = []
     for block in blocks:
