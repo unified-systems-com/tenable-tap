@@ -304,8 +304,8 @@
         "defined_dns_name_list": "typeFields.definedDNSNames"
       },
       "data": {
-        "rules": "typeFields.rules",
-        "combinations": "typeFields.combinations"
+        "rules": {"from": "typeFields.rules", "when": {"type": "dynamic"}},
+        "combinations": {"from": "typeFields.combinations", "when": {"type": "combination"}}
       },
       "withdrawable": true,
       "edges": []

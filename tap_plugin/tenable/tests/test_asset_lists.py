@@ -435,3 +435,60 @@ def test_a_list_that_became_static_loses_its_operand_edges(monkeypatch):
         monkeypatch, armed_console(*lists, static("40", "C-40")), armed=True
     )
     assert targets("40") == []
+
+
+class TestTheMembersOfItsType:
+    """tenable-tap#113: rules are stored only on a dynamic list, combinations only on a combination list."""
+
+    ENTRY = inventory.by_id()["asset_lists"]
+
+    def stored(self, record):
+        off_type: list[str] = []
+        fields = inventory.fields_of(self.ENTRY, {"id": "50", **record}, "sc-one", off_type)
+        return (fields["rules"], fields["combinations"]), off_type
+
+    @pytest.mark.parametrize(
+        ("list_type", "kept", "off"),
+        [
+            ("dynamic", (RULES, None), ["combinations"]),
+            ("combination", (None, TREE), ["rules"]),
+            ("static", (None, None), ["rules", "combinations"]),
+            ("dnsname", (None, None), ["rules", "combinations"]),
+            ("ldapquery", (None, None), ["rules", "combinations"]),
+            ("watchlist", (None, None), ["rules", "combinations"]),
+            (None, (None, None), ["rules", "combinations"]),
+        ],
+        ids=["dynamic", "combination", "static", "dnsname", "ldapquery", "watchlist", "no type"],
+    )
+    def test_each_list_type_keeps_only_its_own_member(self, list_type, kept, off):
+        record = {"typeFields": {"rules": RULES, "combinations": TREE}}
+        if list_type is not None:
+            record["type"] = list_type
+        assert self.stored(record) == (kept, off)
+
+    def test_an_absent_member_is_not_counted(self):
+        assert self.stored({"type": "static", "typeFields": {"definedIPs": "10.0.0.1"}}) == ((None, None), [])
+
+
+@pytest.mark.django_db
+@pytest.mark.usefixtures("secrets")
+@pytest.mark.spec("req-tenable-asset-lists-5")
+def test_a_stray_tree_is_counted_and_makes_no_operand_edge(monkeypatch):
+    stray = {**static("41", "U-41"), "typeFields": {"definedIPs": "10.0.0.1", "combinations": TREE}}
+    run_against(monkeypatch, console(static("12", "U-12"), static("13", "U-13"), stray).adapter())
+    assert (row("41").combinations, row("41").defined_ips) == (None, "10.0.0.1")
+    assert edges(COMBINES) == []
+    assert sealed(LAST[0]).report["counts"]["component"]["asset_list_members_off_type"] == 1
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.spec("req-tenable-asset-lists-5")
+@pytest.mark.usefixtures("secrets", "isolate_collector_registry")
+def test_a_list_that_becomes_dynamic_loses_its_operand_edges(monkeypatch):
+    lists = [static("12", "U-12"), static("13", "U-13")]
+    both = {"operator": "union", "operand1": {"id": "12"}, "operand2": {"id": "13"}}
+    _run_collection(monkeypatch, armed_console(*lists, combination("40", both)), armed=True)
+    assert targets("40") == ["12", "13"]
+    changed = {**combination("40", both), "type": "dynamic"}
+    _run_collection(monkeypatch, armed_console(*lists, changed), armed=True)
+    assert targets("40") == [] and row("40").combinations is None

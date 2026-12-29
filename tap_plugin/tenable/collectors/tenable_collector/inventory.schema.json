@@ -138,10 +138,28 @@
           "data": {
             "type": "object",
             "additionalProperties": {
-              "type": "string",
-              "pattern": "^[A-Za-z]+(\\.[A-Za-z]+)?$"
+              "oneOf": [
+                {
+                  "type": "string",
+                  "pattern": "^[A-Za-z]+(\\.[A-Za-z]+)?$"
+                },
+                {
+                  "type": "object",
+                  "required": ["from", "when"],
+                  "additionalProperties": false,
+                  "properties": {
+                    "from": {"type": "string", "pattern": "^[A-Za-z]+(\\.[A-Za-z]+)?$"},
+                    "when": {
+                      "type": "object",
+                      "minProperties": 1,
+                      "additionalProperties": {"type": "string", "minLength": 1},
+                      "description": "Record member: the value it must hold, as returned, for this member to be stored (tenable-tap#113)."
+                    }
+                  }
+                }
+              ]
             },
-            "description": "Model field: Security Center field (a.b for a nested member), stored as the JSON value returned (an object or a list), not as text; null when absent."
+            "description": "Model field: Security Center field (a.b for a nested member), stored as the JSON value returned (an object or a list), not as text; null when absent. As {from, when}, stored only on a record whose members hold the stated values; on any other record it is null and counted as asset_list_members_off_type."
           }
         }
       }
