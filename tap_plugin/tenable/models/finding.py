@@ -61,8 +61,9 @@ class TenableFinding(TenableResult):
         default=None,
         help_text=(
             "What the plugin's registered parser read from plugin_text: a list of package observations (ecosystem, product, name, "
-            "version, installed_path, fixed_version, evidence, mapping_unambiguous, distro, and running_version and remedy only where a kernel "
-            "check names them, tenable-tap#118); [] when it found none, null when no parser ran."
+            "version, installed_path, fixed_version, evidence, mapping_unambiguous, distro, and only where the output names them "
+            "running_version and remedy, tenable-tap#118, and associated_package, managed_by_os and version_state, tenable-tap#119); "
+            "[] when it found none, null when no parser ran."
         ),
     )
 

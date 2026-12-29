@@ -14,7 +14,7 @@ from tap_plugin.tenable.parsers import InstanceObservation, PackageObservation, 
 PARSERS = pathlib.Path(parsers.__file__).parent
 FIXTURES = pathlib.Path(__file__).parent / "fixtures"
 #: What a parser module may import: nothing that reaches a file, a socket or the grid.
-ALLOWED_IMPORTS = {"__future__", "re", "typing", "dataclasses", "collections.abc", "tap_plugin.tenable.parsers", "tap_plugin.tenable.parsers._packages"}
+ALLOWED_IMPORTS = {"__future__", "re", "typing", "dataclasses", "collections.abc", "tap_plugin.tenable.parsers", "tap_plugin.tenable.parsers._packages", "tap_plugin.tenable.parsers._labelled"}
 #: Modules in the package that are not per-format parsers: the shared cm: parser and private helpers.
 NOT_FORMAT_PARSERS = {"compliance"}
 

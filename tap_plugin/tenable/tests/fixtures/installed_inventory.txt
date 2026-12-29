@@ -1,0 +1,14 @@
+# fixture-evidence: documented (the labels Path, Version, Associated Package and Managed by OS, and a count line, as a description of stored installed-product detection results gives them without their values; the line layout is Tenable's labelled-item form as its version-check plugins print it; every value is synthetic); not recorded from an instance
+<plugin_output>
+
+Nessus detected 2 installs of OpenSSL:
+
+  Path               : /usr/bin/openssl
+  Version            : 3.0.7
+  Associated Package : openssl-3.0.7-27.el9
+  Managed by OS      : True
+
+  Path               : /opt/example-app/lib/libssl.so.3
+  Version            : unknown
+  Managed by OS      : False
+</plugin_output>

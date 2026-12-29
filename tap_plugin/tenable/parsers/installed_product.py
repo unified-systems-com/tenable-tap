@@ -22,38 +22,26 @@ with a value, and at most one ``Path``; output with no such block fails.
 
 from __future__ import annotations
 
-import re
 from typing import Any
 
 from tap_plugin.tenable.parsers import PackageObservation, ParseError
+from tap_plugin.tenable.parsers._labelled import ITEM, label_of, product
 
 PLUGIN_IDS: tuple[str, ...] = ()
 FAMILIES = ("Web Servers",)
 PARSER_VERSION = "2"
 
-#: One labelled item: indented, a label of letters and spaces, a colon, the value. Prose lines are not items.
-_ITEM = re.compile(r"^[ \t]+(?P<label>[A-Za-z][A-Za-z ]{0,40}?)[ \t]*:[ \t]?(?P<value>.*?)[ \t]*$")
 _PATH, _INSTALLED, _FIXED = "path", "installed version", "fixed version"
 #: Every label a check prints the installed version under, as read (lower case, single spaces) (tenable-tap#118).
 INSTALLED_LABELS = (_INSTALLED, "reported version")
-#: One application CPE, cut to vendor and product.
-_CPE = re.compile(r"^cpe:/a:([^:\s]+):([^:\s]+)")
-
-
-def product(cpe: str | None) -> str | None:
-    """``cpe:/a:<vendor>:<product>`` when the plugin names exactly one application CPE, else None (D3)."""
-    found = {m.group(0) for m in (_CPE.match(part.strip()) for part in re.split(r"[\s,]+", cpe or "")) if m}
-    return found.pop() if len(found) == 1 else None
-
-
 def _blocks(text: str) -> list[list[tuple[str, str, str]]]:
     """The output's labelled items, grouped into one block per install: a ``Path`` starts a new block."""
     blocks: list[list[tuple[str, str, str]]] = [[]]
     for line in text.splitlines():
-        item = _ITEM.match(line)
+        item = ITEM.match(line)
         if item is None:
             continue
-        label = " ".join(item.group("label").lower().split())
+        label = label_of(item)
         if label in INSTALLED_LABELS:
             label = _INSTALLED
         if label == _PATH and any(name == _PATH for name, _v, _l in blocks[-1]):
