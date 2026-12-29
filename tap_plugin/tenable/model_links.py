@@ -132,8 +132,34 @@ def _plugin() -> TypeLinks:
     run, which reads and rewrites every plugin it sees. It is not derived here from the stored xrefs: a step that
     changes a stored row opens a batch, and core's apply_version cannot open one at 0.7.1 (its batch spine is gated on
     the ambient caller context, which ``authorized`` does not set), so the derivation would fail every upgrade of a
-    grid that holds plugins."""
-    return TypeLinks({2: _widened(), 3: _widened(), 4: Step(_same), 5: Step(_same)})
+    grid that holds plugins.
+    Version 6: ``vpr_context`` is JSON, as Security Center returns it, and ``invalid_fields`` names a member a read dropped
+    (tenable-tap#116, owner ruling Q405). See ``_plugin_6``."""
+    return TypeLinks({2: _widened(), 3: _widened(), 4: Step(_same), 5: Step(_same), 6: Step(_plugin_6, may_refuse=_PLUGIN_VPR)})
+
+
+def _plugin_6(record: dict[str, Any]) -> dict[str, Any]:
+    """plugin 5 -> 6: ``vpr_context`` was text and is now the list Security Center returns; ``invalid_fields`` is new.
+
+    Version 5 refused every reply whose ``vprContext`` was not a string, and the replies observed carry null or a list,
+    so a stored value is expected to be null. Text that is a JSON list's becomes that list; any other text is refused
+    rather than guessed at. ``invalid_fields`` stays unobserved until the next read.
+    """
+    out = dict(record)
+    value = out.get("vpr_context")
+    if isinstance(value, str):
+        try:
+            value = json.loads(value)
+        except ValueError:
+            raise RecordRefused("vpr_context is not JSON text") from None
+        if not isinstance(value, list):
+            raise RecordRefused("vpr_context is JSON text but not a list")
+        out["vpr_context"] = value
+    return out
+
+
+#: Why a version-5 plugin may be refused on its way to 6.
+_PLUGIN_VPR = "a vpr_context value that is not a JSON list's text cannot become the list the column now holds"
 
 
 LINKS: dict[str, TypeLinks] = {

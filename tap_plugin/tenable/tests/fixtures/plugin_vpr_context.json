@@ -1,0 +1,12 @@
+{
+  "_evidence": "observed (shape only: vprContext as GET /rest/plugin/<id> returned it on one Security Center, 2026-12-28, tenable-tap#116: a list of seven objects with the keys id, name, type and value, two distinct types, six string values and one numeric; every id, name, type and value here is synthetic)",
+  "vprContext": [
+    {"id": "driver_one", "name": "Driver One", "type": "string", "value": "Low"},
+    {"id": "driver_two", "name": "Driver Two", "type": "string", "value": "No recorded events"},
+    {"id": "driver_three", "name": "Driver Three", "type": "string", "value": "Unproven"},
+    {"id": "driver_four", "name": "Driver Four", "type": "string", "value": "Medium"},
+    {"id": "driver_five", "name": "Driver Five", "type": "string", "value": "No recorded events"},
+    {"id": "driver_six", "name": "Driver Six", "type": "string", "value": "730 days +"},
+    {"id": "driver_seven", "name": "Driver Seven", "type": "number", "value": 5.9}
+  ]
+}

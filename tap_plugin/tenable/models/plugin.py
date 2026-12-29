@@ -11,7 +11,7 @@ from ._base import TenableNode
 from ._schemas import ARRAY_OR_NULL, KEY_STR, STR, STR_OR_NULL, validated
 
 #: Plugin fields that hold free text or lists of Tenable's own, stored whole as returned.
-_TEXT = ("description", "synopsis", "solution", "see_also", "xrefs", "dependencies", "cpe", "cve", "vpr_context")
+_TEXT = ("description", "synopsis", "solution", "see_also", "xrefs", "dependencies", "cpe", "cve")
 
 #: Plugin fields that hold one short value as returned.
 _SHORT = (
@@ -56,12 +56,14 @@ class TenablePlugin(TenableNode):
     is still written from its results' fields, with every field only that read supplies null and
     `read_state` naming why it was not read (req-tenable-plugin-4, -9). The family is an edge, not a column.
     ``cisa_known_exploited`` is the one field derived rather than returned: whether ``xrefs`` names CISA's Known
-    Exploited Vulnerabilities list (req-tenable-plugin-10).
+    Exploited Vulnerabilities list (req-tenable-plugin-10). ``vpr_context`` is JSON, as Security Center returns it. A
+    member the reply carried in a shape the contract refuses, outside the pinned members, is dropped and named in
+    ``invalid_fields``, so the rest of the plugin, its family included, is still read (owner ruling Q405, req-tenable-plugin-11).
 
     Spec: specs/spec-tenable-v0.md (req-tenable-plugin).
     """
 
-    MODEL_VERSION: ClassVar[int] = 5
+    MODEL_VERSION: ClassVar[int] = 6
 
     ENTITY_TYPE: ClassVar[str] = "tenable__tenable_plugin"
     ENTITY_NAME: ClassVar[str] = "Tenable Plugin"
@@ -97,6 +99,10 @@ class TenablePlugin(TenableNode):
         # not_read is what releases before req-tenable-plugin-9 wrote for every cause; later runs name the cause.
         "read_state": {"type": ["string", "null"], "enum": ["read", "read_failed", "ceiling_exceeded", "invalid_reply", "not_read", None]},
         "read_detail": STR_OR_NULL,
+        # The VPR drivers as returned, null or a list of driver objects (tenable-tap#116).
+        "vpr_context": {"type": ["array", "null"], "items": {"type": "object"}},
+        # Each member the reply carried in a shape the contract refuses, as "<schema>: <path>: fails <check>" (Q405).
+        "invalid_fields": {"type": ["array", "null"], "items": {"type": "string", "minLength": 1}},
         "cisa_known_exploited": {"type": ["string", "null"], "enum": ["true", "false", None]},
     }
     FIELD_VALIDATION_SCHEMA: ClassVar[dict[str, Any]] = validated(FIELD_CRUD_SCHEMA)
@@ -122,7 +128,9 @@ class TenablePlugin(TenableNode):
     cve = models.TextField(
         null=True, blank=True, default=None, help_text="The plugin's CVE string exactly as its results return it; held here once and on no result (req-tenable-plugin-5)."
     )
-    vpr_context = models.TextField(null=True, blank=True, default=None, help_text="vprContext as returned.")
+    vpr_context = models.JSONField(
+        null=True, blank=True, default=None, help_text="vprContext as returned: null, or a list of driver objects (id, name, type, value) (tenable-tap#116)."
+    )
     risk_factor = models.TextField(null=True, blank=True, default=None, help_text="riskFactor as returned.")
     check_type = models.TextField(null=True, blank=True, default=None, help_text="checkType as returned.")
     plugin_type = models.TextField(null=True, blank=True, default=None, help_text="The plugin's type as returned (documented: active, passive, lce, compliance, custom).")
@@ -162,6 +170,16 @@ class TenablePlugin(TenableNode):
         blank=True,
         default=None,
         help_text="What is known of why the plugin was not read: the HTTP status of a failed read, or the schema path a reply failed at, never a reply value. Null when read or unobserved.",
+    )
+    invalid_fields = models.JSONField(
+        null=True,
+        blank=True,
+        default=None,
+        help_text=(
+            "Each member a read reply carried in a shape the contract refuses, outside the pinned members, as "
+            "'<schema>: <path>: fails <check>', never a value; that member is null here and the rest was read (Q405). "
+            "Null when there was none, or the plugin was not read."
+        ),
     )
 
     class Meta(TenableNode.Meta):
