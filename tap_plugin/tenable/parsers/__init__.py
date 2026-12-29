@@ -29,7 +29,17 @@ from types import ModuleType
 from typing import Any
 
 #: Every per-plugin parser module, by module name.
-REGISTERED = ("service_detection", "deb_packages", "rpm_packages", "aws_instance_metadata", "installed_product", "software_enumeration", "os_identification", "os_fingerprints")
+REGISTERED = (
+    "service_detection",
+    "deb_packages",
+    "rpm_packages",
+    "aws_instance_metadata",
+    "installed_product",
+    "installed_inventory",
+    "software_enumeration",
+    "os_identification",
+    "os_fingerprints",
+)
 
 #: Plugins known to carry no package information, each with why (documented, not observed).
 NOT_APPLICABLE = {
@@ -65,6 +75,10 @@ class PackageObservation:
     ``running_version`` is the running kernel's version when a kernel check compares it rather than an installed package,
     and ``remedy`` is ``"reboot"`` only when the output itself says a reboot applies the fix; each is None when the output
     does not say (tenable-tap#118). Neither is inferred.
+
+    ``associated_package`` is the package an install's file belongs to, as printed, and ``managed_by_os`` whether the
+    operating system's package manager owns it; ``version_state`` is ``"unknown"`` when the output printed the version as
+    unknown, so ``version`` is None and a reader can tell that from no version line at all (tenable-tap#119).
     """
 
     ecosystem: str | None
@@ -78,6 +92,9 @@ class PackageObservation:
     distro: str | None = None
     running_version: str | None = None
     remedy: str | None = None
+    associated_package: str | None = None
+    managed_by_os: bool | None = None
+    version_state: str | None = None
 
     def package_key(self, misses: set[Any] | None = None) -> dict[str, str] | None:
         """The computing_core package key, only when the parser vouches for it and supplies every part (req-tenable-package-link-1).
@@ -183,8 +200,8 @@ class Parsed:
     def stored(self) -> list[dict[str, Any]] | None:
         """``package_observations`` as stored: a list when a parser ran, ``None`` otherwise.
 
-        ``running_version`` and ``remedy`` are stored only on an observation that carries them, so every other observation
-        is stored as before and a full package list grows by nothing (tenable-tap#118).
+        The members in ``_ONLY_WHEN_SET`` are stored only on an observation that carries them, so every other observation
+        is stored as before and a full package list grows by nothing (tenable-tap#118, #119).
         """
         if self.packages is None:
             return None
@@ -192,7 +209,7 @@ class Parsed:
 
 
 #: Observation members stored only when set (``Parsed.stored``).
-_ONLY_WHEN_SET = frozenset({"running_version", "remedy"})
+_ONLY_WHEN_SET = frozenset({"running_version", "remedy", "associated_package", "managed_by_os", "version_state"})
 
 
 @dataclass(frozen=True)
