@@ -50,6 +50,7 @@ COUNTER_NAMES = (
     "unknown_format",
     "package_lines_not_read",
     "package_observations_over_ceiling",
+    "parser_failed_host_commands",
     "asset_list_operands_unresolved",
 )
 

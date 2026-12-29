@@ -118,7 +118,7 @@ class TestPackageLink:
         assert held.success, held.errors
         run(monkeypatch, package_console())
         row = TenableFinding.objects.get()
-        assert (row.parse_state, row.parser_version) == ("parsed", "deb_packages/2")
+        assert (row.parse_state, row.parser_version) == ("parsed", "deb_packages/3")
         assert row.package_observations[0]["evidence"] == "  - Installed package : openssl_1.1.1f-1ubuntu2.16\n  - Fixed package     : openssl_1.1.1f-1ubuntu2.17"
         assert row.package_observations[0]["fixed_version"] == "1.1.1f-1ubuntu2.17"
         (edge,) = live("FOUND_IN_PACKAGE__tenable")

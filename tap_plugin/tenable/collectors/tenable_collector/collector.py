@@ -166,6 +166,8 @@ class _Instance:
     package_lines_not_read: int | None = None
     #: Findings whose parsed observations were over the free-text ceiling, so recorded parser_failed (Q278a).
     observations_over_ceiling: int = 0
+    #: Findings whose parser failed because the host could not run the plugin's commands (tenable-tap#118).
+    host_commands_failed: int = 0
     #: Distribution-package observations whose distribution nothing proved, so stored with no key (tenable-tap#105).
     packages_without_distro: int = 0
     #: Package lists by where their distribution came from (host_os, banner, none), and those a cross-check disagreed
@@ -642,6 +644,8 @@ class TenableCollector(CollectorBase):
             counters["foreign_values_too_long"] = len(out.foreign)
         if out.observations_over_ceiling:
             counters["package_observations_over_ceiling"] = out.observations_over_ceiling
+        if out.host_commands_failed:
+            counters["parser_failed_host_commands"] = out.host_commands_failed
         if out.packages_without_distro:
             counters["packages_without_distro"] = out.packages_without_distro
         for source, count in sorted(out.package_list_sources.items()):
@@ -1151,6 +1155,8 @@ class TenableCollector(CollectorBase):
                 out.observations_over_ceiling += 1
                 parsed = parsers.Parsed(parsers.PARSER_FAILED, None, [], parsed.version, lines_not_read=parsed.lines_not_read)
         fields.update(parse_state=parsed.state, parser_version=parsed.version, package_observations=parsed.stored())
+        if parsed.cause == parsers.HostCommandsFailed.CAUSE:
+            out.host_commands_failed += 1
         if parsed.lines_not_read is not None:
             out.package_lines_not_read = (out.package_lines_not_read or 0) + parsed.lines_not_read
         if parsed.state == parsers.PARSED and parsed.distro is not None:

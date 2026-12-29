@@ -33,7 +33,7 @@ class TestTheForm:
     def test_the_fixture_is_one_install_with_its_path_and_versions(self):
         _, body = fixture("installed_product")
         parsed = parsers.parse(finding("170001", body), CPE, "Web Servers")
-        assert parsed.state == "parsed" and parsed.version == "installed_product/1"
+        assert parsed.state == "parsed" and parsed.version == "installed_product/2"
         (observation,) = parsed.packages
         assert observation == PackageObservation(
             None, CPE, None, "2.4.49", "/opt/example-app/httpd", "2.4.51",
@@ -51,6 +51,12 @@ class TestTheForm:
         (observation,) = installed_product.parse({"plugin_text": remote, "cpe": CPE})
         assert observation.installed_path is None and observation.fixed_version == "2.4.51"
 
+    def test_a_reported_version_is_the_installed_version(self):
+        text = BLOCK.replace("Installed version", "Reported version ")
+        (observation,) = installed_product.parse({"plugin_text": text, "cpe": CPE})
+        assert (observation.version, observation.fixed_version) == ("2.4.49", "2.4.51")
+        assert "Reported version  : 2.4.49" in observation.evidence
+
     @pytest.mark.parametrize(
         ("cpe", "named"),
         [(CPE, CPE), (f"{CPE}:2.4.49", CPE), (None, None), ("", None), (f"{CPE}\ncpe:/a:nginx:nginx", None), ("cpe:/o:linux:kernel", None)],
@@ -67,6 +73,8 @@ class TestTheForm:
             ("  Installed version : 1.2.3\n  Fixed version : \n", "fixed version item has no value"),
             ("  Path : /opt/x\n  Path : /opt/y\n  Installed version : 1.2.3\n  Fixed version : 1.2.4\n", "path item names no installed version"),
             ("  Installed version : 1.2.3\n  Installed version : 1.2.4\n  Fixed version : 1.2.5\n", "exactly one fixed version"),
+            ("  Path : /opt/x\n  Installed version : 1.2.3\n  Reported version : 1.2.3\n  Fixed version : 1.2.4\n", "exactly one installed version"),
+            ("  Path : /opt/x\n  Detected version : 1.2.3\n  Fixed version : 1.2.4\n", "exactly one installed version"),
         ],
     )
     def test_it_fails_closed(self, text, why):

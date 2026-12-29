@@ -45,6 +45,15 @@ class ParseError(Exception):
     """The plugin output did not match what the parser reads."""
 
 
+class HostCommandsFailed(ParseError):
+    """The output shows the scanned host could not run the plugin's commands, so it proves nothing (tenable-tap#118).
+
+    ``CAUSE`` is carried onto the parse result, so the run can count this cause apart from an output of another shape.
+    """
+
+    CAUSE = "host_commands_failed"
+
+
 @dataclass(frozen=True)
 class PackageObservation:
     """A package the output names. ``mapping_unambiguous`` is set only when ecosystem, name and version identify one package.
@@ -52,6 +61,10 @@ class PackageObservation:
     ``distro`` is the distribution that built a distribution package, as its os-release ID (``ubuntu``, ``rhel``), when the
     parser can prove it: today from the plugin's family, which names one distribution (owner ruling Q95, 2026-12-13).
     None when nothing proves it, and then the package has no key.
+
+    ``running_version`` is the running kernel's version when a kernel check compares it rather than an installed package,
+    and ``remedy`` is ``"reboot"`` only when the output itself says a reboot applies the fix; each is None when the output
+    does not say (tenable-tap#118). Neither is inferred.
     """
 
     ecosystem: str | None
@@ -63,6 +76,8 @@ class PackageObservation:
     evidence: str | None
     mapping_unambiguous: bool = False
     distro: str | None = None
+    running_version: str | None = None
+    remedy: str | None = None
 
     def package_key(self, misses: set[Any] | None = None) -> dict[str, str] | None:
         """The computing_core package key, only when the parser vouches for it and supplies every part (req-tenable-package-link-1).
@@ -162,10 +177,22 @@ class Parsed:
     systems: list[OsObservation] = field(default_factory=list)
     #: Where a package list's distribution came from; None for every parser but the package list's.
     distro: DistroDecision | None = None
+    #: Why a ``parser_failed`` finding failed, when the parser names a cause the run counts (``HostCommandsFailed.CAUSE``).
+    cause: str | None = None
 
     def stored(self) -> list[dict[str, Any]] | None:
-        """``package_observations`` as stored: a list when a parser ran, ``None`` otherwise."""
-        return None if self.packages is None else [asdict(p) for p in self.packages]
+        """``package_observations`` as stored: a list when a parser ran, ``None`` otherwise.
+
+        ``running_version`` and ``remedy`` are stored only on an observation that carries them, so every other observation
+        is stored as before and a full package list grows by nothing (tenable-tap#118).
+        """
+        if self.packages is None:
+            return None
+        return [{k: v for k, v in asdict(p).items() if k not in _ONLY_WHEN_SET or v is not None} for p in self.packages]
+
+
+#: Observation members stored only when set (``Parsed.stored``).
+_ONLY_WHEN_SET = frozenset({"running_version", "remedy"})
 
 
 @dataclass(frozen=True)
@@ -213,8 +240,8 @@ def parse(fields: dict[str, Any], cpe: str | None, family: str | None = None, ho
     finding = {"plugin_id": plugin_id, "plugin_text": unwrap(fields.get("plugin_text")), "cpe": cpe, "port": fields.get("port"), "protocol": fields.get("protocol"), "family": family, "host_os": host_os}
     try:
         found = module.parse(finding)
-    except Exception:  # a parser that does not match, or breaks, fails this finding only (req-tenable-parsers-7)
-        return Parsed(PARSER_FAILED, None, [], parser_id(module))
+    except Exception as exc:  # noqa: BLE001 — a parser that does not match, or breaks, fails this finding only (req-tenable-parsers-7)
+        return Parsed(PARSER_FAILED, None, [], parser_id(module), cause=getattr(exc, "CAUSE", None))
     packages = [o for o in found if isinstance(o, PackageObservation)]
     services = [o for o in found if isinstance(o, ServiceObservation)]
     instances = [o for o in found if isinstance(o, InstanceObservation)]

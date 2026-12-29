@@ -226,7 +226,7 @@ def test_the_instance_metadata_parser_proves_the_instance_id():
     assert parsed.state == "parsed"
     assert parsed.instances == [InstanceObservation(instance_id="i-0123456789abcdef0", evidence="- instanceId: i-0123456789abcdef0")]
     assert parsed.packages == [] and parsed.services == []
-    assert parsed.version == "aws_instance_metadata/3"
+    assert parsed.version == "aws_instance_metadata/4"
 
 
 @pytest.mark.spec("req-tenable-observed-host-2")
