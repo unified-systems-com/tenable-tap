@@ -313,3 +313,123 @@ class TestARun:
         ]
         run(monkeypatch, mitigated)
         assert host_facts()["reboot_required"] is None
+
+
+class TestFailClosedOnFreeText:
+    """AI review on #130: a hedge is not a fact, and a line that is not the field's form is never copied."""
+
+    @pytest.mark.parametrize(
+        ("text", "why"),
+        [
+            ("A reboot may be required.\n", "no sentence"),
+            ("The host might require a restart.\n", "hedges"),
+            (
+                "A restart is required.\n\nThe following packages require a restart:\n  libc6\n  Account: root\n",
+                "not one package name",
+            ),
+            (
+                "A restart is required.\n\nThe following packages require a restart:\n  libc6 and more\n",
+                "not one package name",
+            ),
+        ],
+    )
+    def test_the_restart_parser_refuses_a_hedge_or_a_line_that_is_no_package(
+        self, text, why
+    ):
+        with pytest.raises(ParseError, match=why):
+            restart_required.parse({"plugin_text": text})
+
+    def test_a_package_with_an_architecture_is_one_package(self):
+        text = "A restart is required.\n\nThe following packages require a restart:\n  libc6:amd64\n"
+        assert facts("163103", text)["reboot_packages"] == ["libc6:amd64"]
+
+    @pytest.mark.parametrize(
+        ("line", "why"),
+        [
+            (
+                "Scan type : Normal; see the policy 'Example policy'\n",
+                "scan type value",
+            ),
+            ("Plugin feed version : 2026-12-28\n", "plugin feed version value"),
+        ],
+    )
+    def test_the_scan_information_parser_refuses_a_value_of_another_form(
+        self, line, why
+    ):
+        with pytest.raises(ParseError, match=why):
+            scan_information.parse(
+                {
+                    "plugin_text": "Information about this scan :\nCredentialed checks : yes\n"
+                    + line
+                }
+            )
+
+
+OTHER_INSTANCE = "i-0fedcba9876543210"
+
+
+@pytest.mark.django_db
+@pytest.mark.usefixtures("secrets")
+class TestTheMachineChanges:
+    """AI review on #130: a fact belongs to the machine it was read from."""
+
+    @pytest.fixture(autouse=True)
+    def routes(self, monkeypatch):
+        monkeypatch.setattr(
+            Console, "adapter", _with_plugin_routes(Console.adapter, *FACT_PLUGINS)
+        )
+
+    def test_the_image_id_comes_only_from_the_run_that_decides_the_instance(
+        self, monkeypatch
+    ):
+        run(monkeypatch, console())
+        run(monkeypatch, console(("90191", metadata(f"instanceId: {INSTANCE}"))))
+        assert host_facts()["ec2_image_id"] is None
+
+    def test_one_result_with_two_disagreeing_image_ids_clears_it(self, monkeypatch):
+        run(monkeypatch, console())
+        run(
+            monkeypatch,
+            console(
+                (
+                    "90191",
+                    metadata(
+                        f"instanceId: {INSTANCE}",
+                        f"imageId: {IMAGE}",
+                        "ami-id: ami-0fedcba9876543210",
+                    ),
+                )
+            ),
+        )
+        assert host_facts()["ec2_image_id"] is None
+
+    def test_another_instance_clears_every_fact_it_does_not_state(self, monkeypatch):
+        run(monkeypatch, console())
+        others = [
+            (plugin_id, None)
+            for plugin_id in FACT_PLUGINS
+            if plugin_id not in ("90191", "56468")
+        ]
+        run(
+            monkeypatch,
+            console(*others, ("90191", metadata(f"instanceId: {OTHER_INSTANCE}"))),
+        )
+        stated = host_facts()
+        assert stated["last_boot_text"] == EVERY_FACT["last_boot_text"]
+        assert {
+            name: value for name, value in stated.items() if name != "last_boot_text"
+        } == dict.fromkeys((n for n in EVERY_FACT if n != "last_boot_text"), None)
+
+    def test_the_same_instance_keeps_what_this_run_does_not_state(self, monkeypatch):
+        run(monkeypatch, console())
+        others = [
+            (plugin_id, None) for plugin_id in FACT_PLUGINS if plugin_id != "90191"
+        ]
+        run(
+            monkeypatch,
+            console(
+                *others,
+                ("90191", metadata(f"instanceId: {INSTANCE}", f"imageId: {IMAGE}")),
+            ),
+        )
+        assert host_facts() == EVERY_FACT

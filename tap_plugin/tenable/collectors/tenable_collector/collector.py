@@ -83,6 +83,17 @@ INSTALLS_PACKAGE = "INSTALLS_PACKAGE__computing_core"
 OPERATING_SYSTEM = "computing_core__operating_system"
 RUNS_OPERATING_SYSTEM = "RUNS_OPERATING_SYSTEM__computing_core"
 #: A combination asset list to each asset list its tree names (tenable-tap#111).
+#: The observed host's facts its results state about the machine (tenable-tap#120): cleared when the machine changes.
+HOST_FACT_FIELDS = (
+    "ec2_image_id",
+    "scan_credentialed",
+    "scan_type",
+    "plugin_feed_version",
+    "local_checks_available",
+    "reboot_required",
+    "reboot_packages",
+    "last_boot_text",
+)
 COMBINES_ASSET_LIST = "COMBINES_ASSET_LIST__tenable"
 
 # Report call-site tokens, minted with scripts/log-site-id.
@@ -1079,7 +1090,7 @@ class TenableCollector(CollectorBase):
             if entity_type == results.FINDING and fields["state"] == "current":
                 current.append((ref, fields, linked))
         self._track_hosts(proven, hosts, instance_key, out, counters)
-        self._host_facts(host_facts, hosts, out, counters)
+        self._host_facts(host_facts, hosts, instance_key, out, counters)
         self._installs(inventories, instance_key, out)
         self._runs_os(host_os, instance_key, out)
         if unkeyable:
@@ -1335,26 +1346,41 @@ class TenableCollector(CollectorBase):
             out.claims.append({"edge_type": "TRACKS_HOST__tenable", "anchor": anchor, "direction": "outbound", "read": "partial" if out.drifted else "complete"})
 
     @staticmethod
-    def _host_facts(host_facts: dict[str, dict[str, set[str]]], hosts: dict[str, str], out: _Instance, counters: dict[str, int]) -> None:
+    def _host_facts(host_facts: dict[str, dict[str, set[str]]], hosts: dict[str, str], instance_key: str, out: _Instance, counters: dict[str, int]) -> None:
         """Write each fact a host's current results state onto its observed host (tenable-tap#120).
 
-        A fact one value states is set. A fact two of its results state differently is contradicted (a fact a result does not print states nothing): it is cleared and
-        counted, never chosen between. A host whose results state nothing about a fact this run sends nothing for it, so
-        its last value stays, as the instance id's does. The image id is cleared with an instance id the run found
-        contradicted, because it names that instance.
+        A fact one value states is set. A fact two of its results state differently is contradicted: it is cleared and
+        counted, never chosen between. A fact a result does not print states nothing. A host whose results state
+        nothing about a fact this run sends nothing for it, so its last value stays, as the instance id's does.
+
+        Two exceptions, both because a fact belongs to the machine it was read from (AI review on #130). The image id
+        names its instance, so whenever this run decides a host's instance, proven or contradicted, the image id comes
+        from this run alone: its one agreeing value, else null. And when this run proves a different instance than the
+        host stored, the host is another machine, so every fact this run does not state is cleared, not kept.
         """
         by_ref = {node["entity"].get("ref"): node for node in out.nodes if node["entity"]["entity_type"] == results.HOST}
+        # This repository's hosts only: ``hosts`` and ``host_instance`` hold every repository's so far this run, and a host
+        # with a current result here is in ``host_facts``, as is every host this repository proved an instance for.
+        decided = {host_key for host_key in host_facts if host_key in out.host_instance}
+        stored = store.observed_instance_ids(instance_key, decided)
         conflicts = 0
-        for host_key, facts in sorted(host_facts.items()):
+        for host_key in sorted(host_facts):
             node = by_ref[hosts[host_key]]["node"]
+            facts = host_facts.get(host_key, {})
             for name, values in sorted(facts.items()):
                 if len(values) == 1:
                     node[name] = json.loads(next(iter(values)))
                 else:
                     node[name] = None
                     conflicts += 1
-            if host_key in out.host_instance and out.host_instance[host_key] is None:
-                node["ec2_image_id"] = None
+            if host_key not in decided:
+                continue
+            instance_id = out.host_instance[host_key]
+            images = facts.get("ec2_image_id", set())
+            node["ec2_image_id"] = json.loads(next(iter(images))) if instance_id is not None and len(images) == 1 else None
+            if instance_id is not None and stored.get(host_key) not in (None, instance_id):
+                for name in HOST_FACT_FIELDS:
+                    node.setdefault(name, None)
         if conflicts:
             counters["host_fact_conflicts"] = counters.get("host_fact_conflicts", 0) + conflicts
 

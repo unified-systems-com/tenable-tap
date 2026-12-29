@@ -5,7 +5,10 @@ The output is a sentence that the restart flag is set, then the packages that ne
 packages and ends in a colon, each stripped, up to the first blank line, as observed. ``reboot_packages`` is None when no
 such heading is printed.
 
-Fail closed: no sentence that says a restart or reboot is required, or one that negates it, fails the parse.
+Fail closed (AI review on #130): the restart must be stated definitely, as ``requires a restart`` or ``reboot``,
+``restart is required``, ``reboot is required`` or ``reboot-required``. No such sentence, one that negates it, or one that
+hedges it (may, might, could, possibly, probably) fails the parse. Each package line must be one token in a package
+name's form; any other line in the list fails the parse rather than being copied.
 """
 
 from __future__ import annotations
@@ -19,10 +22,15 @@ PLUGIN_IDS = ("163103",)
 PARSER_VERSION = "1"
 
 _REQUIRED = re.compile(
-    r"\b(?:restart|reboot)\b[^\n]*\brequired\b|\brequires? a (?:restart|reboot)\b|reboot-required",
+    r"\brequires? an? (?:restart|reboot)\b|\b(?:restart|reboot) is required\b|\breboot-required\b",
     re.IGNORECASE,
 )
 _NEGATED = re.compile(r"\b(?:no|not)\b", re.IGNORECASE)
+_HEDGED = re.compile(r"\b(?:may|might|could|possibly|probably)\b", re.IGNORECASE)
+#: One package as a package manager names it: no spaces, no colon-separated label.
+_PACKAGE = re.compile(
+    r"^[A-Za-z0-9][A-Za-z0-9.+_~-]*(?::[A-Za-z0-9][A-Za-z0-9.+_~-]*)?$"
+)
 _PACKAGES = re.compile(r"\bpackages?\b.*:[ \t]*$", re.IGNORECASE)
 
 
@@ -33,6 +41,8 @@ def parse(finding: dict[str, Any]) -> list[HostFactObservation]:
         raise ParseError("no sentence that says a restart is required")
     if any(_NEGATED.search(line) for line in stated):
         raise ParseError("a restart sentence that negates it")
+    if any(_HEDGED.search(line) for line in stated):
+        raise ParseError("a restart sentence that hedges it")
     packages = None
     for number, line in enumerate(lines):
         if _PACKAGES.search(line):
@@ -42,6 +52,10 @@ def parse(finding: dict[str, Any]) -> list[HostFactObservation]:
                     if packages:
                         break
                     continue
+                if not _PACKAGE.match(following.strip()):
+                    raise ParseError(
+                        "a line in the package list is not one package name"
+                    )
                 packages.append(following.strip())
             break
     return [
