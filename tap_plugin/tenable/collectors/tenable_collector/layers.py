@@ -45,6 +45,25 @@ REFERENCE_TYPES = frozenset({"tenable__tenable_plugin", "compliance_core__compli
 _RESOLUTION_REF = re.compile(r":(?:resolved:[^:]+|neutral|neutral-resolved):(?P<repository>[^:]+):\d+$")
 
 
+#: The edges that may have no endpoint written by the run, as (edge type, source type, target type): a proven EC2 host's
+#: INSTALLS_PACKAGE to a package (Q279a) and its RUNS_OPERATING_SYSTEM to an operating system, shared facts the grid
+#: holds. Any other such edge is refused (tenable-tap#103).
+UNWRITTEN_ENDPOINT_EDGES = frozenset(
+    {
+        ("INSTALLS_PACKAGE__computing_core", "computing_core__host", "computing_core__package"),
+        ("RUNS_OPERATING_SYSTEM__computing_core", "computing_core__host", "computing_core__operating_system"),
+    }
+)
+#: The partial claims whose anchor the run may not have written, as (edge type, anchor type, direction): those same
+#: edges, claimed from the host (tenable-tap#103).
+UNWRITTEN_ANCHOR_CLAIMS = frozenset(
+    {
+        ("INSTALLS_PACKAGE__computing_core", "computing_core__host", "outbound"),
+        ("RUNS_OPERATING_SYSTEM__computing_core", "computing_core__host", "outbound"),
+    }
+)
+
+
 class LayerError(Exception):
     """The run's nodes cannot be layered: a type with no layer, or a cross-batch endpoint with no natural key."""
 
@@ -204,8 +223,8 @@ def partition(
         if not slots:
             # Both ends named by key and held on the grid: an edge between two shared facts (a proven EC2 host's
             # INSTALLS_PACKAGE to a package, Q279a) rides with the shared facts, so the run's findings never wait on it.
-            ends = {payload.get(f"{side}_key", {}).get("entity_type") for side in ("from", "to")}
-            if not ends <= REFERENCE_TYPES:
+            ends = (payload.get("edge_type"), *(payload.get(f"{side}_key", {}).get("entity_type") for side in ("from", "to")))
+            if ends not in UNWRITTEN_ENDPOINT_EDGES:
                 raise LayerError(f"edge {edge['entity'].get('ref')!r} has no endpoint written by this run")
             slots.append((REFERENCE, None, 0))
             if slots[0] not in batches:
@@ -233,7 +252,7 @@ def partition(
     for claim in claims:
         anchor = claim["anchor"]
         slot = by_key.get((anchor["entity_type"], tuple(sorted((k, str(v)) for k, v in anchor["key"].items()))))
-        if slot is None and claim.get("read") == "partial":
+        if slot is None and claim.get("read") == "partial" and (claim["edge_type"], anchor["entity_type"], claim["direction"]) in UNWRITTEN_ANCHOR_CLAIMS:
             # A partial claim proposes no retirement, so an anchor the grid holds and this run did not write is fine:
             # the claim rides with its edges, which must all be in one batch (Q279a).
             ident = (anchor["entity_type"], tuple(sorted((k, str(v)) for k, v in anchor["key"].items())))

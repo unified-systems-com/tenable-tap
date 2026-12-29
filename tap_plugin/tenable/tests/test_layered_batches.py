@@ -305,3 +305,52 @@ def test_a_findings_node_with_no_host_is_refused():
     node = {"entity": {"ref": "t:neutral:1:0", "entity_type": "compliance_core__compliance_finding"}, "node": {"source": "tenable", "source_key": "x"}}
     with pytest.raises(layers.LayerError, match="names no host"):
         layers.partition([node], [], [], lambda t: ("source", "source_key"), INVENTORY, max_hosts=25)
+
+
+_HOST = {"entity_type": "computing_core__host", "key": {"ec2_instance_id": "i-0123456789abcdef0"}}
+_PACKAGE = {"entity_type": "computing_core__package", "key": {"ecosystem": "deb", "name": "openssl", "version": "3.0.13", "distro": "ubuntu-24.04"}}
+
+
+class TestOnlyTheInstallsSkipTheWrittenEndpointRule:
+    """tenable-tap#103: the two exceptions #102 made hold only for a proven host's installs and its operating system."""
+
+    HOST = _HOST
+    PACKAGE = _PACKAGE
+    INSTALLS = "INSTALLS_PACKAGE__computing_core"
+
+    def edge(self, edge_type, source, target):
+        return {"entity": {"ref": "e"}, "edge": {"from_key": source, "to_key": target, "edge_type": edge_type}}
+
+    def claim(self, edge_type=INSTALLS, anchor=None, read="partial", direction="outbound"):
+        return {"edge_type": edge_type, "anchor": anchor or self.HOST, "direction": direction, "read": read}
+
+    def partition(self, edges, claims):
+        return layers.partition([], edges, claims, lambda t: (), INVENTORY, max_hosts=25)
+
+    def test_the_installs_and_their_partial_claim_still_land_together(self):
+        planned = self.partition([self.edge(self.INSTALLS, self.HOST, self.PACKAGE)], [self.claim()])
+        (reference,) = planned
+        assert (reference.name, len(reference.edges), reference.claims) == (layers.REFERENCE, 1, [self.claim()])
+
+    @pytest.mark.parametrize(
+        ("edge_type", "source", "target"),
+        [
+            ("OTHER__computing_core", HOST, PACKAGE),
+            (INSTALLS, {"entity_type": "computing_core__package", "key": {"name": "a"}}, PACKAGE),
+            (INSTALLS, HOST, {"entity_type": "computing_core__host", "key": {"ec2_instance_id": "i-1"}}),
+            ("RUNS_OPERATING_SYSTEM__computing_core", HOST, PACKAGE),
+        ],
+        ids=["another edge type between reference types", "installs from a package", "installs to a host", "os edge to a package"],
+    )
+    def test_any_other_edge_with_no_written_endpoint_is_refused(self, edge_type, source, target):
+        with pytest.raises(layers.LayerError, match="no endpoint written by this run"):
+            self.partition([self.edge(edge_type, source, target)], [])
+
+    def test_a_complete_installs_claim_on_an_unwritten_host_is_refused(self):
+        with pytest.raises(layers.LayerError, match="did not write"):
+            self.partition([self.edge(self.INSTALLS, self.HOST, self.PACKAGE)], [self.claim(read="complete")])
+
+    def test_a_partial_claim_on_the_unwritten_package_end_is_refused(self):
+        # Its one edge landed in one batch, which #102 alone would have accepted; only a claim from the host may ride.
+        with pytest.raises(layers.LayerError, match="did not write"):
+            self.partition([self.edge(self.INSTALLS, self.HOST, self.PACKAGE)], [self.claim(anchor=self.PACKAGE, direction="inbound")])
