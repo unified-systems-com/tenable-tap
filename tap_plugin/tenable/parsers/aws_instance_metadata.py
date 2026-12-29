@@ -28,6 +28,9 @@ Fail-closed (req-tenable-observed-host-2):
 - items are read only after the retrieved-items heading, and a line naming the id before it fails the parse;
 - the proxy warning means the id may be another machine's, so nothing is proven;
 - no id, an id of another shape, or two ids is a ``ParseError``; an empty list never stands for "no id".
+
+When no id item is read and a retrieved item's value is a shell error (``sh: <n>: <message>``, such as ``sh: 1: Cannot fork``), the scanned host could not run the plugin's commands. The parse still fails, as a
+``HostCommandsFailed`` that names that cause, so the run counts it apart from output of another shape (tenable-tap#118).
 """
 
 from __future__ import annotations
@@ -35,10 +38,14 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from tap_plugin.tenable.parsers import InstanceObservation, ParseError
+from tap_plugin.tenable.parsers import (
+    HostCommandsFailed,
+    InstanceObservation,
+    ParseError,
+)
 
 PLUGIN_IDS = ("90191", "90427")
-PARSER_VERSION = "3"
+PARSER_VERSION = "4"
 
 #: The pattern ``identity.EC2_INSTANCE_ID_PATTERN`` holds; repeated because a parser imports nothing outside the
 #: parsers package (req-tenable-parsers-4). A test asserts the two agree.
@@ -58,6 +65,8 @@ _ARN = re.compile(r"^.*arn:aws[a-z-]*:ec2:.*$", re.MULTILINE)
 _ANY_ITEM = re.compile(r"[ \t]*-[ \t]*[^\s:][^:\n]{0,63}?[ \t]*:[ \t]*(\S+)[ \t]*")
 #: A complete instance ARN: partition, region, 12-digit account, then the id, checked against ``INSTANCE_ID``.
 _ARN_VALUE = re.compile(r"arn:aws(?:-[a-z]+)*:ec2:[a-z]{2}(?:-[a-z]+)+-\d+:\d{12}:instance/(\S*)")
+#: A retrieved item whose value is a shell's error message: the host could not run the command that reads it.
+_SHELL_ERROR = re.compile(r"^[ \t]*-[ \t]*[^\s:][^:\n]{0,63}?[ \t]*:[ \t]*sh: \d+: \S.*$", re.MULTILINE)
 _PROXY = re.compile(r"appears to be from a proxy", re.IGNORECASE)
 #: The heading the plugin writes before the items it retrieved; an item is read only after it, so a bullet elsewhere in
 #: the output (a diagnostic, a changed shape) never counts as proof (AI review on #64, round 3).
@@ -101,6 +110,8 @@ def _read(text: str) -> tuple[str, str, str]:
             raise ParseError("an instance ARN item's value is not one complete ARN")
         # The ARN's id joins the id items' ids: one that disagrees is a conflict, and the host proves nothing.
         arns.append((line.strip(), value.group(1)))
+    if not items and not arns and _SHELL_ERROR.search(text, heading.end(), end):
+        raise HostCommandsFailed("no instance id item; the host could not run the plugin's commands (a shell error in an item's value)")
     if not items:
         # An ARN under an unpublished label only corroborates an id item: alone, a label nobody has seen (a tag, a
         # diagnostic) could carry another instance's ARN (AI review on #70, Codex).

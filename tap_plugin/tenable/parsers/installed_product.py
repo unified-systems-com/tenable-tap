@@ -12,7 +12,11 @@ gives ``cpe:/a:<vendor>:<product>``; none, several, or an unread plugin give non
 Registered by family (D2), starting with the family the field showed: the web-server checks. A finding of that family
 whose output is not in this form is ``parser_failed``, never read past (req-tenable-parsers-7).
 
-Fail closed: every block that names a version needs exactly one ``Installed version`` and one ``Fixed version``, each
+Some checks label the installed version ``Reported version`` instead (tenable-tap#118). It is read as the installed
+version from a list of known labels, ``INSTALLED_LABELS``; a label outside that list is never taken for a version, and a
+block that names the installed version under two labels has two and fails.
+
+Fail closed: every block that names a version needs exactly one installed version and one ``Fixed version``, each
 with a value, and at most one ``Path``; output with no such block fails.
 """
 
@@ -25,11 +29,13 @@ from tap_plugin.tenable.parsers import PackageObservation, ParseError
 
 PLUGIN_IDS: tuple[str, ...] = ()
 FAMILIES = ("Web Servers",)
-PARSER_VERSION = "1"
+PARSER_VERSION = "2"
 
 #: One labelled item: indented, a label of letters and spaces, a colon, the value. Prose lines are not items.
 _ITEM = re.compile(r"^[ \t]+(?P<label>[A-Za-z][A-Za-z ]{0,40}?)[ \t]*:[ \t]?(?P<value>.*?)[ \t]*$")
 _PATH, _INSTALLED, _FIXED = "path", "installed version", "fixed version"
+#: Every label a check prints the installed version under, as read (lower case, single spaces) (tenable-tap#118).
+INSTALLED_LABELS = (_INSTALLED, "reported version")
 #: One application CPE, cut to vendor and product.
 _CPE = re.compile(r"^cpe:/a:([^:\s]+):([^:\s]+)")
 
@@ -48,6 +54,8 @@ def _blocks(text: str) -> list[list[tuple[str, str, str]]]:
         if item is None:
             continue
         label = " ".join(item.group("label").lower().split())
+        if label in INSTALLED_LABELS:
+            label = _INSTALLED
         if label == _PATH and any(name == _PATH for name, _v, _l in blocks[-1]):
             blocks.append([])
         elif label in (_INSTALLED, _FIXED) and any(name == label for name, _v, _l in blocks[-1]) and not any(name == _PATH for name, _v, _l in blocks[-1]):
