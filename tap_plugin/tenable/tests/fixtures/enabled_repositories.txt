@@ -1,0 +1,7 @@
+# fixture-evidence: documented (the shape of plugins 212053 and 149983 as a description of stored results gives it: a list of enabled repository names; the line layout is assumed and every value is synthetic); not recorded from an instance
+<plugin_output>
+The following repositories are enabled on the remote host:
+
+  amazonlinux
+  kernel-livepatch
+</plugin_output>

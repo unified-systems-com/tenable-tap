@@ -92,8 +92,10 @@ def _observed_host() -> TypeLinks:
     reading names it (tenable-tap#101). A version-5 record carries over unchanged: the new fields are unobserved.
     Version 7: the host facts its current results state: ``ec2_image_id``, ``scan_credentialed``, ``scan_type``,
     ``plugin_feed_version``, ``local_checks_available``, ``reboot_required``, ``reboot_packages`` and ``last_boot_text``
-    (tenable-tap#120). A version-6 record carries over unchanged: the new fields are unobserved until the next run."""
-    return TypeLinks({**_keys_widened().links, 5: Step(_same), 6: Step(_same), 7: Step(_same)})
+    (tenable-tap#120). A version-6 record carries over unchanged: the new fields are unobserved until the next run.
+    Version 8: ``ubuntu_pro_attached``, ``ubuntu_pro_services`` and ``enabled_repositories`` (tenable-tap#121). A
+    version-7 record carries over unchanged: the new fields are unobserved until the next run."""
+    return TypeLinks({**_keys_widened().links, 5: Step(_same), 6: Step(_same), 7: Step(_same), 8: Step(_same)})
 
 
 def _asset_list_5(record: dict[str, Any]) -> dict[str, Any]:

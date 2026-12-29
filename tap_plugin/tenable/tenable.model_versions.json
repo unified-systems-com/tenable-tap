@@ -14809,6 +14809,691 @@
         },
         "fingerprint": "e75ed8dd58f8672bae02059852690452512669b85a29d2fc146a8427c8b69de9",
         "version": 7
+      },
+      {
+        "definition": {
+          "constraints": [],
+          "edge_rules": {
+            "inbound": [
+              {
+                "edges": [
+                  {
+                    "type": "ABOUT_HOST__tenable"
+                  }
+                ],
+                "nodes": [
+                  {
+                    "type": "tenable__tenable_finding"
+                  },
+                  {
+                    "type": "tenable__tenable_compliance_result"
+                  }
+                ]
+              }
+            ],
+            "outbound": [
+              {
+                "edges": [
+                  {
+                    "type": "HOSTS_PROGRAM__tenable"
+                  }
+                ],
+                "nodes": [
+                  {
+                    "type": "tenable__tenable_observed_program"
+                  }
+                ]
+              },
+              {
+                "edges": [
+                  {
+                    "type": "OBSERVED_AT_ADDRESS__tenable"
+                  }
+                ],
+                "nodes": [
+                  {
+                    "type": "computing_core__ip_address"
+                  }
+                ]
+              },
+              {
+                "edges": [
+                  {
+                    "type": "RECORDED_IN_REPOSITORY__tenable"
+                  }
+                ],
+                "nodes": [
+                  {
+                    "type": "tenable__tenable_repository"
+                  }
+                ]
+              },
+              {
+                "edges": [
+                  {
+                    "type": "REPORTS_INTERFACE__tenable"
+                  }
+                ],
+                "nodes": [
+                  {
+                    "type": "computing_core__network_interface"
+                  }
+                ]
+              },
+              {
+                "edges": [
+                  {
+                    "type": "TRACKS_HOST__tenable"
+                  }
+                ],
+                "nodes": [
+                  {
+                    "type": "computing_core__host"
+                  }
+                ]
+              }
+            ]
+          },
+          "event_time": {
+            "shape": "none"
+          },
+          "fields": {
+            "agent_uuid": {
+              "null": true,
+              "type": "TextField"
+            },
+            "dns_name": {
+              "null": true,
+              "type": "TextField"
+            },
+            "ec2_image_id": {
+              "null": true,
+              "type": "TextField"
+            },
+            "ec2_instance_id": {
+              "null": true,
+              "type": "TextField"
+            },
+            "enabled_repositories": {
+              "null": true,
+              "type": "JSONField"
+            },
+            "host_key": {
+              "max_length": 64,
+              "null": false,
+              "type": "CharField"
+            },
+            "host_summary": {
+              "null": true,
+              "type": "JSONField"
+            },
+            "host_uniqueness": {
+              "null": false,
+              "type": "TextField"
+            },
+            "host_uuid": {
+              "null": true,
+              "type": "TextField"
+            },
+            "id": {
+              "null": false,
+              "primary_key": true,
+              "type": "BigAutoField"
+            },
+            "instance_key": {
+              "max_length": 1024,
+              "null": false,
+              "type": "CharField"
+            },
+            "ip": {
+              "null": true,
+              "type": "TextField"
+            },
+            "ips": {
+              "null": true,
+              "type": "TextField"
+            },
+            "last_boot_text": {
+              "null": true,
+              "type": "TextField"
+            },
+            "local_checks_available": {
+              "null": true,
+              "type": "BooleanField"
+            },
+            "mac_address": {
+              "null": true,
+              "type": "TextField"
+            },
+            "netbios_name": {
+              "null": true,
+              "type": "TextField"
+            },
+            "operating_system": {
+              "null": true,
+              "type": "TextField"
+            },
+            "os_id": {
+              "null": true,
+              "type": "TextField"
+            },
+            "os_identified_by": {
+              "null": true,
+              "type": "TextField"
+            },
+            "os_version_id": {
+              "null": true,
+              "type": "TextField"
+            },
+            "plugin_feed_version": {
+              "null": true,
+              "type": "TextField"
+            },
+            "reboot_packages": {
+              "null": true,
+              "type": "JSONField"
+            },
+            "reboot_required": {
+              "null": true,
+              "type": "BooleanField"
+            },
+            "repository_id": {
+              "null": false,
+              "type": "TextField"
+            },
+            "scan_credentialed": {
+              "null": true,
+              "type": "BooleanField"
+            },
+            "scan_type": {
+              "null": true,
+              "type": "TextField"
+            },
+            "truncated_fields": {
+              "null": true,
+              "type": "JSONField"
+            },
+            "ubuntu_pro_attached": {
+              "null": true,
+              "type": "BooleanField"
+            },
+            "ubuntu_pro_services": {
+              "null": true,
+              "type": "JSONField"
+            }
+          },
+          "key": [
+            "instance_key",
+            "host_key"
+          ],
+          "service_schema": {
+            "create_required": [
+              "host_key",
+              "host_uniqueness",
+              "instance_key",
+              "repository_id"
+            ],
+            "fields": {
+              "agent_uuid": {
+                "maxLength": 660,
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "dns_name": {
+                "maxLength": 660,
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "ec2_image_id": {
+                "pattern": "^ami-[0-9a-f]{8}(?:[0-9a-f]{9})?$",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "ec2_instance_id": {
+                "pattern": "^i-[0-9a-f]{8}(?:[0-9a-f]{9})?$",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "enabled_repositories": {
+                "items": {
+                  "type": "string"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "host_key": {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              "host_summary": {
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "host_uniqueness": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "host_uuid": {
+                "maxLength": 660,
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "instance_key": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "ip": {
+                "maxLength": 660,
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "ips": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "last_boot_text": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "local_checks_available": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "mac_address": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "netbios_name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "operating_system": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "os_id": {
+                "pattern": "^[a-z0-9][a-z0-9._-]*$",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "os_identified_by": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "os_version_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "plugin_feed_version": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "reboot_packages": {
+                "items": {
+                  "type": "string"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "reboot_required": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "repository_id": {
+                "maxLength": 194,
+                "minLength": 1,
+                "type": "string"
+              },
+              "scan_credentialed": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "scan_type": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "truncated_fields": {
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "ubuntu_pro_attached": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "ubuntu_pro_services": {
+                "items": {
+                  "type": "string"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              }
+            },
+            "validation": {
+              "agent_uuid": {
+                "schema": {
+                  "maxLength": 660,
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "dns_name": {
+                "schema": {
+                  "maxLength": 660,
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "ec2_image_id": {
+                "schema": {
+                  "pattern": "^ami-[0-9a-f]{8}(?:[0-9a-f]{9})?$",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "ec2_instance_id": {
+                "schema": {
+                  "pattern": "^i-[0-9a-f]{8}(?:[0-9a-f]{9})?$",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "enabled_repositories": {
+                "schema": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "host_key": {
+                "schema": {
+                  "pattern": "^[0-9a-f]{64}$",
+                  "type": "string"
+                },
+                "validation": "jsonschema"
+              },
+              "host_summary": {
+                "schema": {
+                  "type": [
+                    "object",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "host_uniqueness": {
+                "schema": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "validation": "jsonschema"
+              },
+              "host_uuid": {
+                "schema": {
+                  "maxLength": 660,
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "instance_key": {
+                "schema": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "validation": "jsonschema"
+              },
+              "ip": {
+                "schema": {
+                  "maxLength": 660,
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "ips": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "last_boot_text": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "local_checks_available": {
+                "schema": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "mac_address": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "netbios_name": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "operating_system": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "os_id": {
+                "schema": {
+                  "pattern": "^[a-z0-9][a-z0-9._-]*$",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "os_identified_by": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "os_version_id": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "plugin_feed_version": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "reboot_packages": {
+                "schema": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "reboot_required": {
+                "schema": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "repository_id": {
+                "schema": {
+                  "maxLength": 194,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "validation": "jsonschema"
+              },
+              "scan_credentialed": {
+                "schema": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "scan_type": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "truncated_fields": {
+                "schema": {
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "ubuntu_pro_attached": {
+                "schema": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              },
+              "ubuntu_pro_services": {
+                "schema": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                },
+                "validation": "jsonschema"
+              }
+            }
+          }
+        },
+        "fingerprint": "fc78770dca6ff38898b856c21ef0de0ed11b418efa6f01934becaca172ea7f3f",
+        "version": 8
       }
     ],
     "tenable__tenable_observed_program": [
