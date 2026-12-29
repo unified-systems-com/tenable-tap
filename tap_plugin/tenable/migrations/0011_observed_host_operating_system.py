@@ -6,6 +6,7 @@
 # unchanged; the new fields are unobserved.
 
 from django.db import migrations, models
+from tap.migration_transforms import Transform
 from tap_grid.version_migration import apply_version
 
 _OS_ID = "The os-release ID the host's authoritative OS reading names (plugin 11936, else 209654); null when none does (tenable-tap#101)."
@@ -45,6 +46,15 @@ class Migration(migrations.Migration):
     dependencies = [  # noqa: RUF012 — Django's own migration attribute
         ("tenable", "0010_plugin_cisa_known_exploited"),
     ]
+
+    # What this migration rewrites in stored rows, for the upgrade harness (req-boot-upgrade-parity-3, tenable-tap#134).
+    tap_transforms = (  # noqa: RUF012 — read by tap.migration_transforms
+        Transform(
+            table="tap_entity_type",
+            columns=("model_version",),
+            reason="the observed host moves to model version 6 (apply_version, tenable-tap#134)",
+        ),
+    )
 
     operations = [  # noqa: RUF012 — Django's own migration attribute
         *_fields("historicaltenableobservedhost"),

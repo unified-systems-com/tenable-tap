@@ -6,6 +6,7 @@
 # version-3 record carries over unchanged: its not_read stays valid, and the new field is unobserved.
 
 from django.db import migrations, models
+from tap.migration_transforms import Transform
 
 from tap_grid.version_migration import apply_version
 
@@ -19,6 +20,15 @@ class Migration(migrations.Migration):
     dependencies = [
         ("tenable", "0007_observed_host_ec2_instance"),
     ]
+
+    # What this migration rewrites in stored rows, for the upgrade harness (req-boot-upgrade-parity-3, tenable-tap#134).
+    tap_transforms = (  # noqa: RUF012 — read by tap.migration_transforms
+        Transform(
+            table="tap_entity_type",
+            columns=("model_version",),
+            reason="the plugin moves to model version 4 (apply_version, tenable-tap#134)",
+        ),
+    )
 
     operations = [
         migrations.AddField(
