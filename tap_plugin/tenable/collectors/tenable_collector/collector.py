@@ -83,7 +83,7 @@ INSTALLS_PACKAGE = "INSTALLS_PACKAGE__computing_core"
 OPERATING_SYSTEM = "computing_core__operating_system"
 RUNS_OPERATING_SYSTEM = "RUNS_OPERATING_SYSTEM__computing_core"
 #: A combination asset list to each asset list its tree names (tenable-tap#111).
-#: The observed host's facts its results state about the machine (tenable-tap#120): cleared when the machine changes.
+#: The observed host's facts its results state about the machine (tenable-tap#120, #121): cleared when the machine changes.
 HOST_FACT_FIELDS = (
     "ec2_image_id",
     "scan_credentialed",
@@ -93,6 +93,9 @@ HOST_FACT_FIELDS = (
     "reboot_required",
     "reboot_packages",
     "last_boot_text",
+    "ubuntu_pro_attached",
+    "ubuntu_pro_services",
+    "enabled_repositories",
 )
 COMBINES_ASSET_LIST = "COMBINES_ASSET_LIST__tenable"
 

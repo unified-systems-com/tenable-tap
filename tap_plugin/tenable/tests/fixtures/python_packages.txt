@@ -1,0 +1,12 @@
+# fixture-evidence: documented (plugin 164122's shape as a description of stored results gives it: a count line, then blocks of name, version and path per package; the line layout is Tenable's labelled-item form and every value is synthetic); not recorded from an instance
+<plugin_output>
+Nessus detected 2 Python packages:
+
+  Name    : requests
+  Version : 2.31.0
+  Path    : /usr/lib/python3/dist-packages
+
+  Name    : urllib3
+  Version : 1.26.18
+  Path    : /opt/example-app/venv/lib/python3.12/site-packages
+</plugin_output>

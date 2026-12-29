@@ -1,0 +1,12 @@
+# fixture-evidence: documented (plugin 198218's shape as a description of stored results gives it: whether the host is attached to a subscription and the list of enabled services; the line layout is assumed, the account-like number is replaced by a synthetic one, and every value is synthetic); not recorded from an instance
+<plugin_output>
+The remote host is attached to an Ubuntu Pro subscription.
+
+Account : 0000000000
+
+The following services are enabled:
+
+  esm-apps
+  esm-infra
+  livepatch
+</plugin_output>

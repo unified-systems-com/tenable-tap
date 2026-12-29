@@ -37,7 +37,8 @@ class TenableObservedHost(TenableNode):
     proves the host's EC2 instance id from plugin 90191 or 90427 output, it is kept in ``ec2_instance_id``
     and the host links to the `computing_core` host keyed ``(aws-ec2, <id>)`` by ``TRACKS_HOST__tenable``
     (req-tenable-observed-host-2, tenable-tap#60). What the host's current results state about it is kept beside: its
-    EC2 image id, whether the scan was credentialed, whether local checks were available, and its reboot state; a fact
+    EC2 image id, whether the scan was credentialed, whether local checks were available, its reboot state, its Ubuntu Pro
+    attachment and its enabled repositories; a fact
     its results state two ways is cleared, never chosen (req-tenable-observed-host-5, tenable-tap#120).
 
     Spec: specs/spec-tenable-v0.md (req-tenable-observed-host).
@@ -48,7 +49,8 @@ class TenableObservedHost(TenableNode):
     # 5: ec2_instance_id and TRACKS_HOST__tenable (tenable-tap#60); see model_links.
     # 6: os_id, os_version_id, os_identified_by (tenable-tap#101); see model_links.
     # 7: the host facts its current results state (tenable-tap#120); see model_links.
-    MODEL_VERSION: ClassVar[int] = 7
+    # 8: Ubuntu Pro and enabled repositories (tenable-tap#121); see model_links.
+    MODEL_VERSION: ClassVar[int] = 8
     ENTITY_NAME: ClassVar[str] = "Tenable Observed Host"
     ENTITY_DESCRIPTION: ClassVar[str] = (
         "A host as one Tenable Security Center repository tells it apart: the identifiers it reported "
@@ -94,6 +96,9 @@ class TenableObservedHost(TenableNode):
         "reboot_required": BOOL_OR_NULL,
         "reboot_packages": {"type": ["array", "null"], "items": {"type": "string"}},
         "last_boot_text": STR_OR_NULL,
+        "ubuntu_pro_attached": BOOL_OR_NULL,
+        "ubuntu_pro_services": {"type": ["array", "null"], "items": {"type": "string"}},
+        "enabled_repositories": {"type": ["array", "null"], "items": {"type": "string"}},
     }
     FIELD_VALIDATION_SCHEMA: ClassVar[dict[str, Any]] = validated(FIELD_CRUD_SCHEMA)
     CREATE_REQUIRED: ClassVar[list[str]] = ["instance_key", "host_key", "repository_id", "host_uniqueness"]
@@ -182,6 +187,25 @@ class TenableObservedHost(TenableNode):
         blank=True,
         default=None,
         help_text="The host's most recent boot line from plugin 56468, as printed; never a datetime, since it prints no year (tenable-tap#120).",
+    )
+
+    ubuntu_pro_attached = models.BooleanField(
+        null=True,
+        blank=True,
+        default=None,
+        help_text="Whether plugin 198218 says the host is attached to an Ubuntu Pro subscription; null when unread (tenable-tap#121).",
+    )
+    ubuntu_pro_services = models.JSONField(
+        null=True,
+        blank=True,
+        default=None,
+        help_text="The services plugin 198218 lists as enabled, as printed; null when it lists none or is unread (tenable-tap#121).",
+    )
+    enabled_repositories = models.JSONField(
+        null=True,
+        blank=True,
+        default=None,
+        help_text="The repository ids plugin 212053 or 149983 lists as enabled, as printed; null when unread (tenable-tap#121).",
     )
 
     class Meta(TenableNode.Meta):
