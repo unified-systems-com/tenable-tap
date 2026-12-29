@@ -1,0 +1,6 @@
+# fixture-evidence: documented (the shape of plugins 117887 and 152742 as a description of stored results gives it: one sentence and a Protocol line; every value is synthetic); not recorded from an instance
+<plugin_output>
+OS Security Patch Assessment is available.
+
+Protocol : LOCAL
+</plugin_output>

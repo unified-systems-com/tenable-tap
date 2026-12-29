@@ -83,6 +83,17 @@ INSTALLS_PACKAGE = "INSTALLS_PACKAGE__computing_core"
 OPERATING_SYSTEM = "computing_core__operating_system"
 RUNS_OPERATING_SYSTEM = "RUNS_OPERATING_SYSTEM__computing_core"
 #: A combination asset list to each asset list its tree names (tenable-tap#111).
+#: The observed host's facts its results state about the machine (tenable-tap#120): cleared when the machine changes.
+HOST_FACT_FIELDS = (
+    "ec2_image_id",
+    "scan_credentialed",
+    "scan_type",
+    "plugin_feed_version",
+    "local_checks_available",
+    "reboot_required",
+    "reboot_packages",
+    "last_boot_text",
+)
 COMBINES_ASSET_LIST = "COMBINES_ASSET_LIST__tenable"
 
 # Report call-site tokens, minted with scripts/log-site-id.
@@ -1052,6 +1063,8 @@ class TenableCollector(CollectorBase):
         # Each host's operating system before any package list is keyed: a list takes its distribution from it (#101).
         host_os = self._host_os(seen, plugins, hosts, instance_key, out)
         proven: dict[str, set[str]] = {}
+        #: Each observed host's facts from its current results, by field, as the JSON of each value seen (tenable-tap#120).
+        host_facts: dict[str, dict[str, set[str]]] = {}
         #: Each observed host's packages from a current, parsed full package list (plugin 22869), for INSTALLS_PACKAGE.
         inventories: dict[str, list[dict[str, str]]] = {}
         for number, ((entity_type, _key), fields) in enumerate(seen.items()):
@@ -1060,7 +1073,9 @@ class TenableCollector(CollectorBase):
             ref = f"{tag}:{kind}:{repository.id}:{number}"
             linked: list[dict[str, str]] = []
             if entity_type == results.FINDING:
-                linked = self._parse(fields, plugins.get(fields["plugin_id"]), ref, hosts, instance_key, tag, out, proven, host_os.get(fields["host_key"]))
+                linked = self._parse(
+                    fields, plugins.get(fields["plugin_id"]), ref, hosts, instance_key, tag, out, proven, host_os.get(fields["host_key"]), host_facts
+                )
                 if fields["plugin_id"] in software_enumeration.PLUGIN_IDS and fields["state"] == "current" and fields["parse_state"] == parsers.PARSED:
                     inventories.setdefault(fields["host_key"], []).extend(linked)
             counters[fields["parse_state"]] = counters.get(fields["parse_state"], 0) + 1
@@ -1095,6 +1110,10 @@ class TenableCollector(CollectorBase):
         cves_of = {pid: list(p.cves) for pid, p in plugins.items()}
         open_ = neutral.exposures(current, cves_of)
         resolving = cumulative.complete and patched.complete and not unkeyable and not applied.incremental and not view_changed and not uniqueness_changed and not disagreement
+        # Facts hold while a current result states them: a read that can conclude by absence clears what it no longer
+        # states for the hosts it saw; one that cannot keeps their last values (AI review on #130, round 2).
+        seen_hosts = {fields["host_key"] for fields in seen.values()}
+        self._host_facts(host_facts, hosts, instance_key, out, counters, seen_hosts=seen_hosts, complete=resolving and not out.drifted)
         if not resolving:
             if cumulative.complete and patched.complete:
                 why = (
@@ -1138,6 +1157,7 @@ class TenableCollector(CollectorBase):
         out: _Instance,
         proven: dict[str, set[str]] | None = None,
         host_os: dict[str, Any] | None = None,
+        host_facts: dict[str, dict[str, set[str]]] | None = None,
     ) -> list[dict[str, str]]:
         """Parse one finding, link the packages its parser vouches for, and write the program it names.
 
@@ -1198,6 +1218,16 @@ class TenableCollector(CollectorBase):
         if parsed.instances and fields["state"] == "current" and proven is not None:
             # A current instance-metadata result proves the host's EC2 instance id; a mitigated one proves nothing now.
             proven.setdefault(fields["host_key"], set()).update(o.instance_id for o in parsed.instances)
+        if fields["state"] == "current" and host_facts is not None:
+            # Facts about the host come from current results only; the image id only beside a proven instance id (#120).
+            facts = host_facts.setdefault(fields["host_key"], {})
+            # A fact the output does not print (None) states nothing, so it neither sets nor contradicts one.
+            for fact in parsed.facts:
+                if fact.value is not None:
+                    facts.setdefault(fact.name, set()).add(json.dumps(fact.value))
+            for observation in parsed.instances:
+                if observation.image_id is not None:
+                    facts.setdefault("ec2_image_id", set()).add(json.dumps(observation.image_id))
         if parsed.services and fields["state"] == "current":
             service = parsed.services[0]
             program_key = {"instance_key": instance_key, "host_key": fields["host_key"], "transport": fields["protocol"], "port_number": fields["port"]}
@@ -1317,6 +1347,63 @@ class TenableCollector(CollectorBase):
             out.edges.append(inventory.edge_to_key(f"{host_ref}:tracks", "TRACKS_HOST__tenable", host_ref, store.HOST, {store.HOST_TYPE_ENTRY: store.AWS_EC2, "stable_id": instance_id}))
             anchor = {"entity_type": results.HOST, "key": {"instance_key": instance_key, "host_key": host_key}}
             out.claims.append({"edge_type": "TRACKS_HOST__tenable", "anchor": anchor, "direction": "outbound", "read": "partial" if out.drifted else "complete"})
+
+    @staticmethod
+    def _host_facts(
+        host_facts: dict[str, dict[str, set[str]]],
+        hosts: dict[str, str],
+        instance_key: str,
+        out: _Instance,
+        counters: dict[str, int],
+        *,
+        seen_hosts: set[str],
+        complete: bool,
+    ) -> None:
+        """Write each fact a host's current results state onto its observed host (tenable-tap#120).
+
+        A fact one value states is set. A fact two of its results state differently is contradicted: it is cleared and
+        counted, never chosen between. A fact a result does not print states nothing.
+
+        A fact holds while a current result states it (AI review on #130, round 2). When this run reads the repository
+        completely, so that absence resolves a finding (``complete``), every fact it does not state for a host it saw is
+        cleared to null: 163103 resolved after a reboot means the host no longer says a reboot is required. Null, never
+        false: nothing is inferred. When the run cannot conclude by absence (incremental, partial or drifted), a fact it
+        does not state keeps its last value, as the instance id's does. A host the run did not see keeps everything.
+
+        Two exceptions, both because a fact belongs to the machine it was read from (AI review on #130). The image id
+        names its instance, so whenever this run decides a host's instance, proven or contradicted, the image id comes
+        from this run alone: its one agreeing value, else null. And when this run proves a different instance than the
+        host stored, the host is another machine, so every fact this run does not state is cleared, not kept.
+        """
+        by_ref = {node["entity"].get("ref"): node for node in out.nodes if node["entity"]["entity_type"] == results.HOST}
+        # This repository's hosts only: ``hosts`` and ``host_instance`` hold every repository's so far this run, and a host
+        # with a current result here is in ``host_facts``, as is every host this repository proved an instance for.
+        decided = {host_key for host_key in host_facts if host_key in out.host_instance}
+        stored = store.observed_instance_ids(instance_key, decided)
+        conflicts = 0
+        for host_key in sorted(set(host_facts) | (seen_hosts if complete else set())):
+            node = by_ref[hosts[host_key]]["node"]
+            facts = host_facts.get(host_key, {})
+            if complete:
+                for name in HOST_FACT_FIELDS:
+                    if name not in facts:
+                        node[name] = None
+            for name, values in sorted(facts.items()):
+                if len(values) == 1:
+                    node[name] = json.loads(next(iter(values)))
+                else:
+                    node[name] = None
+                    conflicts += 1
+            if host_key not in decided:
+                continue
+            instance_id = out.host_instance[host_key]
+            images = facts.get("ec2_image_id", set())
+            node["ec2_image_id"] = json.loads(next(iter(images))) if instance_id is not None and len(images) == 1 else None
+            if instance_id is not None and stored.get(host_key) not in (None, instance_id):
+                for name in HOST_FACT_FIELDS:
+                    node.setdefault(name, None)
+        if conflicts:
+            counters["host_fact_conflicts"] = counters.get("host_fact_conflicts", 0) + conflicts
 
     @staticmethod
     def _installs(inventories: dict[str, list[dict[str, str]]], instance_key: str, out: _Instance) -> None:

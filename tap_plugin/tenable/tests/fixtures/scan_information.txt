@@ -1,0 +1,25 @@
+# fixture-evidence: documented (plugin 19506's shape from Tenable's public sample output; every value is synthetic); not recorded from an instance
+<plugin_output>
+Information about this scan : 
+
+Nessus version : 10.8.0
+Nessus build : 20000
+Plugin feed version : 202612280000
+Scanner edition used : Nessus
+Scanner OS : LINUX
+Scan type : Normal
+Scan name : Example scan
+Scan policy used : Example policy
+Scanner IP : 192.0.2.10
+Port scanner(s) : nessus_syn_scanner 
+Port range : default
+Thorough tests : no
+Experimental tests : no
+Paranoia level : 1
+Report verbosity : 1
+Safe checks : yes
+Credentialed checks : yes, as 'example-user' via ssh
+Patch management checks : None
+Scan Start Date : 2026/12/28 10:00 UTC
+Scan duration : 300 sec
+</plugin_output>

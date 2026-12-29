@@ -89,8 +89,11 @@ def _observed_host() -> TypeLinks:
     """Version 5: ``ec2_instance_id`` and the ``TRACKS_HOST__tenable`` edge rule (tenable-tap#60). A version-4 record
     carries over unchanged: the new field is unobserved, and the new edge rule only admits an edge none had.
     Version 6: ``os_id``, ``os_version_id`` and ``os_identified_by``, the host's operating system as its authoritative OS
-    reading names it (tenable-tap#101). A version-5 record carries over unchanged: the new fields are unobserved."""
-    return TypeLinks({**_keys_widened().links, 5: Step(_same), 6: Step(_same)})
+    reading names it (tenable-tap#101). A version-5 record carries over unchanged: the new fields are unobserved.
+    Version 7: the host facts its current results state: ``ec2_image_id``, ``scan_credentialed``, ``scan_type``,
+    ``plugin_feed_version``, ``local_checks_available``, ``reboot_required``, ``reboot_packages`` and ``last_boot_text``
+    (tenable-tap#120). A version-6 record carries over unchanged: the new fields are unobserved until the next run."""
+    return TypeLinks({**_keys_widened().links, 5: Step(_same), 6: Step(_same), 7: Step(_same)})
 
 
 def _asset_list_5(record: dict[str, Any]) -> dict[str, Any]:

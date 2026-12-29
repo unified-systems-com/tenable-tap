@@ -29,6 +29,11 @@ Fail-closed (req-tenable-observed-host-2):
 - the proxy warning means the id may be another machine's, so nothing is proven;
 - no id, an id of another shape, or two ids is a ``ParseError``; an empty list never stands for "no id".
 
+Once the instance id is proven, the image id is read from the same retrieved items: ``imageId`` and ``ami-id`` (both
+are in the observed shape). Every such item must be exactly ``ami-<8 or 17 hex>`` and all must agree; otherwise, or when
+none is printed, the image id is None. It never fails the parse: the instance id stays the one fact that must be proven
+(tenable-tap#120).
+
 When no id item is read and a retrieved item's value is a shell error (``sh: <n>: <message>``, such as ``sh: 1: Cannot fork``), the scanned host could not run the plugin's commands. The parse still fails, as a
 ``HostCommandsFailed`` that names that cause, so the run counts it apart from output of another shape (tenable-tap#118).
 """
@@ -45,7 +50,7 @@ from tap_plugin.tenable.parsers import (
 )
 
 PLUGIN_IDS = ("90191", "90427")
-PARSER_VERSION = "4"
+PARSER_VERSION = "5"
 
 #: The pattern ``identity.EC2_INSTANCE_ID_PATTERN`` holds; repeated because a parser imports nothing outside the
 #: parsers package (req-tenable-parsers-4). A test asserts the two agree.
@@ -65,6 +70,9 @@ _ARN = re.compile(r"^.*arn:aws[a-z-]*:ec2:.*$", re.MULTILINE)
 _ANY_ITEM = re.compile(r"[ \t]*-[ \t]*[^\s:][^:\n]{0,63}?[ \t]*:[ \t]*(\S+)[ \t]*")
 #: A complete instance ARN: partition, region, 12-digit account, then the id, checked against ``INSTANCE_ID``.
 _ARN_VALUE = re.compile(r"arn:aws(?:-[a-z]+)*:ec2:[a-z]{2}(?:-[a-z]+)+-\d+:\d{12}:instance/(\S*)")
+#: An image id item, and the shape AWS issues image ids in.
+_IMAGE_ITEM = re.compile(r"^[ \t]*-[ \t]*(?:imageId|ami-id)[ \t]*:[ \t]*(.*?)[ \t]*$", re.MULTILINE)
+IMAGE_ID = re.compile(r"^ami-[0-9a-f]{8}(?:[0-9a-f]{9})?$")
 #: A retrieved item whose value is a shell's error message: the host could not run the command that reads it.
 _SHELL_ERROR = re.compile(r"^[ \t]*-[ \t]*[^\s:][^:\n]{0,63}?[ \t]*:[ \t]*sh: \d+: \S.*$", re.MULTILINE)
 _PROXY = re.compile(r"appears to be from a proxy", re.IGNORECASE)
@@ -75,6 +83,19 @@ _NOT_RETRIEVED = re.compile(r"^[ \t]*The following items could not be retrieved[
 
 #: The shapes ``match_shape`` names, by what proved the id.
 ITEMS, ITEMS_AND_ARN = "retrieved items: instance id item", "retrieved items: instance id item and instance ARN"
+
+
+def image_id(text: str) -> str | None:
+    """The one image id the retrieved items name, when every image id item is well formed and they agree; else None."""
+    heading = _RETRIEVED.search(text)
+    if heading is None:
+        return None
+    failed = _NOT_RETRIEVED.search(text, heading.end())
+    found = set(_IMAGE_ITEM.findall(text, heading.end(), failed.start() if failed else len(text)))
+    if len(found) != 1:
+        return None
+    (value,) = found
+    return value if IMAGE_ID.match(value) else None
 
 
 def _read(text: str) -> tuple[str, str, str]:
@@ -128,7 +149,7 @@ def _read(text: str) -> tuple[str, str, str]:
 
 def parse(finding: dict[str, Any]) -> list[InstanceObservation]:
     instance_id, evidence, _shape = _read(finding["plugin_text"])
-    return [InstanceObservation(instance_id=instance_id, evidence=evidence)]
+    return [InstanceObservation(instance_id=instance_id, evidence=evidence, image_id=image_id(finding["plugin_text"]))]
 
 
 def match_shape(text: str) -> str:

@@ -1,0 +1,7 @@
+# fixture-evidence: documented (plugin 56468's shape as a description of stored results gives it: login history lines of the form 'reboot system boot <kernel> <start time>'; every value is synthetic); not recorded from an instance
+<plugin_output>
+reboot   system boot  6.8.0-1000-examp Sun Dec 28 09:00   still running
+reboot   system boot  6.8.0-0900-examp Fri Dec 19 08:00 - 08:55 (8+23:55)
+
+wtmp begins Mon Dec  1 00:00:00 2026
+</plugin_output>

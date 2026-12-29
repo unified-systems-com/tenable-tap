@@ -12,6 +12,7 @@ import tap_plugin.computing_core.models  # noqa: F401
 import tap_plugin.tenable.models  # noqa: F401
 
 from tap_grid.services import create_node
+from tap_plugin.tenable import parsers
 from tap_plugin.compliance_core.models import ComplianceFinding
 from tap_plugin.computing_core.models import Package
 from tap_plugin.tenable.models import TenableFinding, TenableObservedHost, TenableObservedProgram
@@ -44,6 +45,8 @@ class TestParseStates:
     @pytest.mark.spec("req-tenable-parsers-2")
     @pytest.mark.spec("req-tenable-parsers-3")
     def test_every_finding_carries_exactly_one_state_and_no_parser_claims_nothing(self, secrets, monkeypatch):
+        # 19506 has a parser since tenable-tap#120; listing it here keeps the not_applicable state in the run under test.
+        monkeypatch.setitem(parsers.NOT_APPLICABLE, "19506", "listed for this test")
         console = Console()
         console.plugins["22964"] = {"id": "22964", "name": "Service Detection", "type": "remote"}
         console.plugins["10863"] = {"id": "10863", "name": "Other", "type": "remote"}
