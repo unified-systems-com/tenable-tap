@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.3.28](https://github.com/unified-systems-com/tenable-tap/compare/v0.3.27...v0.3.28) (2026-12-29)
+
+
+### Bug Fixes
+
+* read kernel reboot-pending forms, Reported version, and host command failures ([c4b16c0](https://github.com/unified-systems-com/tenable-tap/commit/c4b16c0f8899013c98d5a843e9b2ad433a47c306))
+* read kernel reboot-pending forms, Reported version, and host command failures ([2b4689c](https://github.com/unified-systems-com/tenable-tap/commit/2b4689c08b76d01cf7a10ecda534d00c6b6ba8fc))
+
 ## [0.3.27](https://github.com/unified-systems-com/tenable-tap/compare/v0.3.26...v0.3.27) (2026-12-28)
 
 
