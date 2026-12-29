@@ -339,6 +339,26 @@ class TestFailClosedOnFreeText:
         with pytest.raises(ParseError, match=why):
             restart_required.parse({"plugin_text": text})
 
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "A restart is required if the kernel was updated.\n",
+            "A reboot is required unless livepatch applied the update.\n",
+            "The host requires a restart when the update completes.\n",
+            "A restart is required once the packages are installed.\n",
+            "IF a new kernel is installed, a reboot is required.\n",
+        ],
+        ids=["if", "unless", "when", "once", "upper case"],
+    )
+    def test_the_restart_parser_refuses_a_conditional_restart(self, text):
+        """tenable-tap#131: a restart that holds only on a condition is not the flag being set."""
+        with pytest.raises(ParseError, match="makes it conditional"):
+            restart_required.parse({"plugin_text": text})
+
+    def test_a_word_that_only_contains_a_condition_is_not_one(self):
+        text = "A restart is required; Wifi drivers changed.\n"
+        assert facts("163103", text)["reboot_required"] is True
+
     def test_a_package_with_an_architecture_is_one_package(self):
         text = "A restart is required.\n\nThe following packages require a restart:\n  libc6:amd64\n"
         assert facts("163103", text)["reboot_packages"] == ["libc6:amd64"]

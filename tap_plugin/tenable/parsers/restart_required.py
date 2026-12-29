@@ -7,7 +7,8 @@ packages and a restart or reboot and ends in a colon, each stripped, up to the f
 
 Fail closed (AI review on #130): the restart must be stated definitely, as ``requires a restart`` or ``reboot``,
 ``restart is required``, ``reboot is required`` or ``reboot-required``. No such sentence, one that negates it, or one that
-hedges it (may, might, could, possibly, probably) fails the parse. Each package line must be one token in a package
+hedges it (may, might, could, possibly, probably) fails the parse, and so does one that makes it conditional (if, unless,
+when, once; tenable-tap#131). Each package line must be one token in a package
 name's form; any other line in the list fails the parse rather than being copied.
 """
 
@@ -19,7 +20,7 @@ from typing import Any
 from tap_plugin.tenable.parsers import HostFactObservation, ParseError
 
 PLUGIN_IDS = ("163103",)
-PARSER_VERSION = "1"
+PARSER_VERSION = "2"
 
 _REQUIRED = re.compile(
     r"\brequires? an? (?:restart|reboot)\b|\b(?:restart|reboot) is required\b|\breboot-required\b",
@@ -27,6 +28,8 @@ _REQUIRED = re.compile(
 )
 _NEGATED = re.compile(r"\b(?:no|not)\b", re.IGNORECASE)
 _HEDGED = re.compile(r"\b(?:may|might|could|possibly|probably)\b", re.IGNORECASE)
+#: A restart that holds only on a condition is not the flag being set (tenable-tap#131).
+_CONDITIONAL = re.compile(r"\b(?:if|unless|when|once)\b", re.IGNORECASE)
 #: One package as a package manager names it: no spaces, no colon-separated label.
 _PACKAGE = re.compile(
     r"^[A-Za-z0-9][A-Za-z0-9.+_~-]*(?::[A-Za-z0-9][A-Za-z0-9.+_~-]*)?$"
@@ -47,6 +50,8 @@ def parse(finding: dict[str, Any]) -> list[HostFactObservation]:
         raise ParseError("a restart sentence that negates it")
     if any(_HEDGED.search(line) for line in stated):
         raise ParseError("a restart sentence that hedges it")
+    if any(_CONDITIONAL.search(line) for line in stated):
+        raise ParseError("a restart sentence that makes it conditional")
     packages = None
     for number, line in enumerate(lines):
         if _PACKAGES.search(line):
