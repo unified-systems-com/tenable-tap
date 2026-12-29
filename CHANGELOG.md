@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.29](https://github.com/unified-systems-com/tenable-tap/compare/v0.3.28...v0.3.29) (2026-12-29)
+
+
+### Bug Fixes
+
+* read installed-product detection results per install ([0651f89](https://github.com/unified-systems-com/tenable-tap/commit/0651f8907d218b6cafa6dd38217acc56bcac3c7a))
+
 ## [0.3.28](https://github.com/unified-systems-com/tenable-tap/compare/v0.3.27...v0.3.28) (2026-12-29)
 
 
