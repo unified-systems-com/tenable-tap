@@ -16,7 +16,6 @@ import inspect
 import pytest
 from django.db import migrations, models
 from django.db.migrations.loader import MigrationLoader
-
 from tap.migration_transforms import ATTRIBUTE
 
 APP = "tenable"
@@ -57,7 +56,9 @@ def _required(loader, name):
             elif (name, function.__name__) not in READ_ONLY:
                 unaudited.append(function.__name__)
         elif isinstance(operation, migrations.AlterField):
-            old = before.models[(APP, operation.model_name_lower)].fields[operation.name]
+            old = before.models[(APP, operation.model_name_lower)].fields[
+                operation.name
+            ]
             if isinstance(operation.field, models.JSONField) and not isinstance(
                 old, models.JSONField
             ):

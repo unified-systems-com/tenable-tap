@@ -48,7 +48,7 @@ class Migration(migrations.Migration):
     ]
 
     # What this migration rewrites in stored rows, for the upgrade harness (req-boot-upgrade-parity-3, tenable-tap#134).
-    tap_transforms = (  # noqa: RUF012 — read by tap.migration_transforms
+    tap_transforms = (
         Transform(
             table="tap_entity_type",
             columns=("model_version",),
