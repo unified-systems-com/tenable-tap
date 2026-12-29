@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.3.31](https://github.com/unified-systems-com/tenable-tap/compare/v0.3.30...v0.3.31) (2026-12-29)
+
+
+### Bug Fixes
+
+* allow only a host's installs and OS edge past the layer guards ([2abb7ff](https://github.com/unified-systems-com/tenable-tap/commit/2abb7ffd7bf053ca3be3aba016ebb0401a2253a0))
+* allow only a host's installs and OS edge past the layer guards ([e67afb7](https://github.com/unified-systems-com/tenable-tap/commit/e67afb78aed341efc7dd850711635ee359be7e28))
+* declare migration value rewrites; refuse conditional restart sentences ([5941214](https://github.com/unified-systems-com/tenable-tap/commit/5941214ca4fc997dee452b6e91dba950f2d195f1))
+* declare what each migration rewrites for the upgrade harness ([b3697b3](https://github.com/unified-systems-com/tenable-tap/commit/b3697b3a9256bda6429b72c7109e33cf5d301df0))
+* lint the transform declarations and their test ([ebe3189](https://github.com/unified-systems-com/tenable-tap/commit/ebe3189155f90ffc860317bdeb4790edd8144f2e))
+* refuse a conditional restart sentence in the 163103 parser ([fb51da6](https://github.com/unified-systems-com/tenable-tap/commit/fb51da6eb4a5f70b35972184c41bddeb45f5b423))
+* say which members the off-type counter counts ([f6c0cee](https://github.com/unified-systems-com/tenable-tap/commit/f6c0cee3f409d410f4bbba99d136b29b02739718))
+* store an asset list's rules and combinations only for its own type ([8ee8ac8](https://github.com/unified-systems-com/tenable-tap/commit/8ee8ac862cf02ddbe238e90dfb997924ab4569c3))
+* store asset-list rules and combinations only for their own list type ([b089a47](https://github.com/unified-systems-com/tenable-tap/commit/b089a47fb40ccbfafd013cca89f2fa2afdd901c0))
+
 ## [0.3.30](https://github.com/unified-systems-com/tenable-tap/compare/v0.3.29...v0.3.30) (2026-12-29)
 
 
