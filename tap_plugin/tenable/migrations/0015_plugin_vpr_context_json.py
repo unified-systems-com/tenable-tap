@@ -10,6 +10,7 @@
 import json
 
 from django.db import migrations, models
+from tap.migration_transforms import Transform
 from tap_grid.version_migration import apply_version
 
 
@@ -56,6 +57,25 @@ class Migration(migrations.Migration):
     dependencies = [  # noqa: RUF012 — Django's own migration attribute
         ("tenable", "0014_finding_inventory_observation_members"),
     ]
+
+    # What this migration rewrites in stored rows, for the upgrade harness (req-boot-upgrade-parity-3, tenable-tap#134).
+    tap_transforms = (
+        Transform(
+            table="tap_entity_type",
+            columns=("model_version",),
+            reason="the plugin moves to model version 6 (apply_version, tenable-tap#116, #134)",
+        ),
+        Transform(
+            table="tenable_plugin",
+            columns=("vpr_context",),
+            reason="vpr_context is cast from text to jsonb (tenable-tap#116)",
+        ),
+        Transform(
+            table="tenable_historicaltenableplugin",
+            columns=("vpr_context",),
+            reason="vpr_context is cast from text to jsonb in history (tenable-tap#116)",
+        ),
+    )
 
     operations = [  # noqa: RUF012 — Django's own migration attribute
         migrations.RunPython(_check_vpr_context, migrations.RunPython.noop),

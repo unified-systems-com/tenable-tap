@@ -6,6 +6,7 @@
 # truncated_fields (req-tenable-response-contract-8).
 
 from django.db import migrations, models
+from tap.migration_transforms import Transform
 
 from tap_grid.version_migration import apply_version
 
@@ -31,6 +32,15 @@ class Migration(migrations.Migration):
     dependencies = [
         ("tenable", "0002_scan_run_report"),
     ]
+
+    # What this migration rewrites in stored rows, for the upgrade harness (req-boot-upgrade-parity-3, tenable-tap#134).
+    tap_transforms = (
+        Transform(
+            table="tap_entity_type",
+            columns=("model_version",),
+            reason="the tenable types move to version 3, the plugin to 2, as assumed lengths are dropped (apply_version, tenable-tap#134)",
+        ),
+    )
 
     operations = [
         migrations.AddField(

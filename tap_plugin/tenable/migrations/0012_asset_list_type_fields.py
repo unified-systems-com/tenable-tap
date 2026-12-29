@@ -9,6 +9,7 @@
 import json
 
 from django.db import migrations, models
+from tap.migration_transforms import Transform
 from tap_grid.version_migration import apply_version
 
 
@@ -45,6 +46,25 @@ class Migration(migrations.Migration):
     dependencies = [  # noqa: RUF012 — Django's own migration attribute
         ("tenable", "0011_observed_host_operating_system"),
     ]
+
+    # What this migration rewrites in stored rows, for the upgrade harness (req-boot-upgrade-parity-3, tenable-tap#134).
+    tap_transforms = (
+        Transform(
+            table="tap_entity_type",
+            columns=("model_version",),
+            reason="the asset list moves to model version 5 (apply_version, tenable-tap#134)",
+        ),
+        Transform(
+            table="tenable_asset_list",
+            columns=("rules", "combinations"),
+            reason="rules and combinations are cast from text to jsonb (tenable-tap#111)",
+        ),
+        Transform(
+            table="tenable_historicaltenableassetlist",
+            columns=("rules", "combinations"),
+            reason="rules and combinations are cast from text to jsonb in history (tenable-tap#111)",
+        ),
+    )
 
     operations = [  # noqa: RUF012 — Django's own migration attribute
         migrations.RunPython(_check_trees, migrations.RunPython.noop),

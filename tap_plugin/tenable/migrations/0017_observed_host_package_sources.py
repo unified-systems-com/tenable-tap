@@ -5,6 +5,7 @@
 # version-7 record carries over unchanged; the new fields are unobserved.
 
 from django.db import migrations, models
+from tap.migration_transforms import Transform
 from tap_grid.version_migration import apply_version
 
 
@@ -16,6 +17,15 @@ class Migration(migrations.Migration):
     dependencies = [  # noqa: RUF012 — Django's own migration attribute
         ("tenable", "0016_observed_host_facts"),
     ]
+
+    # What this migration rewrites in stored rows, for the upgrade harness (req-boot-upgrade-parity-3, tenable-tap#134).
+    tap_transforms = (
+        Transform(
+            table="tap_entity_type",
+            columns=("model_version",),
+            reason="the observed host moves to model version 8 (apply_version, tenable-tap#121, #134)",
+        ),
+    )
 
     operations = [  # noqa: RUF012 — Django's own migration attribute
         migrations.AddField(
