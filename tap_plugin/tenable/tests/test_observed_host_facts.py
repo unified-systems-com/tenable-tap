@@ -343,6 +343,30 @@ class TestFailClosedOnFreeText:
         text = "A restart is required.\n\nThe following packages require a restart:\n  libc6:amd64\n"
         assert facts("163103", text)["reboot_packages"] == ["libc6:amd64"]
 
+    @pytest.mark.parametrize(
+        "value",
+        ["yes, but authentication failed", "yes (partial)", "yesterday"],
+    )
+    def test_a_yes_in_any_other_form_is_not_a_credentialed_scan(self, value):
+        with pytest.raises(ParseError, match="neither yes nor no"):
+            scan_information.parse(
+                {
+                    "plugin_text": f"Information about this scan :\nCredentialed checks : {value}\n"
+                }
+            )
+
+    @pytest.mark.parametrize("value", ["yes", "Yes", "yes, as 'example-user' via ssh"])
+    def test_yes_alone_or_in_the_public_form_is_credentialed(self, value):
+        text = f"Information about this scan :\nCredentialed checks : {value}\n"
+        assert facts("19506", text)["scan_credentialed"] is True
+
+    def test_an_unrelated_package_list_is_not_the_restart_list(self):
+        text = "Installed packages:\n  openssl\n\nA restart is required.\n"
+        assert facts("163103", text) == {
+            "reboot_required": True,
+            "reboot_packages": None,
+        }
+
     def test_a_credentialed_line_above_the_heading_is_no_part_of_it(self):
         with pytest.raises(ParseError, match="not exactly one credentialed"):
             scan_information.parse(

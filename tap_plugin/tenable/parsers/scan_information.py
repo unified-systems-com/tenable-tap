@@ -3,8 +3,8 @@
 The output is a heading, ``Information about this scan :``, then one ``<Label> : <value>`` line per setting, in the shape
 of Tenable's public sample output. Three are read:
 
-- ``Credentialed checks`` becomes ``scan_credentialed``: True when the value starts with ``yes``, False when it is
-  ``no``. The account a ``yes`` names (``yes, as '<account>' via ssh``) is never read or copied;
+- ``Credentialed checks`` becomes ``scan_credentialed``: True when the value is ``yes``, or ``yes, as '<account>' via
+  <protocol>``, False when it is ``no``. The account is never read or copied;
 - ``Scan type`` becomes ``scan_type``, as printed, when it is a short run of words (``Normal``, ``Agent``);
 - ``Plugin feed version`` becomes ``plugin_feed_version``, as printed, when it is digits.
 
@@ -37,7 +37,9 @@ _SCAN_TYPE = re.compile(
 _FEED = re.compile(
     r"^[ \t]*Plugin feed version[ \t]*:[ \t]*(.*?)[ \t]*$", re.MULTILINE | re.IGNORECASE
 )
-_YES = re.compile(r"^yes\b", re.IGNORECASE)
+#: ``yes`` alone, or Tenable's public form ``yes, as '<account>' via <protocol>``; any other suffix is not read as yes
+#: (AI review on #130, round 3): ``yes, but authentication failed`` must never become a credentialed scan.
+_YES = re.compile(r"^yes(?:, as '[^'\n]*' via [A-Za-z0-9_-]+)?$", re.IGNORECASE)
 _SCAN_TYPE_FORM = re.compile(r"^[A-Za-z][A-Za-z -]{0,39}$")
 _FEED_FORM = re.compile(r"^\d+$")
 

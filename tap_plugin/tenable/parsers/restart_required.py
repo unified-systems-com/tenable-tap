@@ -2,8 +2,8 @@
 
 The output is a sentence that the restart flag is set, then the packages that need the restart, one per line. Read:
 ``reboot_required`` True from that sentence, and ``reboot_packages`` as the lines that follow a heading line that names
-packages and ends in a colon, each stripped, up to the first blank line, as observed. ``reboot_packages`` is None when no
-such heading is printed.
+packages and a restart or reboot and ends in a colon, each stripped, up to the first blank line, as observed.
+``reboot_packages`` is None when no such heading is printed.
 
 Fail closed (AI review on #130): the restart must be stated definitely, as ``requires a restart`` or ``reboot``,
 ``restart is required``, ``reboot is required`` or ``reboot-required``. No such sentence, one that negates it, or one that
@@ -31,7 +31,11 @@ _HEDGED = re.compile(r"\b(?:may|might|could|possibly|probably)\b", re.IGNORECASE
 _PACKAGE = re.compile(
     r"^[A-Za-z0-9][A-Za-z0-9.+_~-]*(?::[A-Za-z0-9][A-Za-z0-9.+_~-]*)?$"
 )
-_PACKAGES = re.compile(r"\bpackages?\b.*:[ \t]*$", re.IGNORECASE)
+#: The heading of the packages that need the restart: it names packages and a restart or reboot, and ends in a colon. A
+#: heading of any other package list is not this one (AI review on #130, round 3).
+_PACKAGES = re.compile(
+    r"\bpackages?\b.*\b(?:restart|reboot)\b.*:[ \t]*$", re.IGNORECASE
+)
 
 
 def parse(finding: dict[str, Any]) -> list[HostFactObservation]:
