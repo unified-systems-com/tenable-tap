@@ -203,7 +203,7 @@ class TestFindings:
 
         from tap_plugin.tenable.collectors.tenable_collector import collector as collector_module
 
-        assert collector_module._plugin_read(CeilingExceeded("plugin")) == (None, "ceiling_exceeded", None)
+        assert collector_module._plugin_read(CeilingExceeded("plugin")) == (None, "ceiling_exceeded", None, [])
 
     @pytest.mark.spec("req-tenable-plugin-9")
     def test_every_plugin_read_leaves_the_block_empty(self, secrets, monkeypatch):

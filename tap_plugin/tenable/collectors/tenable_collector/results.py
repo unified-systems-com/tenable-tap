@@ -243,20 +243,31 @@ READ_FAILED, CEILING_EXCEEDED, INVALID_REPLY = "read_failed", "ceiling_exceeded"
 
 
 def plugin_fields(
-    response: Any, instance_key: str, plugin_id: str, cve: str | None, name_hint: str | None, cause: str | None = None, detail: str | None = None
+    response: Any,
+    instance_key: str,
+    plugin_id: str,
+    cve: str | None,
+    name_hint: str | None,
+    cause: str | None = None,
+    detail: str | None = None,
+    invalid: list[str] | None = None,
 ) -> dict[str, Any]:
     """A plugin node's fields from its read, or from its findings' fields alone when the read failed (req-tenable-plugin-4).
 
     An unread plugin's ``read_state`` names the cause and ``read_detail`` what is known of it: the HTTP status of a failed
-    read, or the path a reply failed the schema at, never a value from the reply (req-tenable-plugin-9).
+    read, or the path a reply failed the schema at, never a value from the reply (req-tenable-plugin-9). A read plugin's
+    ``invalid_fields`` names each member its reply carried in a shape the contract refuses, dropped and so null here,
+    never with its value (owner ruling Q405); null when there was none. ``vpr_context`` is kept as the list it is.
     """
     fields: dict[str, Any] = {"instance_key": instance_key, "plugin_id": plugin_id, "cve": cve}
     if isinstance(response, dict):
         for ours, theirs in PLUGIN_FIELDS.items():
             fields[ours] = inventory.as_returned(response.get(theirs))
-        fields.update(read_state="read", read_detail=None, cisa_known_exploited=kev.known_exploited(fields["xrefs"]))
+        # The contract has already checked its shape: null or a list of objects (tenable-tap#116).
+        fields["vpr_context"] = response.get("vprContext")
+        fields.update(read_state="read", read_detail=None, invalid_fields=invalid or None, cisa_known_exploited=kev.known_exploited(fields["xrefs"]))
     else:
-        fields.update(dict.fromkeys(PLUGIN_FIELDS), name=name_hint, read_state=cause or READ_FAILED, read_detail=detail, cisa_known_exploited=None)
+        fields.update(dict.fromkeys(PLUGIN_FIELDS), name=name_hint, read_state=cause or READ_FAILED, read_detail=detail, invalid_fields=None, cisa_known_exploited=None)
     return fields
 
 

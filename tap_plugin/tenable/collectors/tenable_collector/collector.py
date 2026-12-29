@@ -215,20 +215,23 @@ class _Instance:
     held: set[tuple[str, tuple[tuple[str, str], ...]]] = field(default_factory=set)
 
 
-def _plugin_read(reply: Any) -> tuple[dict[str, Any] | None, str | None, str | None]:
-    """A plugin detail read as ``(response, cause, detail)``: the response when it was read and valid, else the cause.
+def _plugin_read(reply: Any) -> tuple[dict[str, Any] | None, str | None, str | None, list[str]]:
+    """A plugin detail read as ``(response, cause, detail, invalid)``: the response when it was read, else the cause.
 
     Three causes, told apart (owner ruling Q89, TENABLE-3 D1): the read failed (``detail`` its HTTP status), it ran past
-    the ceiling, or the reply failed the schema (``detail`` the path, never the value).
+    the ceiling, or the reply failed the schema on a pinned member or at its top (``detail`` the path, never the value).
+    A member outside ``contract.PINNED`` that fails is dropped from the response and named in ``invalid``, and the rest
+    is read (owner ruling Q405).
     """
     if isinstance(reply, ReadFailed):
-        return None, results.READ_FAILED, f"HTTP {reply.status}" if reply.status is not None else "no HTTP status"
+        return None, results.READ_FAILED, f"HTTP {reply.status}" if reply.status is not None else "no HTTP status", []
     if isinstance(reply, CeilingExceeded):
-        return None, results.CEILING_EXCEEDED, None
-    problem = contract.validate("plugin", reply.response)
+        return None, results.CEILING_EXCEEDED, None, []
+    problem, invalid = contract.partition("plugin", reply.response)
     if problem is not None:
-        return None, results.INVALID_REPLY, problem
-    return reply.response, None, None
+        return None, results.INVALID_REPLY, problem, []
+    response = {k: v for k, v in reply.response.items() if k not in invalid}
+    return response, None, None, sorted(invalid.values())
 
 
 def _bounded(call: Any, what: str) -> Any:
@@ -936,7 +939,9 @@ class TenableCollector(CollectorBase):
         plugin_ids = sorted((p for p in names if p and p.isdigit()), key=int)
         replies = self._details.read("plugin", plugin_ids, "plugin")
         for number, (plugin_id, reply) in enumerate(zip(plugin_ids, replies, strict=True)):
-            response, cause, detail = _plugin_read(reply)
+            response, cause, detail, invalid = _plugin_read(reply)
+            if invalid:
+                counters["plugin_fields_invalid"] = counters.get("plugin_fields_invalid", 0) + 1
             if response is None:
                 # Each unread plugin is named with its cause on the run report, and counted by cause (req-tenable-plugin-9).
                 counters["plugins_not_read"] = counters.get("plugins_not_read", 0) + 1
@@ -948,7 +953,7 @@ class TenableCollector(CollectorBase):
                 counters["cve_disagreements"] = counters.get("cve_disagreements", 0) + 1
             # Every variant's CVEs, not the majority's: a host-specific CVE set must not vanish (AI review on #25).
             cve = results.cve_union(seen)
-            fields = results.plugin_fields(response, instance_key, plugin_id, cve, names.get(plugin_id), cause, detail)
+            fields = results.plugin_fields(response, instance_key, plugin_id, cve, names.get(plugin_id), cause, detail, invalid)
             # The plugin is keyed as its results are: an id past the column is cut the same way, named and warned.
             key_id = fit_key(plugin_id, KEY_MAX)
             if key_id != plugin_id:

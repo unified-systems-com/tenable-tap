@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Security Center plugin response (GET /rest/plugin/{id})",
-  "description": "PROVENANCE: written by hand from Tenable's documented examples; not observed (req-tenable-response-contract-5). The response member for one plugin under the pinned fields. Values are strings as returned; xrefs and vprContext are strings Security Center encodes itself.",
+  "description": "PROVENANCE: written by hand from Tenable's documented examples (req-tenable-response-contract-5); vprContext observed 2026-12-28 (tenable-tap#116), shape only. The response member for one plugin under the pinned fields. Values are strings as returned, except vprContext, which Security Center returns as JSON: null, an empty list, or a list of driver objects.",
   "type": "object",
   "required": [
     "id"
@@ -192,10 +192,37 @@
     },
     "vprContext": {
       "type": [
-        "string",
+        "array",
         "null"
       ],
-      "description": "Its context, encoded."
+      "description": "The plugin's VPR drivers, as Security Center returns them (observed 2026-12-28): null, or a list of objects each naming a driver (id, name), its type and its value, a string or a number. The list's length and its ids are not fixed here.",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "type",
+          "value"
+        ],
+        "additionalProperties": true,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "value": {
+            "type": [
+              "string",
+              "number"
+            ]
+          }
+        }
+      }
     },
     "epssScore": {
       "type": [
