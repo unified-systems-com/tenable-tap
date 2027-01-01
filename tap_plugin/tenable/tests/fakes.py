@@ -173,7 +173,7 @@ def run_collector(cls: Any, key: str = "sc-one", *, settings: dict[str, Any] | N
             # A batch the test has GRIFT refuse: nothing of it is imported (req-tenable-layered-batches).
             refusal = SimpleNamespace(code="refused_by_test", message="refused by the test")
             return SimpleNamespace(errors=[refusal], imported_batches=[], skipped_batches=[])
-        imported = grift_import(document)
+        imported = grift_import(_stamped(document, config.collection_job_entity_id))
         assert not imported.errors, imported.errors
         return imported
 
@@ -185,6 +185,27 @@ def run_collector(cls: Any, key: str = "sc-one", *, settings: dict[str, Any] | N
     if sealed(collector).conclusion == "complete":
         SERIES.append((key, config.collection_job_entity_id))
     return collector
+
+
+def _stamped(document: Any, run_id: Any) -> Any:
+    """``document`` with core's run stamp on each run-minted node, as a run's import path would stamp it.
+
+    This harness imports outside any run, where core stamps nothing and a run-minted node must state its
+    ``tap_run_id`` (req-tap-cares-run-id-17). The collector never sends it (core is the one source of the run's
+    id, req-tap-cares-run-id-11), so the harness adds the job's id here, on a copy: ``SUBMITTED`` keeps what the
+    collector sent. A run of tap's real path (``_run_collection``) is stamped by core itself.
+    """
+    import copy
+
+    from tap_cares.runs import is_run_minted
+    from tap_grid.registry import get_model_class
+
+    stamped = copy.deepcopy(document)
+    for container in stamped.get("batches", []):
+        for envelope in container.get("nodes", []):
+            if is_run_minted(get_model_class(envelope["entity"]["entity_type"])):
+                envelope["node"].setdefault("tap_run_id", str(run_id))
+    return stamped
 
 
 #: The GRIFT documents the last run_collector call submitted, in order.
@@ -230,6 +251,17 @@ def install_secrets(monkeypatch: Any, root: Path, module: Any = None) -> None:
     monkeypatch.setattr(secret_registry, "_data", {**{s: dict(d) for s, d in secret_registry._data.items()}, "tenable": loaded})
 
 
+def with_authority(monkeypatch: Any, value: bool) -> None:
+    """Give the runs of a test this effective reconcile authority, the value core's run context reports.
+
+    From tap 0.10 the collector reads ``ctx.reconcile_authority`` (the Collector's switch and its run
+    configuration's, both on) and never a node; a context with no run behind it reports False.
+    """
+    from tap_cares.run_context import CollectionContext
+
+    monkeypatch.setattr(CollectionContext, "reconcile_authority", property(lambda self: value))
+
+
 def stored_configuration(key: str = "sc-one") -> Any:
     """The run configuration on the grid that names ``tenable:<key>``, created on first use, for tap's real
     collection path (req-tap-cares-runconfig-series: one configuration is one series)."""
@@ -239,7 +271,16 @@ def stored_configuration(key: str = "sc-one") -> Any:
     existing = RunConfiguration.objects.filter(name=f"tenable {key}").first()
     if existing is not None:
         return existing
-    return create_run_configuration(component="tenable:tenable", name=f"tenable {key}", settings=settings_for(key), secret_ref=f"tenable:{key}")
+    # The configuration's switch is on, so the operator's (arm_reconcile) decides whether a run has authority.
+    # tenable spends no reconcile budget: no falsifier, and its withdrawals are the read's own (UPGRADE-0.10).
+    return create_run_configuration(
+        component="tenable:tenable",
+        name=f"tenable {key}",
+        settings=settings_for(key),
+        secret_ref=f"tenable:{key}",
+        reconcile_authority=True,
+        reconcile_budget=0,
+    )
 
 
 def admin_payload(key: str = "sc-one-admin", for_key: str = "sc-one", **data: Any) -> dict[str, Any]:

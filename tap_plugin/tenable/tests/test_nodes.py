@@ -6,6 +6,8 @@ the free-text ceiling. The payloads are spec-derived from Tenable's documented A
 from an instance.
 """
 
+import uuid
+
 import pytest
 import tap_plugin.tenable.models  # noqa: F401 — trigger model registration
 
@@ -36,12 +38,15 @@ def _result(plugin_id: str = "19506", port: str = "0", protocol: str = "TCP") ->
 
 
 #: One valid minimal payload per type, with its expected area and display name.
+#: A scan run's tap_run_id: core's run stamp, a UUID; outside a run the writer states it (req-tap-cares-run-id-17).
+RUN_1 = "0193f6d2-0000-7000-8000-000000000001"
+
 # The fixed id tenable's dimension seed gives tenable.area (grift/dimension.grift.json).
 AREA_DIMENSION_ID = "01a1d54a-cfad-7bcc-926b-baf7d7a7c2ed"
 
 PAYLOADS = {
     "tenable__tenable_security_center": ({"instance_key": INSTANCE, "network_name": "corp"}, "run", INSTANCE),
-    "tenable__tenable_scan_run": ({"instance_key": INSTANCE, "run_id": "r1"}, "run", "run r1"),
+    "tenable__tenable_scan_run": ({"instance_key": INSTANCE, "tap_run_id": RUN_1}, "run", f"run {RUN_1}"),
     "tenable__tenable_scanner": (
         {"instance_key": INSTANCE, "scanner_kind": "active", "scanner_id": "3", "name": "dmz-nessus"},
         "run",
@@ -151,13 +156,13 @@ class TestScanRun:
     @pytest.mark.spec("req-tenable-run-report-4")
     def test_the_run_node_holds_no_run_status(self):
         """Warnings, counters and scopes read are the job's report (req-tap-cares-run-extensions), never node fields."""
-        base = {"instance_key": INSTANCE, "run_id": "r2"}
+        base = {"instance_key": INSTANCE, "tap_run_id": str(uuid.uuid4())}
         assert create_node("tenable__tenable_scan_run", {**base, "repositories_visible": ["1", "2"]}).success
         for field, value in (("warnings", [{"code": "FEED_STALE"}]), ("counters", {"parsed": 3}), ("scopes_read", []), ("scopes_not_read", [])):
-            assert not create_node("tenable__tenable_scan_run", {**base, "run_id": f"r-{field}", field: value}).success
+            assert not create_node("tenable__tenable_scan_run", {**base, "tap_run_id": str(uuid.uuid4()), field: value}).success
 
     def test_credential_identity_holds_no_secret(self):
-        payload = {"instance_key": INSTANCE, "run_id": "r5", "credential": {"user_id": "7", "password": "x"}}
+        payload = {"instance_key": INSTANCE, "tap_run_id": str(uuid.uuid4()), "credential": {"user_id": "7", "password": "x"}}
         assert not create_node("tenable__tenable_scan_run", payload).success
 
 

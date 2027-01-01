@@ -17,7 +17,7 @@ from tap_plugin.tenable.collectors.tenable_collector import layers
 from tap_plugin.tenable.collectors.tenable_collector.collector import TenableCollector, TenableCollectorError
 from tap_plugin.tenable.models import TenableFinding, TenablePlugin
 from tap_plugin.tenable.tests import fakes
-from tap_plugin.tenable.tests.fakes import LAST, no_sleep, ok, run_collector, sealed
+from tap_plugin.tenable.tests.fakes import LAST, no_sleep, ok, run_collector, sealed, with_authority
 from tap_plugin.tenable.tests.test_collector_findings import Console, live, no_sockets, record, secrets  # noqa: F401 — fixtures
 from tap_plugin.tenable.transport import SecurityCenterClient
 
@@ -54,7 +54,7 @@ class TwoRepositories(Console):
 def run(monkeypatch, console, reject=None, **settings):
     monkeypatch.setattr(collector_module, "SecurityCenterClient", functools.partial(SecurityCenterClient, sleep=no_sleep()))
     monkeypatch.setattr(TenableCollector, "TRANSPORT", console.adapter())
-    monkeypatch.setattr(TenableCollector, "_armed", lambda self: True)
+    with_authority(monkeypatch, True)
     return run_collector(TenableCollector, reject=reject, settings={**fakes.settings_for("sc-one"), **settings} if settings else None)
 
 

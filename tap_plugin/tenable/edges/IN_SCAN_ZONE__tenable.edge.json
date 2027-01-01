@@ -5,5 +5,6 @@
   "sources": ["tenable__tenable_scanner"],
   "targets": ["tenable__tenable_scan_zone"],
   "identity": {"discriminators": []},
-  "default_dimensions": {"tenable.area": "run"}
+  "default_dimensions": {"tenable.area": "run"},
+  "at_most_one_live_per_source": false
 }

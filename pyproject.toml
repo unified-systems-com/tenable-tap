@@ -22,9 +22,11 @@ dynamic = ["version"]
 # 0.16.0 the release every distribution-keyed writer pins (it keys source_package the same way, which tenable does
 # not write; owner ruling Q99). It also holds host_group and MEMBER_OF_HOST_GROUP, which the host-group scope rule reads (req-tenable-scope-12). compliance_core
 # 0.9.4 is the first with FOUND_ON_COMPLIANCE_TARGET, which the neutral finding is written with (req-tenable-neutral-8).
+# From tap 0.10 the floors are the dependencies' releases on 0.10 (computing_core 0.18, compliance_core 0.10; tap#1760),
+# and computing_core is capped below its next minor, as every wave-2 plugin is.
 dependencies = [
-    "computing-core-tap>=0.16.0",
-    "compliance-core-tap>=0.9.4",
+    "computing-core-tap>=0.18.0,<0.19",
+    "compliance-core-tap>=0.10.0",
     "pytenable==26.10.1",
 ]
 

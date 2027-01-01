@@ -399,8 +399,6 @@ def resolve_credential(config: CollectorConfig) -> tuple[Credential, list[Creden
 class TenableCollector(CollectorBase):
     """Collect from the one Tenable Security Center a run configuration names."""
 
-    #: Inventory reads are a handful per console; the falsifier budget is not used by this plugin.
-    RECONCILE_BUDGET_DEFAULT: ClassVar[int] = 0
     #: A transport adapter for tests; None in production, where the client mounts a real one.
     TRANSPORT: ClassVar[BaseAdapter | None] = None
 
@@ -465,9 +463,18 @@ class TenableCollector(CollectorBase):
             raise TenableCollectorError(str(exc)) from None
         for error in refused:
             ctx.report.warn(_SITE_CREDENTIAL_REFUSED, "CREDENTIAL_REFUSED", str(error), message_data={"credential": error.qualified})
-        armed = self._armed()
+        # The run's effective reconcile authority, the value core's reconcile reads: the Collector's switch
+        # (manage.py arm_reconcile) and the run configuration's reconcile_authority, both on. Read from the run's
+        # context, never from a node.
+        armed = ctx.reconcile_authority
         if not armed:
-            ctx.report.warn(_SITE_NOT_ARMED, "RECONCILE_NOT_ARMED", "This collector's reconcile authority is off, so a package or neutral-carrier edge a finding no longer claims stays beside its replacement until an armed run retires it.")
+            ctx.report.warn(
+                _SITE_NOT_ARMED,
+                "RECONCILE_NOT_ARMED",
+                "This run has no reconcile authority, so a package or neutral-carrier edge a finding no longer claims stays beside its replacement "
+                "until an armed run retires it. It needs both switches on: an operator arms the collector "
+                "(manage.py arm_reconcile <collector_registry> --on --as <operator>), and the run configuration states reconcile_authority true.",
+            )
         try:
             instance = self._collect(ctx, credential, applied, "i0", armed)
         except _InstanceSkipped as exc:
@@ -543,17 +550,12 @@ class TenableCollector(CollectorBase):
         detail = "; ".join(f"repository {r}: {n} of {len(instance.planned[r])} host batch(es) rejected" for r, n in sorted(refused.items(), key=lambda item: (len(item[0]), item[0])))
         return f"{landed} of {len(planned)} batch(es) landed" + (f"; {detail}" if detail else ""), run_landed
 
-    def _armed(self) -> bool:
-        """Whether an operator armed this collector's reconcile authority. Read only to report it; never set here."""
-        from tap_cares.models import Collector
-
-        node = Collector.objects.filter(entity_id=self.config.collector_entity_id).first()
-        return bool(node and node.reconcile_authority)
-
     def _collect(self, ctx: CollectionContext, credential: Credential, applied: scope_module.Scope, tag: str, armed: bool) -> _Instance:
         instance_key = credential.instance_key
-        # The run node's id within the console is the collection job's, so a reader reaches the job, its report
-        # and its configuration from the node without an edge (req-tenable-run-report-3).
+        # The run node is run-minted: core stamps its tap_run_id with the collection job's id on the run's import
+        # path (req-tap-cares-run-id-11), and the collector never sends it, so core is the one source of the run's id.
+        # A reader reaches the job, its report and its configuration from the node without an edge
+        # (req-tenable-run-report-3). The id here only names the node.
         run_id = str(self.config.collection_job_entity_id)
         started = datetime.now(UTC)
         out = _Instance(facts=facts_module.Facts(credential.network_name))
@@ -682,7 +684,6 @@ class TenableCollector(CollectorBase):
         ctx.report.extension(PLUGINS_NOT_READ_EXTENSION, schema_version=PLUGINS_NOT_READ_VERSION, data={"plugins": out.plugins_not_read})
         run_fields = {
             "instance_key": instance_key,
-            "run_id": run_id,
             "started_at": started.isoformat(),
             "finished_at": datetime.now(UTC).isoformat(),
             "reported_version": probed.version,

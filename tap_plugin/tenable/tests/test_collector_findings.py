@@ -16,7 +16,7 @@ from tap_plugin.tenable.collectors.tenable_collector import collector as collect
 from tap_plugin.tenable.collectors.tenable_collector import results as results_module
 from tap_plugin.tenable.collectors.tenable_collector.collector import TenableCollector
 from tap_plugin.tenable.models import TenableFinding, TenableObservedHost, TenablePlugin, TenableRepository, TenableScanRun
-from tap_plugin.tenable.tests.fakes import FakeAdapter, envelope_payload, install_secrets, no_sleep, ok, raw, run_collector, sealed, settings_for, write_envelope
+from tap_plugin.tenable.tests.fakes import FakeAdapter, envelope_payload, install_secrets, no_sleep, ok, raw, run_collector, sealed, settings_for, with_authority, write_envelope
 from tap_plugin.tenable.transport import SecurityCenterClient
 
 NOW = 1_800_000_000
@@ -115,7 +115,7 @@ def secrets(tmp_path, monkeypatch):
 def run(monkeypatch, console):
     monkeypatch.setattr(collector_module, "SecurityCenterClient", functools.partial(SecurityCenterClient, sleep=no_sleep()))
     monkeypatch.setattr(TenableCollector, "TRANSPORT", console.adapter())
-    monkeypatch.setattr(TenableCollector, "_armed", lambda self: True)
+    with_authority(monkeypatch, True)
     return RunView(run_collector(TenableCollector))
 
 
@@ -128,7 +128,7 @@ class RunView:
 
     def __init__(self, collector):
         self.collector = collector
-        self.node = TenableScanRun.objects.get(run_id=str(collector.config.collection_job_entity_id))
+        self.node = TenableScanRun.objects.get(tap_run_id=collector.config.collection_job_entity_id)
         done = sealed(collector)
         self.conclusion = done.conclusion
         self.counters = done.report["counts"]["component"]
@@ -343,7 +343,7 @@ class TestFindings:
             adapter.routes[("GET", f"/rest/plugin/{pid}")] = lambda sent, pid=pid: ok({"id": pid, "name": f"read {pid}", "type": "active", "family": {"id": "11"}})
         monkeypatch.setattr(TenableCollector, "TRANSPORT", adapter)
         monkeypatch.setattr(collector_module, "SecurityCenterClient", functools.partial(SecurityCenterClient, sleep=no_sleep()))
-        monkeypatch.setattr(TenableCollector, "_armed", lambda self: True)
+        with_authority(monkeypatch, True)
         run_collector(TenableCollector, settings={**settings_for("sc-one"), "detail_concurrency": 8})
         assert {p.plugin_id: p.name for p in TenablePlugin.objects.all()} == {pid: f"read {pid}" for pid in ids}
 

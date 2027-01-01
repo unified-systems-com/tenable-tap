@@ -1972,7 +1972,7 @@
             "definition": {
               "query": [
                 "MATCH (r:tenable__tenable_scan_run)",
-                "RETURN r.data.run_id AS job, r.data.started_at AS started, r.data.finished_at AS finished, r.data.reported_version AS version, r.data.version_verdict AS verdict, r.data.incremental AS incremental, r.data.reconcile_armed AS armed, r.data.repositories_visible AS repositories",
+                "RETURN r.data.tap_run_id AS job, r.data.started_at AS started, r.data.finished_at AS finished, r.data.reported_version AS version, r.data.version_verdict AS verdict, r.data.incremental AS incremental, r.data.reconcile_armed AS armed, r.data.repositories_visible AS repositories",
                 "ORDER BY started DESC"
               ]
             }
