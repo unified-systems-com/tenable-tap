@@ -4,6 +4,7 @@ from typing import Any, ClassVar
 
 from django.db import models
 
+from tap_cares.runs import RunMinted
 from tap_grid.event_time import NO_EVENT_TIME
 
 from ._base import TenableNode
@@ -65,7 +66,7 @@ _CREDENTIAL = {
 _VERDICT = {"type": ["string", "null"], "enum": ["observed", "documented_only", "outside", "unreadable", None]}
 
 
-class TenableScanRun(TenableNode):
+class TenableScanRun(RunMinted, TenableNode):
     """One collection against one Security Center: what it read, from what, and what it could not.
 
     A result is judged against the run that last read it, so the run records the probe (version
@@ -75,8 +76,9 @@ class TenableScanRun(TenableNode):
     here (req-tap-cares-run-extensions; req-tenable-run-report). It holds no list of what it saw,
     and no edge joins it to what it read (owner ruling 2026-11-25).
 
-    Keyed by the console and the collection job's entity id, so a reader reaches the job, its report
-    and its configuration from the node without an edge (req-tenable-run-report-3).
+    Run-minted from tap 0.10 (req-tap-cares-run-id): keyed by the console and core's ``tap_run_id``,
+    the collection job's id, which core stamps and the collector never sends. So a reader reaches the
+    job, its report and its configuration from the node without an edge (req-tenable-run-report-3).
 
     Spec: specs/spec-tenable-v0.md (req-tenable-scanner-run, req-tenable-probe, req-tenable-run-report).
     """
@@ -91,7 +93,7 @@ class TenableScanRun(TenableNode):
     )
     ENTITY_ICON: ClassVar[str] = "tenable-scan-run"
     DEFAULT_DIMENSIONS: ClassVar[dict[str, str]] = {"tenable.area": "run"}
-    NATURAL_KEY: ClassVar[tuple[str, ...]] = ("instance_key", "run_id")
+    NATURAL_KEY: ClassVar[tuple[str, ...]] = ("instance_key", "tap_run_id")
     EVENT_TIME = NO_EVENT_TIME
 
     OUTBOUND_EDGES: ClassVar[list[dict[str, Any]]] = []
@@ -99,7 +101,6 @@ class TenableScanRun(TenableNode):
 
     FIELD_CRUD_SCHEMA: ClassVar[dict[str, Any]] = {
         "instance_key": STR,
-        "run_id": STR,
         "started_at": STR_OR_NULL,
         "finished_at": STR_OR_NULL,
         "reported_version": STR_OR_NULL,
@@ -112,10 +113,9 @@ class TenableScanRun(TenableNode):
         "repositories_visible": _REPOSITORIES,
     }
     FIELD_VALIDATION_SCHEMA: ClassVar[dict[str, Any]] = validated(FIELD_CRUD_SCHEMA)
-    CREATE_REQUIRED: ClassVar[list[str]] = ["instance_key", "run_id"]
+    CREATE_REQUIRED: ClassVar[list[str]] = ["instance_key"]
 
     instance_key = models.CharField(max_length=1024, db_index=True, help_text="The Security Center this run read: its instance name.")
-    run_id = models.CharField(max_length=64, help_text="Identity within the console: the entity id of the collection job this run is.")
     started_at = models.DateTimeField(null=True, blank=True, default=None, help_text="When the collector began the run; null when unobserved.")
     finished_at = models.DateTimeField(null=True, blank=True, default=None, help_text="When the run ended; null while unfinished or unobserved.")
     reported_version = models.TextField(null=True, blank=True, default=None, help_text="The version the console reported in this run's probe; null when not read.")
@@ -142,7 +142,7 @@ class TenableScanRun(TenableNode):
         null=True, blank=True, default=None, help_text="True when a filter made this run incremental, so nothing resolves by absence; null when unobserved."
     )
     reconcile_armed = models.BooleanField(
-        null=True, blank=True, default=None, help_text="Whether an operator armed this run's reconcile authority, so a finding's moved package or neutral-carrier edge retires; null when unobserved."
+        null=True, blank=True, default=None, help_text="Whether this run had reconcile authority (the collector armed and its run configuration's reconcile_authority on), so a finding's moved package or neutral-carrier edge retires; null when unobserved."
     )
     repositories_visible = models.JSONField(
         null=True,
@@ -155,7 +155,7 @@ class TenableScanRun(TenableNode):
         db_table = "tenable_scan_run"
 
     def get_name(self) -> str:
-        return f"run {self.run_id}" if self.run_id else ""
+        return f"run {self.tap_run_id}" if self.tap_run_id else ""
 
     def __str__(self) -> str:
         return self.get_name()

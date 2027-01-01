@@ -27,7 +27,9 @@ requirement reaches `Implemented` before a recorded response replaces its assump
   and given Tenable's CVSS score where it has none (`req-tenable-neutral`).
 - A read-only collector for Security Center's REST API, using pyTenable behind a guarded transport that
   permits an enumerated list of operations, pins the fields of every read, and never mutates Tenable
-  (`req-tenable-transport`). It is meant to run with reconcile authority armed (`req-tenable-run-links`).
+  (`req-tenable-transport`). It is meant to run with reconcile authority on (`req-tenable-run-links`): from tap 0.10
+  that is two switches, the Collector armed by an operator (`manage.py arm_reconcile`) and the run
+  configuration's `reconcile_authority` true. A run without both warns `RECONCILE_NOT_ARMED`.
 - A per-plugin parser directory that extracts package information from a result's plugin output
   (`req-tenable-parsers`), so which plugins can be read is an explicit, countable list.
 - Scope filters, recorded on every run, that never turn "filtered out", "aged out" or "not visible to this
@@ -95,6 +97,21 @@ check a parser against your Security Center, such as the `installed_product` par
 and paste the output into an issue (`req-tenable-instance-metadata-check-4`).
 
 ## Upgrading
+
+**tap 0.10 (BREAKING).** This release needs tap 0.10.0-rc.3 or later (rc.2 refused a vendor name past 255 characters). 0.10 starts on a fresh grid, so
+Tenable data from an earlier grid is collected again, not carried over.
+
+- Every tenable collector configuration declares `reconcile_authority` and `reconcile_budget`. Leaving either out is
+  refused, and no default is filled in. tenable spends no reconcile budget, so `0` changes nothing.
+- A run retires a finding's moved package or neutral-carrier edge only with reconcile authority, which takes two
+  switches, both on: an operator arms the collector (`manage.py arm_reconcile <collector_registry> --on --as <operator>`),
+  and the configuration declares `reconcile_authority: true`. Declare it `true` on a configuration meant to keep its
+  links and counts right: only armed collector runs retire a stale link, because 0.10 has no action-run reconcile.
+- A run without authority warns `RECONCILE_NOT_ARMED` and leaves the old links beside the new ones.
+- tenable seeds no configuration of its own. Whether a deployment's configuration is armed, and its budget, are the
+  deployment owner's to set.
+- The scan run is run-minted: it carries core's `tap_run_id` (the collection job's id) in place of its own `run_id`,
+  and `cares.run.inspect` lists it under its run.
 
 **Each Security Center is named, not addressed (tenable-tap#53).** Every `tenable_sc_credential` envelope now
 needs `instance_name`: your name for the Security Center. It is the console's identity on the grid and part of

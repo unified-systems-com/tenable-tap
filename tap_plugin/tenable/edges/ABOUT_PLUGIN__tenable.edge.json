@@ -5,5 +5,6 @@
   "sources": ["tenable__tenable_finding", "tenable__tenable_compliance_result"],
   "targets": ["tenable__tenable_plugin"],
   "identity": {"discriminators": []},
-  "default_dimensions": {"tenable.area": "finding"}
+  "default_dimensions": {"tenable.area": "finding"},
+  "at_most_one_live_per_source": false
 }

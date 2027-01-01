@@ -5,5 +5,6 @@
   "sources": ["tenable__tenable_finding"],
   "targets": ["computing_core__port"],
   "identity": {"discriminators": []},
-  "default_dimensions": {"tenable.area": "finding"}
+  "default_dimensions": {"tenable.area": "finding"},
+  "at_most_one_live_per_source": false
 }

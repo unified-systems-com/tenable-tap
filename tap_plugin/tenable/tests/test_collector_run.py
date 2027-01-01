@@ -24,7 +24,7 @@ from tap_plugin.tenable.models import (
     TenableScanZone,
     TenableSecurityCenter,
 )
-from tap_plugin.tenable.tests.fakes import LAST, BASE, FakeAdapter, admin_payload, codes, envelope_payload, install_secrets, instance_name_for, no_sleep, ok, raw, run_collector, scopes, sealed, stored_configuration, write_envelope
+from tap_plugin.tenable.tests.fakes import LAST, BASE, FakeAdapter, admin_payload, codes, envelope_payload, install_secrets, instance_name_for, no_sleep, ok, raw, run_collector, scopes, sealed, stored_configuration, with_authority, write_envelope
 from tap_plugin.tenable.transport import SecurityCenterClient
 
 OTHER = "https://sc-two.example:443"
@@ -96,7 +96,7 @@ def secrets(tmp_path, monkeypatch):
 def run_against(monkeypatch, adapter, armed=False, key="sc-one"):
     monkeypatch.setattr(collector_module, "SecurityCenterClient", functools.partial(SecurityCenterClient, sleep=no_sleep()))
     monkeypatch.setattr(TenableCollector, "TRANSPORT", adapter)
-    monkeypatch.setattr(TenableCollector, "_armed", lambda self: armed)
+    with_authority(monkeypatch, armed)
     return run_collector(TenableCollector, key)
 
 
@@ -143,7 +143,7 @@ class TestFirstRun:
     @pytest.mark.spec("req-tenable-run-report-3")
     def test_the_run_node_is_keyed_by_the_job(self, secrets, monkeypatch):
         collector = run_against(monkeypatch, Instance().adapter())
-        assert TenableScanRun.objects.get().run_id == str(collector.config.collection_job_entity_id)
+        assert str(TenableScanRun.objects.get().tap_run_id) == str(collector.config.collection_job_entity_id)
 
 
     def test_every_node_carries_its_console_as_tenable_instance(self, secrets, monkeypatch):
