@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.4.0](https://github.com/unified-systems-com/tenable-tap/compare/v0.3.31...v0.4.0) (2027-01-01)
+
+
+### ⚠ BREAKING CHANGES
+
+* run on tap 0.10
+
+### Bug Fixes
+
+* keep the AI-review pin on unified-ai-review main ([e29627e](https://github.com/unified-systems-com/tenable-tap/commit/e29627e865c727a55beecbcce5afc55a9ff39552))
+* run on tap 0.10 ([08ade9a](https://github.com/unified-systems-com/tenable-tap/commit/08ade9a7375caa9f465e10ec1fe99c5edaf4e13e))
+
 ## [0.3.31](https://github.com/unified-systems-com/tenable-tap/compare/v0.3.30...v0.3.31) (2026-12-29)
 
 
