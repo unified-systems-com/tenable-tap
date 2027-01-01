@@ -1,5 +1,5 @@
 manifest_version = "0"
-plugin_version = "0.3.31" # x-release-please-version
+plugin_version = "0.4.0" # x-release-please-version
 # 0.10.0-rc.3: the 0.10 fleet floor (unified-systems-com/tap#1760). 0.10 runs on a fresh grid only; the scan run is
 # run-minted (RunMinted, tap_run_id), every edge declares at_most_one_live_per_source, a run's reconcile authority is
 # the Collector's switch and its configuration's, and re-imported edges converge with the edge-name fix (e60102f9,
@@ -80,4 +80,4 @@ pages = "grift/pages.grift.json"
 [[boot.records]]
 name = "ci"
 description = "RESERVED NAME (req-boot-bootstrap-ci-record): the stack this plugin's own tests run in - depends_on closure + self, pinned releases fetched (install.offline false), no population step reaches the network, credential-free. The consumer flips self to editable."
-sha256 = "0063b3ce8d4c8712bd4aae8d6aa11374a45ba57453418e708467cd7bb86e2380"
+sha256 = "bd7276b01471519d59d9579a6fc6b303d1111c03029a4e9e19a7476b83f10f05"
