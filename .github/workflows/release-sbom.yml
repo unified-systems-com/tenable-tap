@@ -24,6 +24,6 @@ jobs:
       contents: read
       id-token: write
       attestations: write
-    uses: unified-systems-com/tap/.github/workflows/plugin-release-sbom.yml@c94e0b23f2d5d594fd775935253b5d00574cae27 # v0.10.0-rc.3: the 0.10 fleet floor (tap#1760); move with requires_tap
+    uses: unified-systems-com/tap/.github/workflows/plugin-release-sbom.yml@b15990524e3b4fd4191ae5fe238a7c6e19e884dd # v0.10.0: the 0.10 fleet floor (tap#1760); move with requires_tap
     with:
       plugin_slug: tenable

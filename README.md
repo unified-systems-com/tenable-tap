@@ -98,7 +98,7 @@ and paste the output into an issue (`req-tenable-instance-metadata-check-4`).
 
 ## Upgrading
 
-**tap 0.10 (BREAKING).** This release needs tap 0.10.0-rc.3 or later (rc.2 refused a vendor name past 255 characters). 0.10 starts on a fresh grid, so
+**tap 0.10 (BREAKING).** This release needs tap 0.10.0 or later (rc.2 refused a vendor name past 255 characters). 0.10 starts on a fresh grid, so
 Tenable data from an earlier grid is collected again, not carried over.
 
 - Every tenable collector configuration declares `reconcile_authority` and `reconcile_budget`. Leaving either out is
