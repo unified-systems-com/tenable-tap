@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.4.1](https://github.com/unified-systems-com/tenable-tap/compare/v0.4.0...v0.4.1) (2027-01-02)
+
+
+### Bug Fixes
+
+* require tap 0.10.0 ([7b1d756](https://github.com/unified-systems-com/tenable-tap/commit/7b1d756b26ec14dd8e7572d21aa5706537369ccd))
+* require tap 0.10.0 ([087dc84](https://github.com/unified-systems-com/tenable-tap/commit/087dc849636e18fd18c9e09a8228582ca9e7421b))
+
 ## [0.4.0](https://github.com/unified-systems-com/tenable-tap/compare/v0.3.31...v0.4.0) (2027-01-01)
 
 
